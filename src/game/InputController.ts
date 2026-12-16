@@ -61,7 +61,9 @@ export class InputController {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.isTouchDevice =
-      'ontouchstart' in window || navigator.maxTouchPoints > 0;
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(pointer: coarse)').matches
+        : 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);

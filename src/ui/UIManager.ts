@@ -582,7 +582,10 @@ export class UIManager {
       this.touchBtnEl.classList.toggle('active', this.engine.input.shouldShowTouchUI());
       this.renderControlsLegend();
       const playing = !this.scoreboardEl.classList.contains('hidden');
-      this.touchControlsEl.classList.toggle('hidden', !playing || !this.engine.input.shouldShowTouchUI());
+      const isTouch = this.engine.input.shouldShowTouchUI();
+      this.root.classList.toggle('touch-active', playing && isTouch);
+      this.touchControlsEl.classList.toggle('hidden', !playing || !isTouch);
+      this.controlsCardEl.classList.toggle('hidden', !playing || isTouch);
     });
 
     this.assistBtnEl.addEventListener('click', () => {
@@ -776,15 +779,14 @@ export class UIManager {
   }
 
   private syncHUDVisibility(playing: boolean): void {
+    const isTouch = this.engine.input.shouldShowTouchUI();
+    this.root.classList.toggle('touch-active', playing && isTouch);
     this.scoreboardEl.classList.toggle('hidden', !playing);
     this.root.querySelector('#player-status')!.classList.toggle('hidden', !playing);
-    this.controlsCardEl.classList.toggle('hidden', !playing);
+    this.controlsCardEl.classList.toggle('hidden', !playing || isTouch);
     this.root.querySelector('#btn-pause')!.classList.toggle('hidden', !playing);
     this.labToolbarEl.classList.toggle('hidden', !playing || this.engine.match.mode !== 'training');
-    this.touchControlsEl.classList.toggle(
-      'hidden',
-      !playing || !this.engine.input.shouldShowTouchUI()
-    );
+    this.touchControlsEl.classList.toggle('hidden', !playing || !isTouch);
 
     if (playing) {
       const m = this.engine.match;

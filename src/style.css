@@ -764,6 +764,16 @@ body,
   border-radius: 999px;
 }
 
+/* Touch-mode HUD safety across ALL viewport widths (prevents joystick/pad overlap on desktop preview) */
+#hud-root.touch-active .player-status {
+  bottom: auto;
+  top: 122px;
+}
+
+#hud-root.touch-active .controls-card {
+  display: none !important;
+}
+
 @media (max-width: 1080px) {
   .lab-toolbar {
     top: 118px;

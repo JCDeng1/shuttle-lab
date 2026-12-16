@@ -1,0 +1,141 @@
+import { AthleteStats, DEFAULT_PLAYER_STATS } from '../game/AthleteProfile';
+import { ControlScheme } from '../game/InputController';
+import { CameraPreset } from '../scene/CameraRig';
+
+export interface SaveSettings {
+  cameraPreset: CameraPreset;
+  controlScheme: ControlScheme;
+  assistFootwork: boolean;
+  showLandingAid: boolean;
+  touchPreview: boolean;
+}
+
+export interface CareerSaveData {
+  version: 3;
+  playerName: string;
+  stats: AthleteStats;
+  trainingPoints: number;
+  fatigue: number; // 0..100 (>75 = injury risk warning)
+  wins: number;
+  losses: number;
+  selectedRivalId: string;
+  rivalWins: Record<string, number>;
+  settings: SaveSettings;
+  savedAtIso: string;
+}
+
+interface WrappedSave {
+  checksum: number;
+  payload: CareerSaveData;
+}
+
+const SAVE_KEYS = [
+  'shuttlelab_v3_save_0',
+  'shuttlelab_v3_save_1',
+  'shuttlelab_v3_save_2',
+] as const;
+
+export function createDefaultSave(): CareerSaveData {
+  return {
+    version: 3,
+    playerName: '羽球挑戰者',
+    stats: { ...DEFAULT_PLAYER_STATS },
+    trainingPoints: 6,
+    fatigue: 0,
+    wins: 0,
+    losses: 0,
+    selectedRivalId: 'lin',
+    rivalWins: {},
+    settings: {
+      cameraPreset: 'pure_wide',
+      controlScheme: 'mouse_wasd',
+      assistFootwork: true,
+      showLandingAid: true,
+      touchPreview: false,
+    },
+    savedAtIso: new Date().toISOString(),
+  };
+}
+
+/** FNV-1a UTF-8 safe checksum so special characters/emoji/quotes never corrupt saves */
+function computeChecksum(jsonStr: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < jsonStr.length; i++) {
+    hash ^= jsonStr.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+function sanitizePlayerName(raw: string): string {
+  const trimmed = raw.trim().slice(0, 18);
+  return trimmed.length > 0 ? trimmed : '羽球挑戰者';
+}
+
+export class SaveManager {
+  private writeSlot = 0;
+  public activeBackupCount = 0;
+
+  public load(): CareerSaveData {
+    let newest: CareerSaveData | null = null;
+    let validCount = 0;
+
+    for (const key of SAVE_KEYS) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw) as WrappedSave;
+        if (!parsed || !parsed.payload || parsed.payload.version !== 3) continue;
+        const payloadJson = JSON.stringify(parsed.payload);
+        if (computeChecksum(payloadJson) !== parsed.checksum) continue;
+
+        validCount++;
+        if (!newest || parsed.payload.savedAtIso > newest.savedAtIso) {
+          newest = parsed.payload;
+        }
+      } catch {
+        // Corrupted slot is safely skipped while intact backup slots survive
+      }
+    }
+
+    this.activeBackupCount = validCount;
+    if (newest) {
+      newest.playerName = sanitizePlayerName(newest.playerName);
+      return newest;
+    }
+
+    const fresh = createDefaultSave();
+    this.save(fresh);
+    return fresh;
+  }
+
+  public save(data: CareerSaveData): void {
+    data.playerName = sanitizePlayerName(data.playerName);
+    data.savedAtIso = new Date().toISOString();
+
+    const payloadJson = JSON.stringify(data);
+    const wrapped: WrappedSave = {
+      checksum: computeChecksum(payloadJson),
+      payload: data,
+    };
+    const serialized = JSON.stringify(wrapped);
+
+    // Write to rotating slot + ensure all 3 backup slots remain populated
+    try {
+      const targetKey = SAVE_KEYS[this.writeSlot % SAVE_KEYS.length];
+      localStorage.setItem(targetKey, serialized);
+      this.writeSlot = (this.writeSlot + 1) % SAVE_KEYS.length;
+
+      let validCount = 0;
+      for (const k of SAVE_KEYS) {
+        if (!localStorage.getItem(k)) {
+          localStorage.setItem(k, serialized);
+        }
+        if (localStorage.getItem(k)) validCount++;
+      }
+      this.activeBackupCount = validCount;
+    } catch {
+      // Storage quota fallback without crashing gameplay
+    }
+  }
+}

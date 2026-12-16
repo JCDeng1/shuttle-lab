@@ -1,0 +1,264 @@
+import * as THREE from 'three';
+import { HumanRig } from './HumanRig';
+import {
+  ActionAnimName,
+  ACTION_CLIP_MAP,
+  AnticipationType,
+  BiomechPose,
+  PREP_POSES,
+  READY_POSE,
+  clonePose,
+  evaluateLocomotionPose,
+  interpolatePoses,
+  sampleClip,
+} from './BiomechPoses';
+
+export interface CharacterAnimatorCallbacks {
+  onFootstep?: (intensity: number, isLunge: boolean) => void;
+}
+
+export class CharacterAnimator {
+  public readonly rig: HumanRig;
+
+  private activeAction: ActionAnimName | null = null;
+  private actionTime = 0;
+  private actionDuration = 0.5;
+  private showcaseLoop = false;
+
+  private currentPose: BiomechPose = clonePose(READY_POSE);
+  private targetPose: BiomechPose = clonePose(READY_POSE);
+  private locoPose: BiomechPose = clonePose(READY_POSE);
+
+  private locoPhase = 0;
+  private breathPhase = Math.random() * Math.PI * 2;
+  private prevStepSign = 1;
+  private lungeStepTriggered = false;
+
+  private anticipationType: AnticipationType = 'NONE';
+  private anticipationWeight = 0;
+
+  private contactAimOffset = new THREE.Vector3(0, 0, 0);
+  private contactTargetWorld: THREE.Vector3 | null = null;
+  private headLookTarget = new THREE.Vector3(0, 1.5, 0);
+  private callbacks: CharacterAnimatorCallbacks;
+
+  constructor(rig: HumanRig, callbacks: CharacterAnimatorCallbacks = {}) {
+    this.rig = rig;
+    this.callbacks = callbacks;
+  }
+
+  public playAction(
+    name: ActionAnimName,
+    durationOverride?: number,
+    contactTargetWorld?: THREE.Vector3,
+    startNormTime = 0
+  ): void {
+    this.showcaseLoop = false;
+    this.activeAction = name;
+    this.actionDuration = durationOverride ?? ACTION_CLIP_MAP[name].duration;
+    this.actionTime = THREE.MathUtils.clamp(startNormTime, 0, 0.95) * this.actionDuration;
+    this.lungeStepTriggered = false;
+
+    if (contactTargetWorld) {
+      this.contactTargetWorld = contactTargetWorld.clone();
+      const localContact = contactTargetWorld.clone();
+      this.rig.root.worldToLocal(localContact);
+      this.contactAimOffset.set(
+        THREE.MathUtils.clamp(localContact.x * 0.28, -0.32, 0.32),
+        THREE.MathUtils.clamp((localContact.y - 2.05) * 0.22, -0.34, 0.34),
+        THREE.MathUtils.clamp(localContact.z * 0.16, -0.25, 0.25)
+      );
+    } else {
+      this.contactTargetWorld = null;
+      this.contactAimOffset.set(0, 0, 0);
+    }
+  }
+
+  /**
+   * Aligns the clip's exact biomechanical impact frame (t = 0.50) to `timeToImpact`
+   * so the racket strings arrive at the shuttlecock right on time.
+   */
+  public playActionSyncedToImpact(
+    name: ActionAnimName,
+    timeToImpact: number,
+    contactTargetWorld: THREE.Vector3
+  ): void {
+    const baseDuration = ACTION_CLIP_MAP[name].duration;
+    const clampedImpactT = THREE.MathUtils.clamp(timeToImpact, 0.08, 0.38);
+    // Impact occurs at normT = 0.50 -> startNorm = 0.50 - clampedImpactT / baseDuration
+    const startNorm = THREE.MathUtils.clamp(0.50 - clampedImpactT / baseDuration, 0.02, 0.34);
+    this.playAction(name, baseDuration, contactTargetWorld, startNorm);
+  }
+
+  /**
+   * Loops a full 0 -> 1 biomechanical stroke cleanly in Training Lab Showcase mode.
+   */
+  public playShowcaseLoop(name: ActionAnimName): void {
+    if (this.activeAction === name && this.showcaseLoop) return;
+    this.activeAction = name;
+    this.showcaseLoop = true;
+    this.actionDuration = ACTION_CLIP_MAP[name].duration * 1.15;
+    this.actionTime = 0;
+    this.lungeStepTriggered = false;
+    this.contactAimOffset.set(0, 0, 0);
+  }
+
+  public stopShowcaseLoop(): void {
+    if (this.showcaseLoop) {
+      this.showcaseLoop = false;
+      this.activeAction = null;
+    }
+  }
+
+  /**
+   * Sets anticipatory preparation pose (e.g., Bow-and-Arrow Trophy pose when shuttle arcs overhead)
+   * so the athlete visibly prepares before the stroke triggers.
+   */
+  public setAnticipation(type: AnticipationType, weight: number): void {
+    this.anticipationType = type;
+    this.anticipationWeight = THREE.MathUtils.clamp(weight, 0, 0.92);
+  }
+
+  public isPlayingAction(): boolean {
+    return this.activeAction !== null;
+  }
+
+  public getCurrentAction(): ActionAnimName | null {
+    return this.activeAction;
+  }
+
+  public getActionNormTime(): number {
+    return this.activeAction ? this.actionTime / Math.max(0.01, this.actionDuration) : 0;
+  }
+
+  public setShuttleLookTarget(worldPos: THREE.Vector3): void {
+    this.headLookTarget.copy(worldPos);
+  }
+
+  public update(dt: number, worldVel: THREE.Vector3): void {
+    this.breathPhase += dt;
+
+    const invRootQuat = this.rig.root.quaternion.clone().invert();
+    const localVel = worldVel.clone().applyQuaternion(invRootQuat);
+    const planarSpeed = Math.hypot(localVel.x, localVel.z);
+
+    if (planarSpeed > 0.25) {
+      this.locoPhase += dt * (4.8 + planarSpeed * 1.45);
+      const stepSign = Math.sin(this.locoPhase) >= 0 ? 1 : -1;
+      if (stepSign !== this.prevStepSign && !this.activeAction) {
+        this.prevStepSign = stepSign;
+        if (planarSpeed > 2.4) {
+          this.callbacks.onFootstep?.(Math.min(1, planarSpeed / 5.5), false);
+        }
+      }
+    }
+
+    evaluateLocomotionPose(localVel.x, localVel.z, this.locoPhase, this.breathPhase, this.locoPose);
+
+    // Blend anticipatory Bow-and-Arrow / Net prep into locomotion when shuttle is approaching
+    if (!this.activeAction && this.anticipationType !== 'NONE' && this.anticipationWeight > 0.02) {
+      const prepPose = PREP_POSES[this.anticipationType];
+      // Blend upper body strongly while keeping footwork stride active
+      const blended = clonePose(this.locoPose);
+      interpolatePoses(this.locoPose, prepPose, this.anticipationWeight, blended);
+      if (planarSpeed > 0.6) {
+        blended.footL.copy(this.locoPose.footL);
+        blended.footR.copy(this.locoPose.footR);
+      }
+      interpolatePoses(blended, blended, 0, this.locoPose);
+    }
+
+    if (this.activeAction) {
+      this.actionTime += dt;
+      const normT = this.actionTime / Math.max(0.01, this.actionDuration);
+
+      if (!this.lungeStepTriggered && normT >= 0.42) {
+        if (
+          this.activeAction === 'NET_LUNGE_FH' ||
+          this.activeAction === 'NET_LUNGE_BH' ||
+          this.activeAction === 'UNDERARM_LIFT' ||
+          this.activeAction === 'DIVING_SAVE' ||
+          this.activeAction === 'SPLIT_STEP'
+        ) {
+          this.lungeStepTriggered = true;
+          this.callbacks.onFootstep?.(0.9, this.activeAction !== 'SPLIT_STEP');
+        }
+      }
+
+      if (normT >= 1.0) {
+        if (this.showcaseLoop) {
+          this.actionTime = 0;
+          this.lungeStepTriggered = false;
+          sampleClip(this.activeAction, 0, this.targetPose);
+        } else {
+          this.activeAction = null;
+          interpolatePoses(this.locoPose, this.locoPose, 0, this.targetPose);
+        }
+      } else {
+        sampleClip(this.activeAction, normT, this.targetPose);
+
+        const aimWeight = Math.exp(-Math.pow((normT - 0.5) / 0.18, 2));
+        this.targetPose.spineRot.z -= this.contactAimOffset.x * 0.44 * aimWeight;
+        this.targetPose.shoulderR.x += this.contactAimOffset.y * 0.38 * aimWeight;
+        this.targetPose.shoulderR.z -= this.contactAimOffset.x * 0.32 * aimWeight;
+
+        // Fine racket-to-shuttle contact convergence near t = 0.50
+        if (this.contactTargetWorld && normT >= 0.34 && normT <= 0.56) {
+          const racketNow = this.rig.getRacketHeadWorldPos();
+          const errLocal = this.contactTargetWorld.clone().sub(racketNow);
+          errLocal.applyQuaternion(this.rig.root.quaternion.clone().invert());
+          const conv = 0.35 * aimWeight;
+          this.targetPose.spineRot.z -= THREE.MathUtils.clamp(errLocal.x * conv, -0.18, 0.18);
+          this.targetPose.shoulderR.x += THREE.MathUtils.clamp(errLocal.y * conv, -0.20, 0.20);
+        }
+      }
+    } else {
+      interpolatePoses(this.locoPose, this.locoPose, 0, this.targetPose);
+    }
+
+    const blendRate = this.activeAction ? 28 : 15;
+    const alpha = 1 - Math.exp(-blendRate * dt);
+    interpolatePoses(this.currentPose, this.targetPose, alpha, this.currentPose);
+
+    this.applyPoseToRig(this.currentPose, dt);
+  }
+
+  private applyPoseToRig(pose: BiomechPose, dt: number): void {
+    this.rig.pelvis.position.set(
+      pose.pelvisOffset.x,
+      this.rig.hipOffsetY + pose.pelvisOffset.y,
+      pose.pelvisOffset.z
+    );
+    this.rig.pelvis.rotation.copy(pose.pelvisRot);
+
+    const airLift = Math.max(0, pose.pelvisOffset.y);
+    const shadowScale = Math.max(0.55, 1 - airLift * 0.65);
+    this.rig.shadowMesh.scale.setScalar(shadowScale);
+    (this.rig.shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.36 * shadowScale;
+
+    this.rig.spine.rotation.copy(pose.spineRot);
+    this.rig.chest.rotation.copy(pose.chestRot);
+
+    this.rig.upperArmR.rotation.copy(pose.shoulderR);
+    this.rig.forearmR.rotation.set(pose.elbowR, pose.pronationR, 0, 'YXZ');
+    this.rig.wristR.rotation.copy(pose.wristR);
+
+    this.rig.upperArmL.rotation.copy(pose.shoulderL);
+    this.rig.forearmL.rotation.set(pose.elbowL, 0, 0, 'YXZ');
+
+    this.rig.solveLegIK('L', pose.footL, pose.footLPitch, pose.footLYaw);
+    this.rig.solveLegIK('R', pose.footR, pose.footRPitch, pose.footRYaw);
+
+    this.rig.chest.updateMatrixWorld(true);
+    const localShuttle = this.headLookTarget.clone();
+    this.rig.neck.worldToLocal(localShuttle);
+    const yaw = THREE.MathUtils.clamp(Math.atan2(-localShuttle.x, -localShuttle.z), -0.68, 0.68);
+    const horiz = Math.max(0.4, Math.hypot(localShuttle.x, localShuttle.z));
+    const pitch = THREE.MathUtils.clamp(Math.atan2(localShuttle.y - 0.1, horiz), -0.35, 0.72);
+    const headAlpha = 1 - Math.exp(-12 * dt);
+    this.rig.head.rotation.y = THREE.MathUtils.lerp(this.rig.head.rotation.y, yaw, headAlpha);
+    this.rig.head.rotation.x = THREE.MathUtils.lerp(this.rig.head.rotation.x, pitch, headAlpha);
+
+    this.rig.updateTrail(dt, pose.trailIntensity);
+  }
+}

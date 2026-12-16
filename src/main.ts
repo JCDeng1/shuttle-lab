@@ -1,0 +1,20 @@
+import './style.css';
+import { GameEngine } from './game/GameEngine';
+import { UIManager } from './ui/UIManager';
+
+const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+const hudRoot = document.getElementById('hud-root') as HTMLElement;
+
+let ui: UIManager;
+
+const engine = new GameEngine(canvas, {
+  onScoreChange: () => ui?.updateScoreboard(),
+  onTelemetry: (ev) => ui?.showTelemetry(ev),
+  onPointBanner: (ev) => ui?.showPointBanner(ev),
+  onPhaseChange: (phase) => ui?.updatePhase(phase),
+  onStaminaUpdate: (stamina, splitReady, timingPct) =>
+    ui?.updateStaminaAndTiming(stamina, splitReady, timingPct),
+  onCameraPresetChange: (label) => ui?.updateCameraLabel(label),
+});
+
+ui = new UIManager(hudRoot, engine);

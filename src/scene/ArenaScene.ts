@@ -1,0 +1,938 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { COURT, netHeightAt } from '../constants/court';
+
+export class ArenaScene {
+  public readonly scene = new THREE.Scene();
+  public readonly renderer: THREE.WebGLRenderer;
+
+  // Shuttlecock 3D visual & ground helpers
+  public readonly shuttleGroup = new THREE.Group();
+  private shuttleSpinGroup = new THREE.Group();
+  private shuttleHalo!: THREE.Sprite;
+  private shuttleTrailLine!: THREE.Line;
+  private shuttleTrailHistory: THREE.Vector3[] = [];
+  private shuttleShadow: THREE.Mesh;
+  private heightDropLine: THREE.Line;
+  private landingRing: THREE.Mesh;
+  private timingShrinkRing: THREE.Mesh;
+  private aimMarker: THREE.Group;
+  private trajectoryLine: THREE.Line;
+
+  // 3D Sweet-Spot Impact Shockwave Ring
+  private impactRing: THREE.Mesh;
+  private impactState = { active: false, time: 0, maxScale: 1 };
+
+  // Dynamic Net vertices for real-time ripple physics
+  private netMesh!: THREE.Mesh;
+  private netBasePositions!: Float32Array;
+  private netRipple = { active: false, x: 0, y: 1.4, intensity: 0, time: 0 };
+
+  // Hawk-Eye 3D visual markers
+  private hawkEyeGroup = new THREE.Group();
+  private hawkEyeRing!: THREE.Mesh;
+  private hawkEyeBeam!: THREE.Mesh;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.14;
+
+    // Bright indoor sports hall atmosphere (Pure Badminton style)
+    this.scene.background = new THREE.Color(0x1b2838);
+    this.scene.fog = new THREE.FogExp2(0x1b2838, 0.008);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.62;
+    pmrem.dispose();
+
+    this.buildLighting();
+    this.buildCourtFloor();
+    this.buildNet();
+    this.buildStadiumSurroundings();
+
+    // Shuttlecock & aids
+    this.buildShuttlecock();
+    this.shuttleShadow = this.buildShuttleShadow();
+    this.heightDropLine = this.buildHeightDropLine();
+    this.landingRing = this.buildLandingRing();
+    this.timingShrinkRing = this.buildTimingShrinkRing();
+    this.aimMarker = this.buildAimMarker();
+    this.trajectoryLine = this.buildTrajectoryLine();
+    this.impactRing = this.buildImpactRing();
+    this.buildHawkEyeMarkers();
+  }
+
+  private buildLighting(): void {
+    const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x3f2e1e, 0.92);
+    this.scene.add(hemi);
+
+    // Overhead arena key directional light casting crisp shadows on hardwood & green PVC
+    const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.9);
+    keyLight.position.set(5.5, 14.5, 6.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 2;
+    keyLight.shadow.camera.far = 32;
+    keyLight.shadow.camera.left = -9;
+    keyLight.shadow.camera.right = 9;
+    keyLight.shadow.camera.top = 10;
+    keyLight.shadow.camera.bottom = -10;
+    keyLight.shadow.bias = -0.0005;
+    this.scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.85);
+    fillLight.position.set(-7.5, 11.0, -6.5);
+    this.scene.add(fillLight);
+
+    // Court center pool spotlights
+    const spot1 = new THREE.SpotLight(0xffffff, 26, 26, Math.PI * 0.32, 0.45, 1.15);
+    spot1.position.set(0, 12.0, 3.2);
+    spot1.target.position.set(0, 0, 2.5);
+    this.scene.add(spot1, spot1.target);
+
+    const spot2 = new THREE.SpotLight(0xffffff, 26, 26, Math.PI * 0.32, 0.45, 1.15);
+    spot2.position.set(0, 12.0, -3.2);
+    spot2.target.position.set(0, 0, -2.5);
+    this.scene.add(spot2, spot2.target);
+  }
+
+  private createHardwoodTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.fillStyle = '#a87243';
+    ctx.fillRect(0, 0, 512, 512);
+
+    const plankW = 32;
+    const plankH = 128;
+    const tones = ['#b57d4a', '#a97141', '#bd8654', '#9e6739', '#b17948'];
+    for (let x = 0; x < 512; x += plankW) {
+      const stagger = ((x / plankW) % 2) * 64;
+      for (let y = -64; y < 512; y += plankH) {
+        const tone = tones[Math.floor(Math.random() * tones.length)];
+        ctx.fillStyle = tone;
+        ctx.fillRect(x, y, plankW - 1, plankH - 1);
+
+        // Subtle maple grain streaks
+        ctx.fillStyle = 'rgba(70, 38, 12, 0.08)';
+        for (let g = 0; g < 6; g++) {
+          const gx = x + 3 + Math.random() * (plankW - 8);
+          ctx.fillRect(gx, y + 4, 1.5, plankH - 8);
+        }
+        // Plank joint line
+        ctx.fillStyle = 'rgba(55, 28, 10, 0.28)';
+        ctx.fillRect(x, y + stagger, plankW, 1.5);
+      }
+      ctx.fillStyle = 'rgba(55, 28, 10, 0.22)';
+      ctx.fillRect(x, 0, 1.5, 512);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(9, 11);
+    tex.anisotropy = 8;
+    return tex;
+  }
+
+  private buildCourtFloor(): void {
+    // Varnished maple hardwood indoor gymnasium floor surrounding the court mat
+    const woodTex = this.createHardwoodTexture();
+    const outerFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(36, 44),
+      new THREE.MeshStandardMaterial({
+        map: woodTex,
+        roughness: 0.30,
+        metalness: 0.06,
+      })
+    );
+    outerFloor.rotation.x = -Math.PI / 2;
+    outerFloor.position.y = -0.004;
+    outerFloor.receiveShadow = true;
+    this.scene.add(outerFloor);
+
+    // BWF Emerald PVC Court Mat + deep teal surround mat (9.2m x 16.6m)
+    const matW = 9.2;
+    const matL = 16.6;
+    const tex = this.createCourtTexture(matW, matL);
+    const matGeo = new THREE.PlaneGeometry(matW, matL);
+    const matMat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.46,
+      metalness: 0.04,
+    });
+    const courtMat = new THREE.Mesh(matGeo, matMat);
+    courtMat.rotation.x = -Math.PI / 2;
+    courtMat.position.y = 0;
+    courtMat.receiveShadow = true;
+    this.scene.add(courtMat);
+  }
+
+  private createCourtTexture(matW: number, matL: number): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 1848;
+    const ctx = canvas.getContext('2d')!;
+
+    // Deep slate-blue mat surround
+    ctx.fillStyle = '#152d47';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const pxPerMeterX = canvas.width / matW;
+    const pxPerMeterZ = canvas.height / matL;
+    const cx = canvas.width / 2;
+    const cz = canvas.height / 2;
+
+    const toPxX = (x: number) => cx + x * pxPerMeterX;
+    const toPxZ = (z: number) => cz + z * pxPerMeterZ;
+
+    // Inner BWF Emerald Green PVC surface
+    const padX = toPxX(-COURT.DOUBLES_HALF_WIDTH) - 8;
+    const padZ = toPxZ(-COURT.HALF_LENGTH) - 8;
+    const innerW = COURT.DOUBLES_WIDTH * pxPerMeterX + 16;
+    const innerL = COURT.LENGTH * pxPerMeterZ + 16;
+    ctx.fillStyle = '#1b7a58';
+    ctx.fillRect(padX, padZ, innerW, innerL);
+
+    // Subtle PVC rubber micro-grain noise
+    ctx.fillStyle = 'rgba(255,255,255,0.018)';
+    for (let i = 0; i < 6500; i++) {
+      const rx = Math.random() * canvas.width;
+      const rz = Math.random() * canvas.height;
+      ctx.fillRect(rx, rz, 2, 2);
+    }
+
+    // Crisp 40mm regulation court lines
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = Math.max(3, COURT.LINE_WIDTH * pxPerMeterX);
+
+    const drawLine = (x1: number, z1: number, x2: number, z2: number) => {
+      ctx.beginPath();
+      ctx.moveTo(toPxX(x1), toPxZ(z1));
+      ctx.lineTo(toPxX(x2), toPxZ(z2));
+      ctx.stroke();
+    };
+
+    // Doubles outer boundary
+    drawLine(-COURT.DOUBLES_HALF_WIDTH, -COURT.HALF_LENGTH, COURT.DOUBLES_HALF_WIDTH, -COURT.HALF_LENGTH);
+    drawLine(-COURT.DOUBLES_HALF_WIDTH, COURT.HALF_LENGTH, COURT.DOUBLES_HALF_WIDTH, COURT.HALF_LENGTH);
+    drawLine(-COURT.DOUBLES_HALF_WIDTH, -COURT.HALF_LENGTH, -COURT.DOUBLES_HALF_WIDTH, COURT.HALF_LENGTH);
+    drawLine(COURT.DOUBLES_HALF_WIDTH, -COURT.HALF_LENGTH, COURT.DOUBLES_HALF_WIDTH, COURT.HALF_LENGTH);
+
+    // Singles sidelines
+    drawLine(-COURT.SINGLES_HALF_WIDTH, -COURT.HALF_LENGTH, -COURT.SINGLES_HALF_WIDTH, COURT.HALF_LENGTH);
+    drawLine(COURT.SINGLES_HALF_WIDTH, -COURT.HALF_LENGTH, COURT.SINGLES_HALF_WIDTH, COURT.HALF_LENGTH);
+
+    // Short service lines
+    drawLine(-COURT.DOUBLES_HALF_WIDTH, -COURT.SHORT_SERVICE_LINE, COURT.DOUBLES_HALF_WIDTH, -COURT.SHORT_SERVICE_LINE);
+    drawLine(-COURT.DOUBLES_HALF_WIDTH, COURT.SHORT_SERVICE_LINE, COURT.DOUBLES_HALF_WIDTH, COURT.SHORT_SERVICE_LINE);
+
+    // Doubles long service lines
+    drawLine(-COURT.DOUBLES_HALF_WIDTH, -COURT.DOUBLES_LONG_SERVICE_LINE, COURT.DOUBLES_HALF_WIDTH, -COURT.DOUBLES_LONG_SERVICE_LINE);
+    drawLine(-COURT.DOUBLES_HALF_WIDTH, COURT.DOUBLES_LONG_SERVICE_LINE, COURT.DOUBLES_HALF_WIDTH, COURT.DOUBLES_LONG_SERVICE_LINE);
+
+    // Center lines (from short service line to baseline)
+    drawLine(0, -COURT.SHORT_SERVICE_LINE, 0, -COURT.HALF_LENGTH);
+    drawLine(0, COURT.SHORT_SERVICE_LINE, 0, COURT.HALF_LENGTH);
+
+    // Subtle court center watermark text
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.font = '700 28px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('SHUTTLE LAB', cx, toPxZ(-7.45));
+    ctx.fillText('BWF TOURNAMENT', cx, toPxZ(7.65));
+    ctx.restore();
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.anisotropy = 8;
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  }
+
+  private buildNet(): void {
+    // Posts at x = +-3.05
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 });
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.4 });
+
+    for (const sign of [-1, 1]) {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.024, 0.024, COURT.NET_POST_HEIGHT, 12),
+        postMat
+      );
+      post.position.set(sign * COURT.NET_POST_X, COURT.NET_POST_HEIGHT / 2, 0);
+      post.castShadow = true;
+      this.scene.add(post);
+
+      const weight = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.28), baseMat);
+      weight.position.set(sign * (COURT.NET_POST_X + 0.14), 0.06, 0);
+      weight.castShadow = true;
+      this.scene.add(weight);
+    }
+
+    // Net mesh texture (criss-cross nylon cord)
+    const netCanvas = document.createElement('canvas');
+    netCanvas.width = 128;
+    netCanvas.height = 128;
+    const nctx = netCanvas.getContext('2d')!;
+    nctx.clearRect(0, 0, 128, 128);
+    nctx.strokeStyle = 'rgba(235, 240, 248, 0.72)';
+    nctx.lineWidth = 4;
+    for (let i = 0; i <= 128; i += 16) {
+      nctx.beginPath();
+      nctx.moveTo(i, 0);
+      nctx.lineTo(i, 128);
+      nctx.stroke();
+
+      nctx.beginPath();
+      nctx.moveTo(0, i);
+      nctx.lineTo(128, i);
+      nctx.stroke();
+    }
+    const netTex = new THREE.CanvasTexture(netCanvas);
+    netTex.wrapS = THREE.RepeatWrapping;
+    netTex.wrapT = THREE.RepeatWrapping;
+    netTex.repeat.set(64, 8);
+
+    const netHeightSpan = COURT.NET_POST_HEIGHT - COURT.NET_BOTTOM_HEIGHT;
+    const netGeo = new THREE.PlaneGeometry(COURT.DOUBLES_WIDTH, netHeightSpan, 48, 10);
+
+    // Curve top edge subtly to match BWF regulation sag (1.55m at posts -> 1.524m at center)
+    const posAttr = netGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i);
+      const vy = posAttr.getY(i);
+      const normY = (vy + netHeightSpan / 2) / netHeightSpan; // 0 at bottom, 1 at top
+      const targetTop = netHeightAt(vx);
+      const worldY = COURT.NET_BOTTOM_HEIGHT + normY * (targetTop - COURT.NET_BOTTOM_HEIGHT);
+      posAttr.setY(i, worldY);
+    }
+    netGeo.computeVertexNormals();
+    this.netBasePositions = new Float32Array(posAttr.array as Float32Array);
+
+    const netMat = new THREE.MeshStandardMaterial({
+      map: netTex,
+      transparent: true,
+      alphaTest: 0.15,
+      side: THREE.DoubleSide,
+      color: 0x334155,
+      roughness: 0.85,
+    });
+
+    this.netMesh = new THREE.Mesh(netGeo, netMat);
+    this.netMesh.castShadow = true;
+    this.scene.add(this.netMesh);
+
+    // Crisp white 75mm top tape ribbon
+    const tapePoints: THREE.Vector3[] = [];
+    for (let i = 0; i <= 32; i++) {
+      const x = -COURT.NET_POST_X + (i / 32) * COURT.DOUBLES_WIDTH;
+      tapePoints.push(new THREE.Vector3(x, netHeightAt(x) - 0.018, 0));
+    }
+    const tapeCurve = new THREE.CatmullRomCurve3(tapePoints);
+    const tapeGeo = new THREE.TubeGeometry(tapeCurve, 32, 0.022, 6, false);
+    const tapeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+    const tapeMesh = new THREE.Mesh(tapeGeo, tapeMat);
+    tapeMesh.castShadow = true;
+    this.scene.add(tapeMesh);
+  }
+
+  private buildStadiumSurroundings(): void {
+    // Court-side sponsor A-boards around outer perimeter
+    const boardMat = new THREE.MeshStandardMaterial({ color: 0x102036, roughness: 0.6 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x064e3b, emissiveIntensity: 0.35 });
+
+    const sideConfigs: Array<[number, number, number, number, number]> = [
+      [0, 0.38, -9.2, 11.4, 0],
+      [0, 0.38, 9.2, 11.4, Math.PI],
+      [-5.6, 0.38, 0, 17.6, Math.PI / 2],
+      [5.6, 0.38, 0, 17.6, -Math.PI / 2],
+    ];
+    for (const [x, y, z, len, rotY] of sideConfigs) {
+      const board = new THREE.Mesh(new THREE.BoxGeometry(len, 0.76, 0.14), boardMat);
+      board.position.set(x, y, z);
+      board.rotation.y = rotY;
+      this.scene.add(board);
+
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(len, 0.06, 0.16), trimMat);
+      stripe.position.set(x, 0.72, z);
+      stripe.rotation.y = rotY;
+      this.scene.add(stripe);
+    }
+
+    // Umpire chair on -X sideline
+    const umpireGroup = new THREE.Group();
+    umpireGroup.position.set(-4.15, 0, 0);
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.4 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.6 });
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.55, 0.55), frameMat);
+    tower.position.y = 0.78;
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.48), seatMat);
+    seat.position.set(0.05, 1.62, 0);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.48), seatMat);
+    back.position.set(-0.18, 1.84, 0);
+    umpireGroup.add(tower, seat, back);
+    this.scene.add(umpireGroup);
+
+    // Court-side player gear boxes & shuttle tubes on +X sideline
+    const boxMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65 });
+    const boxAccent = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.5 });
+    const tubeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+    for (const zBox of [-2.4, 2.4]) {
+      const gearBox = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.34, 0.72), boxMat);
+      gearBox.position.set(4.15, 0.17, zBox);
+      gearBox.castShadow = true;
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.05, 0.74), boxAccent);
+      trim.position.set(4.15, 0.32, zBox);
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.38, 12), tubeMat);
+      tube.position.set(4.15, 0.52, zBox - 0.16);
+      this.scene.add(gearBox, trim, tube);
+    }
+
+    // Overhead stadium truss & glowing LED light bars
+    const trussMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 });
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    for (const zOff of [-4.5, 0, 4.5]) {
+      const rig = new THREE.Mesh(new THREE.BoxGeometry(10, 0.25, 0.35), trussMat);
+      rig.position.set(0, 11.5, zOff);
+      this.scene.add(rig);
+
+      for (const xOff of [-3.2, 0, 3.2]) {
+        const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.5), ledMat);
+        panel.rotation.x = Math.PI / 2;
+        panel.position.set(xOff, 11.35, zOff);
+        this.scene.add(panel);
+      }
+    }
+
+    // Bright architectural indoor gymnasium walls & skylight clerestory bands
+    const wallLowerMat = new THREE.MeshStandardMaterial({ color: 0x26374d, roughness: 0.72 });
+    const wallUpperMat = new THREE.MeshStandardMaterial({ color: 0x334863, roughness: 0.78 });
+    const skylightMat = new THREE.MeshBasicMaterial({ color: 0xdbeafe });
+
+    // Back & side architectural arena walls (clean & bright like Pure Badminton)
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(34, 10, 0.4), wallLowerMat);
+    backWall.position.set(0, 5, -16.5);
+    this.scene.add(backWall);
+
+    const backSkylight = new THREE.Mesh(new THREE.PlaneGeometry(28, 1.4), skylightMat);
+    backSkylight.position.set(0, 8.6, -16.25);
+    this.scene.add(backSkylight);
+
+    // Crisp illuminated tournament scoreboard wall behind AI court
+    const sbCanvas = document.createElement('canvas');
+    sbCanvas.width = 512;
+    sbCanvas.height = 128;
+    const sbCtx = sbCanvas.getContext('2d')!;
+    sbCtx.fillStyle = '#0f1d32';
+    sbCtx.fillRect(0, 0, 512, 128);
+    sbCtx.strokeStyle = '#10b981';
+    sbCtx.lineWidth = 4;
+    sbCtx.strokeRect(4, 4, 504, 120);
+    sbCtx.fillStyle = '#f8fafc';
+    sbCtx.font = '800 34px system-ui, sans-serif';
+    sbCtx.textAlign = 'center';
+    sbCtx.fillText('SHUTTLE LAB OPEN', 256, 56);
+    sbCtx.fillStyle = '#38bdf8';
+    sbCtx.font = '700 22px system-ui, sans-serif';
+    sbCtx.fillText('BWF CHAMPIONSHIP COURT 1', 256, 94);
+    const sbTex = new THREE.CanvasTexture(sbCanvas);
+    sbTex.colorSpace = THREE.SRGBColorSpace;
+    const sbSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(6.8, 1.7),
+      new THREE.MeshBasicMaterial({ map: sbTex })
+    );
+    sbSign.position.set(0, 4.9, -16.2);
+    this.scene.add(sbSign);
+
+    for (const s of [-1, 1]) {
+      const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 10, 38), wallUpperMat);
+      sideWall.position.set(s * 14.5, 5, 0);
+      this.scene.add(sideWall);
+
+      const sideSkylight = new THREE.Mesh(new THREE.PlaneGeometry(32, 1.1), skylightMat);
+      sideSkylight.rotation.y = -s * Math.PI / 2;
+      sideSkylight.position.set(s * 14.25, 8.5, 0);
+      this.scene.add(sideSkylight);
+    }
+
+    // Tiered indoor spectator seating (bright slate-blue steps with wood trim)
+    const standMat = new THREE.MeshStandardMaterial({ color: 0x1e2c40, roughness: 0.85 });
+    for (let tier = 0; tier < 3; tier++) {
+      const y = 0.75 + tier * 0.78;
+      const zDist = 11.4 + tier * 1.35;
+      const backStand = new THREE.Mesh(new THREE.BoxGeometry(22, 0.74, 1.25), standMat);
+      backStand.position.set(0, y, -zDist);
+      this.scene.add(backStand);
+
+      for (const s of [-1, 1]) {
+        const sideStand = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.74, 24), standMat);
+        sideStand.position.set(s * (8.4 + tier * 1.35), y, 0);
+        this.scene.add(sideStand);
+      }
+    }
+  }
+
+  private buildShuttlecock(): void {
+    // Nose points along +Z locally inside shuttleSpinGroup, then shuttleGroup orients +Z to noseDir
+    const corkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 });
+    const bandMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.48 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35 });
+    const featherMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.55,
+      side: THREE.DoubleSide,
+    });
+    const threadMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+
+    // Cork hemisphere + cylinder + BWF red/gold tape band
+    const corkDome = new THREE.Mesh(new THREE.SphereGeometry(0.0145, 16, 12), corkMat);
+    corkDome.position.z = 0.012;
+    const corkBand = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.008, 16), bandMat);
+    corkBand.rotation.x = Math.PI / 2;
+    corkBand.position.z = 0.003;
+    const goldBand = new THREE.Mesh(new THREE.CylinderGeometry(0.0152, 0.0152, 0.003, 16), goldMat);
+    goldBand.rotation.x = Math.PI / 2;
+    goldBand.position.z = -0.002;
+    this.shuttleSpinGroup.add(corkDome, corkBand, goldBand);
+
+    // 16 individual overlapping goose-feather vanes flaring backward (-Z)
+    const featherCount = 16;
+    const vaneGeo = new THREE.PlaneGeometry(0.012, 0.062);
+    for (let i = 0; i < featherCount; i++) {
+      const angle = (i / featherCount) * Math.PI * 2;
+      const vanePivot = new THREE.Group();
+      vanePivot.rotation.z = angle;
+
+      const vaneTilt = new THREE.Group();
+      vaneTilt.position.set(0.014, 0, -0.005);
+      vaneTilt.rotation.y = THREE.MathUtils.degToRad(-21); // Flare outward toward rear skirt
+
+      const vane = new THREE.Mesh(vaneGeo, featherMat);
+      vane.rotation.x = Math.PI / 2;
+      vane.rotation.y = Math.PI / 2 + 0.16; // Slight natural feather overlap twist
+      vane.position.z = -0.031;
+      vaneTilt.add(vane);
+      vanePivot.add(vaneTilt);
+      this.shuttleSpinGroup.add(vanePivot);
+    }
+
+    // Two crisp binding thread rings around feather shafts
+    for (const [zPos, radius] of [
+      [-0.016, 0.0185],
+      [-0.028, 0.023],
+    ]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.0012, 6, 20), threadMat);
+      ring.position.z = zPos;
+      this.shuttleSpinGroup.add(ring);
+    }
+
+    // Visual readability scale (~1.95x real size so shuttle is unmissable on phones/tablets)
+    this.shuttleSpinGroup.scale.setScalar(1.95);
+    this.shuttleGroup.add(this.shuttleSpinGroup);
+
+    // Subtle see-through silhouette marker so player body never hides the shuttle
+    const xrayBeacon = new THREE.Mesh(
+      new THREE.SphereGeometry(0.055, 10, 8),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.24,
+        depthTest: false,
+        depthWrite: false,
+      })
+    );
+    xrayBeacon.renderOrder = 9;
+    this.shuttleGroup.add(xrayBeacon);
+
+    // Bright radial rim glow halo around shuttle
+    const haloCanvas = document.createElement('canvas');
+    haloCanvas.width = 64;
+    haloCanvas.height = 64;
+    const hctx = haloCanvas.getContext('2d')!;
+    const grad = hctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+    grad.addColorStop(0, 'rgba(255, 252, 220, 0.95)');
+    grad.addColorStop(0.45, 'rgba(250, 204, 21, 0.45)');
+    grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    hctx.fillStyle = grad;
+    hctx.fillRect(0, 0, 64, 64);
+    const haloTex = new THREE.CanvasTexture(haloCanvas);
+    this.shuttleHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: haloTex,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    this.shuttleHalo.scale.set(0.36, 0.36, 1);
+    this.shuttleGroup.add(this.shuttleHalo);
+    this.scene.add(this.shuttleGroup);
+
+    // Short luminous aerodynamic flight trail behind shuttle
+    const trailGeo = new THREE.BufferGeometry();
+    trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(14 * 3), 3));
+    const trailMat = new THREE.LineBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.72,
+    });
+    this.shuttleTrailLine = new THREE.Line(trailGeo, trailMat);
+    this.shuttleTrailLine.frustumCulled = false;
+    this.shuttleTrailLine.visible = false;
+    this.scene.add(this.shuttleTrailLine);
+  }
+
+  private buildHeightDropLine(): THREE.Line {
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 1, 0),
+    ]);
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xf8fafc,
+      transparent: true,
+      opacity: 0.22,
+    });
+    const line = new THREE.Line(geo, mat);
+    line.visible = false;
+    this.scene.add(line);
+    return line;
+  }
+
+  private buildImpactRing(): THREE.Mesh {
+    const geo = new THREE.RingGeometry(0.08, 0.14, 28);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const ring = new THREE.Mesh(geo, mat);
+    ring.visible = false;
+    this.scene.add(ring);
+    return ring;
+  }
+
+  private buildShuttleShadow(): THREE.Mesh {
+    const geo = new THREE.CircleGeometry(0.09, 16);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x040a14,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = 0.005;
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  private buildLandingRing(): THREE.Mesh {
+    const geo = new THREE.RingGeometry(0.20, 0.27, 32);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.75,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = 0.007;
+    mesh.visible = false;
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  private buildTimingShrinkRing(): THREE.Mesh {
+    const geo = new THREE.RingGeometry(0.22, 0.28, 36);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = 0.009;
+    mesh.visible = false;
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  private buildAimMarker(): THREE.Group {
+    const group = new THREE.Group();
+    const ringGeo = new THREE.RingGeometry(0.16, 0.22, 28);
+    ringGeo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(ringGeo, mat);
+    const bar1 = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.025), mat);
+    bar1.rotation.x = -Math.PI / 2;
+    const bar2 = new THREE.Mesh(new THREE.PlaneGeometry(0.025, 0.32), mat);
+    bar2.rotation.x = -Math.PI / 2;
+    group.add(ring, bar1, bar2);
+    group.position.y = 0.009;
+    group.visible = false;
+    this.scene.add(group);
+    return group;
+  }
+
+  private buildTrajectoryLine(): THREE.Line {
+    const geo = new THREE.BufferGeometry();
+    const mat = new THREE.LineBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.28,
+    });
+    const line = new THREE.Line(geo, mat);
+    line.visible = false;
+    this.scene.add(line);
+    return line;
+  }
+
+  private buildHawkEyeMarkers(): void {
+    const ringGeo = new THREE.RingGeometry(0.03, 0.075, 28);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x22c55e,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+    });
+    this.hawkEyeRing = new THREE.Mesh(ringGeo, ringMat);
+    this.hawkEyeRing.position.y = 0.01;
+
+    const beamGeo = new THREE.CylinderGeometry(0.015, 0.024, 1.4, 14);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0x22c55e,
+      transparent: true,
+      opacity: 0.45,
+    });
+    this.hawkEyeBeam = new THREE.Mesh(beamGeo, beamMat);
+    this.hawkEyeBeam.position.y = 0.7;
+
+    this.hawkEyeGroup.add(this.hawkEyeRing, this.hawkEyeBeam);
+    this.hawkEyeGroup.visible = false;
+    this.scene.add(this.hawkEyeGroup);
+  }
+
+  public triggerNetRipple(x: number, y: number, intensity: number): void {
+    this.netRipple = { active: true, x, y, intensity: Math.max(0.25, intensity), time: 0 };
+  }
+
+  public updateNetRipple(dt: number): void {
+    if (!this.netRipple.active) return;
+    this.netRipple.time += dt;
+    const t = this.netRipple.time;
+    const decay = Math.exp(-5.5 * t);
+    if (decay < 0.02) {
+      this.netRipple.active = false;
+      const posAttr = this.netMesh.geometry.attributes.position as THREE.BufferAttribute;
+      (posAttr.array as Float32Array).set(this.netBasePositions);
+      posAttr.needsUpdate = true;
+      return;
+    }
+
+    const posAttr = this.netMesh.geometry.attributes.position as THREE.BufferAttribute;
+    const arr = posAttr.array as Float32Array;
+    for (let i = 0; i < posAttr.count; i++) {
+      const bx = this.netBasePositions[i * 3];
+      const by = this.netBasePositions[i * 3 + 1];
+      const dist = Math.hypot(bx - this.netRipple.x, by - this.netRipple.y);
+      const wave = Math.sin(t * 28 - dist * 4.5) * Math.exp(-dist * 1.4) * decay * this.netRipple.intensity * 0.14;
+      arr[i * 3 + 2] = wave;
+    }
+    posAttr.needsUpdate = true;
+  }
+
+  public triggerImpactBurst(pos: THREE.Vector3, isSmash: boolean, lookAtCam: THREE.Camera): void {
+    this.impactState = { active: true, time: 0, maxScale: isSmash ? 3.2 : 1.9 };
+    this.impactRing.position.copy(pos);
+    this.impactRing.lookAt(lookAtCam.position);
+    this.impactRing.scale.setScalar(0.5);
+    this.impactRing.visible = true;
+    (this.impactRing.material as THREE.MeshBasicMaterial).color.setHex(
+      isSmash ? 0xfacc15 : 0x60a5fa
+    );
+  }
+
+  public updateEffects(dt: number): void {
+    if (!this.impactState.active) return;
+    this.impactState.time += dt;
+    const norm = this.impactState.time / 0.22;
+    if (norm >= 1) {
+      this.impactState.active = false;
+      this.impactRing.visible = false;
+      return;
+    }
+    const scale = THREE.MathUtils.lerp(0.5, this.impactState.maxScale, norm);
+    this.impactRing.scale.setScalar(scale);
+    (this.impactRing.material as THREE.MeshBasicMaterial).opacity = (1 - norm) * 0.8;
+  }
+
+  public resetShuttleTrail(): void {
+    this.shuttleTrailHistory.length = 0;
+    this.shuttleTrailLine.visible = false;
+  }
+
+  public updateShuttleVisual(
+    pos: THREE.Vector3,
+    noseDir: THREE.Vector3,
+    spinAngle: number,
+    visible: boolean,
+    showHeightLine = false,
+    isServingHold = false,
+    shuttleSpeed = 0
+  ): void {
+    this.shuttleGroup.visible = visible;
+    this.shuttleShadow.visible = visible;
+    this.heightDropLine.visible = visible && showHeightLine && pos.y > 0.15;
+    if (!visible) {
+      this.shuttleTrailLine.visible = false;
+      return;
+    }
+
+    this.shuttleGroup.position.copy(pos);
+    const targetQuat = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 0, 1),
+      noseDir.clone().normalize()
+    );
+    this.shuttleGroup.quaternion.copy(targetQuat);
+    this.shuttleSpinGroup.rotation.z = spinAngle;
+
+    // Pulse bright halo larger when waiting to serve so player immediately spots shuttle
+    const haloScale = isServingHold
+      ? 0.52 + Math.sin(performance.now() * 0.009) * 0.09
+      : 0.34;
+    this.shuttleHalo.scale.set(haloScale, haloScale, 1);
+
+    // Short luminous aerodynamic trail behind fast flying shuttle
+    if (shuttleSpeed > 5.0 && !isServingHold) {
+      this.shuttleTrailHistory.unshift(pos.clone());
+      if (this.shuttleTrailHistory.length > 14) {
+        this.shuttleTrailHistory.pop();
+      }
+      if (this.shuttleTrailHistory.length >= 2) {
+        const attr = this.shuttleTrailLine.geometry.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < 14; i++) {
+          const p = this.shuttleTrailHistory[Math.min(i, this.shuttleTrailHistory.length - 1)];
+          attr.setXYZ(i, p.x, p.y, p.z);
+        }
+        attr.needsUpdate = true;
+        this.shuttleTrailLine.visible = true;
+      }
+    } else if (this.shuttleTrailHistory.length > 0) {
+      this.resetShuttleTrail();
+    }
+
+    this.shuttleShadow.position.set(pos.x, 0.005, pos.z);
+    const heightScale = THREE.MathUtils.clamp(1.1 - pos.y * 0.12, 0.35, 1.0);
+    this.shuttleShadow.scale.setScalar(heightScale);
+    (this.shuttleShadow.material as THREE.MeshBasicMaterial).opacity = 0.45 * heightScale;
+
+    if (this.heightDropLine.visible) {
+      const attr = this.heightDropLine.geometry.attributes.position as THREE.BufferAttribute;
+      attr.setXYZ(0, pos.x, 0.01, pos.z);
+      attr.setXYZ(1, pos.x, pos.y, pos.z);
+      attr.needsUpdate = true;
+    }
+  }
+
+  public setLandingAid(
+    visible: boolean,
+    x: number,
+    z: number,
+    isOnPlayerSide: boolean,
+    points?: THREE.Vector3[],
+    timeToImpact: number | null = null
+  ): void {
+    this.landingRing.visible = visible;
+    if (visible) {
+      this.landingRing.position.set(x, 0.007, z);
+      const pulse = 1 + Math.sin(performance.now() * 0.01) * 0.06;
+      this.landingRing.scale.setScalar(pulse);
+      (this.landingRing.material as THREE.MeshBasicMaterial).color.setHex(
+        isOnPlayerSide ? 0x38bdf8 : 0x34d399
+      );
+    }
+
+    // Diegetic shrinking sweet-spot timing circle directly on the landing spot!
+    if (visible && isOnPlayerSide && timeToImpact !== null && timeToImpact <= 0.95) {
+      this.timingShrinkRing.visible = true;
+      this.timingShrinkRing.position.set(x, 0.009, z);
+      const norm = THREE.MathUtils.clamp(timeToImpact / 0.85, 0, 1);
+      const scale = 1.0 + norm * 2.8;
+      this.timingShrinkRing.scale.setScalar(scale);
+
+      const mat = this.timingShrinkRing.material as THREE.MeshBasicMaterial;
+      if (timeToImpact <= 0.22 && timeToImpact >= 0.04) {
+        // PERFECT sweet-spot golden/emerald flash
+        mat.color.setHex(0x22c55e);
+        mat.opacity = 0.95;
+      } else if (timeToImpact <= 0.40) {
+        mat.color.setHex(0xfacc15);
+        mat.opacity = 0.85;
+      } else {
+        mat.color.setHex(0x38bdf8);
+        mat.opacity = 0.68;
+      }
+    } else {
+      this.timingShrinkRing.visible = false;
+    }
+
+    if (visible && points && points.length > 2) {
+      this.trajectoryLine.geometry.setFromPoints(points);
+      this.trajectoryLine.visible = true;
+    } else {
+      this.trajectoryLine.visible = false;
+    }
+  }
+
+  public setAimMarker(visible: boolean, x: number, z: number): void {
+    this.aimMarker.visible = visible;
+    if (visible) {
+      this.aimMarker.position.set(x, 0.008, z);
+    }
+  }
+
+  public showHawkEyeMarker(visible: boolean, x = 0, z = 0, isIn = true): void {
+    this.hawkEyeGroup.visible = visible;
+    if (visible) {
+      this.hawkEyeGroup.position.set(x, 0, z);
+      const color = isIn ? 0x22c55e : 0xef4444;
+      (this.hawkEyeRing.material as THREE.MeshBasicMaterial).color.setHex(color);
+      (this.hawkEyeBeam.material as THREE.MeshBasicMaterial).color.setHex(color);
+    }
+  }
+
+  public resize(width: number, height: number): void {
+    this.renderer.setSize(width, height);
+  }
+
+  public render(camera: THREE.Camera): void {
+    this.renderer.render(this.scene, camera);
+  }
+}

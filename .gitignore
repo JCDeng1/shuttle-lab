@@ -1,0 +1,4 @@
+node_modules
+dist
+scripts/self-test.mjs
+.DS_Store

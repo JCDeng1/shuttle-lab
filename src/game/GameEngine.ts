@@ -1,0 +1,989 @@
+import * as THREE from 'three';
+import { COURT, SHOT_LABELS_ZH, ShotType } from '../constants/court';
+import { ActionAnimName, AnticipationType } from '../character/BiomechPoses';
+import { HumanRig, PLAYER_THEME, AI_THEME } from '../character/HumanRig';
+import { CharacterAnimator } from '../character/CharacterAnimator';
+import { ArenaScene } from '../scene/ArenaScene';
+import { CameraRig, CAMERA_PRESET_LABELS } from '../scene/CameraRig';
+import { SoundEngine } from '../audio/SoundEngine';
+import { ShuttlePhysics } from '../physics/ShuttlePhysics';
+import { InputController } from './InputController';
+import { InterceptPlanner } from './InterceptPlanner';
+import { ShotSystem, ResolvedShot, TimingGrade } from './ShotSystem';
+import { BadmintonAI, AIDifficulty } from './BadmintonAI';
+import { RIVALS, computeDerivedCaps } from './AthleteProfile';
+import { HitAuthorityArbiter } from '../network/SyncProtocol';
+import { CareerSaveData, SaveManager } from '../storage/SaveManager';
+import { HawkEyeSystem, HawkEyeVerdict } from './HawkEyeSystem';
+import { GameMode, MatchManager, TrainingDrill } from './MatchManager';
+
+export type EnginePhase = 'MENU_DEMO' | 'SERVING' | 'RALLY' | 'POINT_PAUSE' | 'HAWKEYE' | 'PAUSED' | 'MATCH_OVER';
+
+export interface TelemetryEvent {
+  hitter: 'player' | 'ai';
+  shotType: ShotType;
+  label: string;
+  speedKmh: number;
+  timingGrade: TimingGrade;
+  diagnostic?: string;
+}
+
+export interface PointBannerEvent {
+  winner: 'player' | 'ai';
+  title: string;
+  subtitle: string;
+  hawkEye?: HawkEyeVerdict;
+}
+
+export interface EngineCallbacks {
+  onScoreChange?: () => void;
+  onTelemetry?: (ev: TelemetryEvent) => void;
+  onPointBanner?: (ev: PointBannerEvent) => void;
+  onPhaseChange?: (phase: EnginePhase) => void;
+  onStaminaUpdate?: (stamina: number, splitReady: boolean, timingWindowPct: number | null) => void;
+  onCameraPresetChange?: (label: string) => void;
+}
+
+export class GameEngine {
+  public readonly arena: ArenaScene;
+  public readonly cameraRig: CameraRig;
+  public readonly sound = new SoundEngine();
+  public readonly input: InputController;
+  public readonly shuttle: ShuttlePhysics;
+  public readonly match = new MatchManager();
+  public readonly ai = new BadmintonAI();
+  public readonly saveManager = new SaveManager();
+  public readonly arbiter = new HitAuthorityArbiter();
+  public careerData: CareerSaveData;
+
+  private playerRig: HumanRig;
+  private aiRig: HumanRig;
+  private playerAnim: CharacterAnimator;
+  private aiAnim: CharacterAnimator;
+
+  // Demo player controller for attract mode
+  private demoPlayerAI = new BadmintonAI();
+
+  public playerPos = new THREE.Vector3(0.8, 0, 3.3);
+  public playerVel = new THREE.Vector3(0, 0, 0);
+  public aiPos = new THREE.Vector3(-0.8, 0, -3.5);
+  public aiVel = new THREE.Vector3(0, 0, 0);
+
+  public playerStamina = 100;
+  public aiStamina = 100;
+  private splitStepBurstTimer = 0;
+  private splitStepCooldown = 0;
+
+  public phase: EnginePhase = 'MENU_DEMO';
+  private phaseTimer = 0;
+  public showLandingAid = true;
+  public assistFootwork = true;
+  public timeScale = 1.0;
+  private hitStopTimer = 0;
+
+  private callbacks: EngineCallbacks;
+  private lastFrameTime = performance.now();
+  private rafId = 0;
+  private uiTickAccum = 0;
+  private lastServeWasIn = true;
+  private pendingPointData: {
+    winner: 'player' | 'ai';
+    reason: 'winner' | 'out' | 'net' | 'serve_fault';
+    verdict?: HawkEyeVerdict;
+  } | null = null;
+
+  private launcherTimer = 0;
+
+  constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks = {}) {
+    this.callbacks = callbacks;
+    this.arena = new ArenaScene(canvas);
+    this.careerData = this.saveManager.load();
+    this.cameraRig = new CameraRig(window.innerWidth / Math.max(1, window.innerHeight));
+    this.cameraRig.preset = this.careerData.settings.cameraPreset;
+    this.input = new InputController(canvas);
+    this.input.scheme = this.careerData.settings.controlScheme;
+    this.input.touchPreview = this.careerData.settings.touchPreview;
+    this.assistFootwork = this.careerData.settings.assistFootwork;
+    this.showLandingAid = this.careerData.settings.showLandingAid;
+    const savedRival = RIVALS.find((r) => r.id === this.careerData.selectedRivalId) ?? RIVALS[0];
+    this.ai.rival = savedRival;
+
+    this.shuttle = new ShuttlePhysics({
+      onNetHit: (x, y, intensity, isClip) => {
+        this.arena.triggerNetRipple(x, y, intensity);
+        this.sound.playNetHit(isClip);
+        if (!isClip && (this.phase === 'RALLY' || this.phase === 'MENU_DEMO')) {
+          this.handleNetFault();
+        }
+      },
+      onFloorHit: (x, z) => {
+        this.handleFloorContact(x, z);
+      },
+    });
+
+    this.playerRig = new HumanRig(PLAYER_THEME);
+    this.aiRig = new HumanRig(AI_THEME);
+    this.aiRig.root.rotation.y = Math.PI; // AI faces +Z
+
+    this.arena.scene.add(this.playerRig.root, this.playerRig.trailMesh);
+    this.arena.scene.add(this.aiRig.root, this.aiRig.trailMesh);
+
+    this.playerAnim = new CharacterAnimator(this.playerRig, {
+      onFootstep: (intensity) => {
+        if (this.phase !== 'MENU_DEMO') this.sound.playShoeSqueak(intensity);
+      },
+    });
+    this.aiAnim = new CharacterAnimator(this.aiRig, {
+      onFootstep: (intensity) => {
+        if (this.phase !== 'MENU_DEMO') this.sound.playShoeSqueak(intensity * 0.65);
+      },
+    });
+
+    this.demoPlayerAI.difficulty = 'pro';
+
+    this.wireInputUtilities();
+    this.setupDemoRally();
+    window.addEventListener('resize', this.handleResize);
+    this.loop();
+  }
+
+  private wireInputUtilities(): void {
+    this.input.onAnyInteraction = () => this.sound.unlock();
+    this.input.onToggleCamera = () => {
+      const next = this.cameraRig.cyclePreset();
+      this.careerData.settings.cameraPreset = next;
+      this.saveManager.save(this.careerData);
+      this.callbacks.onCameraPresetChange?.(CAMERA_PRESET_LABELS[next]);
+    };
+    this.input.onToggleLandingAid = () => {
+      this.showLandingAid = !this.showLandingAid;
+      this.careerData.settings.showLandingAid = this.showLandingAid;
+      this.saveManager.save(this.careerData);
+    };
+    this.input.onToggleSlowMo = () => {
+      if (this.match.mode === 'training') {
+        this.setTimeScale(this.timeScale < 0.9 ? 1.0 : 0.35);
+      }
+    };
+    this.input.onTogglePause = () => {
+      if (this.phase === 'RALLY' || this.phase === 'SERVING') {
+        this.setPhase('PAUSED');
+      } else if (this.phase === 'PAUSED') {
+        this.setPhase(this.shuttle.active ? 'RALLY' : 'SERVING');
+      }
+    };
+    this.input.onOrbitDrag = (dx, dy) => this.cameraRig.adjustOrbit(dx, dy, 0);
+    this.input.onOrbitZoom = (dz) => this.cameraRig.adjustOrbit(0, 0, dz);
+  }
+
+  private handleResize = (): void => {
+    const w = window.innerWidth;
+    const h = Math.max(1, window.innerHeight);
+    this.arena.resize(w, h);
+    this.cameraRig.resize(w / h);
+  };
+
+  public setTimeScale(scale: number): void {
+    this.timeScale = THREE.MathUtils.clamp(scale, 0.2, 1.0);
+  }
+
+  public setOrbitInspection(enabled: boolean): void {
+    this.cameraRig.orbitMode = enabled;
+    this.input.orbitModeActive = enabled;
+  }
+
+  public startGame(mode: GameMode, difficulty: AIDifficulty, drill: TrainingDrill = 'mixed'): void {
+    this.sound.unlock();
+    this.ai.difficulty = difficulty;
+    this.match.startNewMatch(mode, drill);
+    this.timeScale = 1.0;
+    this.setOrbitInspection(false);
+    this.arena.showHawkEyeMarker(false);
+    this.cameraRig.stopHawkEyeFocus();
+
+    if (mode === 'training') {
+      this.beginTrainingRound();
+    } else {
+      this.beginServe();
+    }
+    this.callbacks.onScoreChange?.();
+  }
+
+  public returnToMenu(): void {
+    this.timeScale = 1.0;
+    this.setOrbitInspection(false);
+    this.playerAnim.stopShowcaseLoop();
+    this.arena.showHawkEyeMarker(false);
+    this.cameraRig.stopHawkEyeFocus();
+    this.setupDemoRally();
+  }
+
+  private setupDemoRally(): void {
+    this.setPhase('MENU_DEMO');
+    this.playerPos.set(0.5, 0, 3.2);
+    this.aiPos.set(-0.5, 0, -3.5);
+    this.playerVel.set(0, 0, 0);
+    this.aiVel.set(0, 0, 0);
+    const launch = this.shuttle.solveLaunchVelocity({
+      shotType: 'CLEAR',
+      origin: new THREE.Vector3(0.4, 2.1, 3.4),
+      targetX: -1.4,
+      targetZ: -5.6,
+    });
+    this.shuttle.launch(new THREE.Vector3(0.4, 2.1, 3.4), launch, 'player', 'CLEAR');
+  }
+
+  private beginServe(): void {
+    this.input.clearAll();
+    this.arena.showHawkEyeMarker(false);
+    this.cameraRig.stopHawkEyeFocus();
+
+    this.playerStamina = Math.min(100, this.playerStamina + 35);
+    this.aiStamina = Math.min(100, this.aiStamina + 35);
+    this.playerVel.set(0, 0, 0);
+    this.aiVel.set(0, 0, 0);
+
+    const court = this.match.getServiceCourt();
+    const rightSign = court === 'right' ? 1 : -1;
+
+    // Position both players in diagonal service courts
+    this.playerPos.set(rightSign * 0.95, 0, 2.85);
+    this.aiPos.set(-rightSign * 0.95, 0, -2.95);
+    this.ai.resetToBase();
+
+    this.match.rallyHits = 0;
+    this.match.isFirstShotOfRally = true;
+    this.setPhase('SERVING');
+    this.phaseTimer = this.match.server === 'ai' ? 0.9 : 999;
+
+    const serverPos = this.match.server === 'player' ? this.playerPos : this.aiPos;
+    const facingSign = this.match.server === 'player' ? -1 : 1;
+    const sideOffset = this.match.server === 'player' ? 0.36 : -0.36;
+    this.arena.resetShuttleTrail();
+    this.shuttle.holdAt(
+      new THREE.Vector3(serverPos.x + sideOffset, 1.18, serverPos.z + facingSign * 0.48),
+      facingSign
+    );
+  }
+
+  private beginTrainingRound(): void {
+    this.input.clearAll();
+    this.arena.showHawkEyeMarker(false);
+    this.cameraRig.stopHawkEyeFocus();
+    this.playerPos.set(0, 0, 3.3);
+    this.aiPos.set(0, 0, -3.5);
+    this.playerVel.set(0, 0, 0);
+    this.aiVel.set(0, 0, 0);
+    this.playerStamina = 100;
+    this.aiStamina = 100;
+    this.playerAnim.stopShowcaseLoop();
+    this.setPhase('RALLY');
+
+    if (this.isShowcaseDrill()) {
+      this.shuttle.holdAt(new THREE.Vector3(0.15, 2.2, 3.0), -1);
+      this.startShowcaseLoopForDrill(this.match.drill);
+    } else {
+      this.fireTrainingFeed();
+    }
+  }
+
+  public isShowcaseDrill(drill: TrainingDrill = this.match.drill): boolean {
+    return drill.startsWith('showcase_');
+  }
+
+  public setTrainingDrill(drill: TrainingDrill): void {
+    this.match.drill = drill;
+    if (this.match.mode === 'training') {
+      this.beginTrainingRound();
+    }
+  }
+
+  private startShowcaseLoopForDrill(drill: TrainingDrill): void {
+    const map: Record<string, ActionAnimName> = {
+      showcase_jump_smash: 'JUMP_SMASH',
+      showcase_clear: 'OVERHEAD_CLEAR',
+      showcase_backhand: 'BACKHAND_OVERHEAD',
+      showcase_net_lunge: 'NET_LUNGE_FH',
+      showcase_around_head: 'AROUND_THE_HEAD',
+    };
+    const animName = map[drill] ?? 'JUMP_SMASH';
+    this.playerAnim.playShowcaseLoop(animName);
+  }
+
+  private fireTrainingFeed(): void {
+    const drill = this.match.drill;
+    const origin = new THREE.Vector3((Math.random() - 0.5) * 1.4, 2.0, -4.6);
+    let shotType: ShotType = 'CLEAR';
+    let tx = (Math.random() - 0.5) * 3.8;
+    let tz = 5.4;
+
+    if (drill === 'clear_smash') {
+      shotType = 'LIFT';
+      tx = (Math.random() - 0.5) * 3.4;
+      tz = 4.6 + Math.random() * 1.4;
+    } else if (drill === 'net_play') {
+      origin.set((Math.random() - 0.5) * 1.2, 1.3, -1.6);
+      shotType = 'NET_SHOT';
+      tx = (Math.random() - 0.5) * 3.0;
+      tz = 0.95 + Math.random() * 0.65;
+    } else if (drill === 'backhand') {
+      shotType = Math.random() < 0.5 ? 'CLEAR' : 'DRIVE';
+      tx = -1.75 - Math.random() * 0.65; // Player's deep backhand corner
+      tz = 4.4 + Math.random() * 1.6;
+    } else {
+      // Mixed 4-corner drill
+      const corner = Math.floor(Math.random() * 4);
+      tx = corner % 2 === 0 ? -1.85 : 1.85;
+      tz = corner < 2 ? 1.45 : 5.65;
+      shotType = corner < 2 ? 'DROP' : 'CLEAR';
+    }
+
+    const vel = this.shuttle.solveLaunchVelocity({ shotType, origin, targetX: tx, targetZ: tz });
+    this.shuttle.launch(origin, vel, 'ai', shotType);
+    this.aiAnim.playAction(shotType === 'NET_SHOT' ? 'NET_LUNGE_FH' : 'OVERHEAD_CLEAR', undefined, origin);
+    this.sound.playRacketHit(shotType, 0.9, true);
+    this.match.isFirstShotOfRally = false;
+  }
+
+  private executeServe(server: 'player' | 'ai', serveType: 'SERVE_LOW' | 'SERVE_HIGH'): void {
+    const serverPos = server === 'player' ? this.playerPos : this.aiPos;
+    const resolved = ShotSystem.resolveServe({
+      server,
+      serverPos,
+      serviceCourt: this.match.getServiceCourt(),
+      serveType,
+      physics: this.shuttle,
+    });
+
+    this.shuttle.launch(resolved.contactPoint, resolved.velocity, server, resolved.shotType);
+    const anim = server === 'player' ? this.playerAnim : this.aiAnim;
+    anim.playAction(resolved.animName, undefined, resolved.contactPoint);
+    this.sound.playRacketHit(resolved.shotType, 0.85, true);
+
+    this.match.rallyHits = 1;
+    this.match.isFirstShotOfRally = true;
+    this.lastServeWasIn = true;
+    this.setPhase('RALLY');
+
+    if (server === 'player') {
+      this.ai.notifyPlayerHit();
+    }
+  }
+
+  private applyShot(actor: 'player' | 'ai', resolved: ResolvedShot): void {
+    this.shuttle.launch(
+      resolved.contactPoint,
+      resolved.velocity,
+      actor,
+      resolved.shotType,
+      resolved.shotType === 'NET_SHOT' ? 0.8 : 0
+    );
+
+    const anim = actor === 'player' ? this.playerAnim : this.aiAnim;
+    // Start from early kinetic coil (0.20, or 0.14 for jump smash) rather than skipping straight to contact!
+    // If player already pre-wound into the swing (between 0.20 and 0.48), keep natural momentum smoothly.
+    const alreadyWinding = anim.getCurrentAction() === resolved.animName && anim.getActionNormTime() >= 0.18 && anim.getActionNormTime() <= 0.48;
+    if (!alreadyWinding) {
+      const entryNorm = resolved.shotType === 'JUMP_SMASH' ? 0.14 : 0.22;
+      anim.playAction(resolved.animName, undefined, resolved.contactPoint, entryNorm);
+    }
+
+    const isSmash = resolved.shotType === 'SMASH' || resolved.shotType === 'JUMP_SMASH';
+    if (this.phase !== 'MENU_DEMO') {
+      this.sound.playRacketHit(resolved.shotType, resolved.powerFactor, resolved.timingGrade === 'PERFECT');
+      this.arena.triggerImpactBurst(resolved.contactPoint, isSmash, this.cameraRig.camera);
+      if (isSmash) {
+        this.cameraRig.addSmashShake(resolved.shotType === 'JUMP_SMASH' ? 0.085 : 0.05);
+        this.hitStopTimer = resolved.shotType === 'JUMP_SMASH' ? 0.032 : 0.02;
+      } else if (resolved.timingGrade === 'PERFECT') {
+        this.hitStopTimer = 0.014;
+      }
+    }
+
+    this.match.rallyHits++;
+    this.match.isFirstShotOfRally = false;
+
+    // Record deterministic shot event packet for P2P event-sync readiness
+    this.arbiter.createPacket({
+      hitter: actor,
+      shotType: resolved.shotType,
+      origin: [resolved.contactPoint.x, resolved.contactPoint.y, resolved.contactPoint.z],
+      velocity: [resolved.velocity.x, resolved.velocity.y, resolved.velocity.z],
+      targetX: resolved.targetX,
+      targetZ: resolved.targetZ,
+      timingGrade: resolved.timingGrade,
+      seed: Math.floor(Math.random() * 100000),
+    });
+
+    if (actor === 'player') {
+      const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
+      const drain = (resolved.shotType === 'JUMP_SMASH' ? 7.5 : 3.2) * caps.staminaDrainScale;
+      this.playerStamina = Math.max(8, this.playerStamina - drain);
+      this.ai.recordPlayerPattern(resolved.shotType, resolved.targetX, resolved.targetZ);
+      this.ai.notifyPlayerHit();
+      this.match.recordPlayerShot(resolved.shotType, resolved.speedKmh, resolved.timingGrade === 'PERFECT');
+    } else {
+      this.aiStamina = Math.max(10, this.aiStamina - (resolved.shotType === 'JUMP_SMASH' ? 7 : 3));
+    }
+
+    if (this.phase !== 'MENU_DEMO') {
+      this.callbacks.onTelemetry?.({
+        hitter: actor,
+        shotType: resolved.shotType,
+        label: SHOT_LABELS_ZH[resolved.shotType],
+        speedKmh: resolved.speedKmh,
+        timingGrade: resolved.timingGrade,
+        diagnostic: resolved.diagnostic,
+      });
+    }
+  }
+
+  private handleNetFault(): void {
+    if (this.phase === 'MENU_DEMO') {
+      this.setupDemoRally();
+      return;
+    }
+    if (this.phase !== 'RALLY') return;
+
+    const hitter = this.shuttle.lastHitter;
+    const winner: 'player' | 'ai' = hitter === 'player' ? 'ai' : 'player';
+    this.shuttle.active = false;
+    this.finalizePoint(winner, 'net');
+  }
+
+  private handleFloorContact(x: number, z: number): void {
+    if (this.phase === 'MENU_DEMO') {
+      this.setupDemoRally();
+      return;
+    }
+    if (this.phase !== 'RALLY') return;
+
+    if (this.match.mode === 'training') {
+      this.phaseTimer = 0.75;
+      this.launcherTimer = 0.75;
+      return;
+    }
+
+    const hitter = this.shuttle.lastHitter;
+    const isServe = this.match.isFirstShotOfRally && this.lastServeWasIn;
+    const receiverSide: 'player' | 'ai' = hitter === 'player' ? 'ai' : 'player';
+
+    // Did it even cross the net onto opponent's side?
+    const landedOnHitterSide = (hitter === 'player' && z >= 0) || (hitter === 'ai' && z <= 0);
+    if (landedOnHitterSide) {
+      this.finalizePoint(receiverSide, 'net', x, z);
+      return;
+    }
+
+    const verdict = HawkEyeSystem.evaluateLanding(
+      x,
+      z,
+      isServe,
+      receiverSide,
+      this.match.getServiceCourt()
+    );
+
+    const winner: 'player' | 'ai' = verdict.isIn ? hitter : receiverSide;
+    const reason = verdict.isIn ? 'winner' : isServe ? 'serve_fault' : 'out';
+
+    if (verdict.isCloseCall) {
+      this.pendingPointData = { winner, reason, verdict };
+      this.arena.showHawkEyeMarker(true, x, z, verdict.isIn);
+      this.cameraRig.startHawkEyeFocus(x, z);
+      this.sound.playHawkEyeChime(verdict.isIn);
+      this.setPhase('HAWKEYE');
+      this.phaseTimer = 1.95;
+
+      this.callbacks.onPointBanner?.({
+        winner,
+        title: verdict.isIn ? '🦅 鷹眼判定：界內 IN' : '🦅 鷹眼判定：出界 OUT',
+        subtitle: `${verdict.nearestLineLabel} • ${verdict.isIn ? '壓線內' : '界外'} ${Math.abs(verdict.marginCm)} cm`,
+        hawkEye: verdict,
+      });
+    } else {
+      this.finalizePoint(winner, reason, x, z, verdict);
+    }
+  }
+
+  private finalizePoint(
+    winner: 'player' | 'ai',
+    reason: 'winner' | 'out' | 'net' | 'serve_fault',
+    x?: number,
+    z?: number,
+    verdict?: HawkEyeVerdict
+  ): void {
+    const result = this.match.awardPoint(winner, reason, x, z, this.shuttle.lastHitter);
+    this.callbacks.onScoreChange?.();
+
+    if (winner === 'player') this.sound.playPointCheer();
+
+    if (!verdict) {
+      const reasonText =
+        reason === 'net'
+          ? '掛網失誤'
+          : reason === 'serve_fault'
+            ? '發球出界 / 失誤'
+            : reason === 'out'
+              ? '擊球出界'
+              : '漂亮得分！';
+      this.callbacks.onPointBanner?.({
+        winner,
+        title: winner === 'player' ? '我方得分' : '對手得分',
+        subtitle: reasonText,
+      });
+    }
+
+    if (result.matchWon) {
+      // Update Career stats, training points, rival records & 3-slot backup save
+      if (this.match.mode !== 'training') {
+        if (this.match.matchWinner === 'player') {
+          this.careerData.wins += 1;
+          this.careerData.trainingPoints += this.match.mode === 'bwf21' ? 3 : 2;
+          const rid = this.ai.rival.id;
+          this.careerData.rivalWins[rid] = (this.careerData.rivalWins[rid] ?? 0) + 1;
+        } else {
+          this.careerData.losses += 1;
+          this.careerData.trainingPoints += 1;
+        }
+        this.careerData.fatigue = Math.min(100, this.careerData.fatigue + (this.match.mode === 'bwf21' ? 22 : 12));
+        this.saveManager.save(this.careerData);
+      }
+      this.setPhase('MATCH_OVER');
+    } else {
+      this.setPhase('POINT_PAUSE');
+      this.phaseTimer = 1.35;
+    }
+  }
+
+  private setPhase(p: EnginePhase): void {
+    this.phase = p;
+    this.callbacks.onPhaseChange?.(p);
+  }
+
+  private updatePlayerMovement(dt: number): void {
+    this.input.update(dt);
+
+    if (this.input.consumeSplitStep() && this.splitStepCooldown <= 0 && !this.playerAnim.isPlayingAction()) {
+      this.playerAnim.playAction('SPLIT_STEP', 0.22);
+      this.splitStepBurstTimer = 0.45;
+      this.splitStepCooldown = 0.75;
+    }
+
+    if (this.splitStepCooldown > 0) this.splitStepCooldown -= dt;
+    if (this.splitStepBurstTimer > 0) this.splitStepBurstTimer -= dt;
+
+    const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
+    const moving = Math.hypot(this.input.moveX, this.input.moveZ) > 0.1;
+    if (moving && this.input.sprint && this.playerStamina > 5) {
+      this.playerStamina = Math.max(0, this.playerStamina - dt * 15 * caps.staminaDrainScale);
+    } else {
+      this.playerStamina = Math.min(100, this.playerStamina + dt * (moving ? 3.5 : 14));
+    }
+
+    const staminaFactor = this.playerStamina < 25 ? 0.78 + (this.playerStamina / 25) * 0.22 : 1.0;
+    const burstBoost = this.splitStepBurstTimer > 0 ? 1.24 : 1.0;
+    const sprintBoost = this.input.sprint && this.playerStamina > 5 ? 1.20 : 1.0;
+    const maxSpeed = caps.maxSpeed * staminaFactor * burstBoost * sprintBoost;
+
+    const desiredVx = this.input.moveX * maxSpeed;
+    const desiredVz = this.input.moveZ * maxSpeed;
+
+    // InterceptPlanner-guided Smart Footwork Assist: gently aligns toward reachable 3D intercept
+    // without overriding explicit WASD/Joystick player direction.
+    let assistVx = 0;
+    let assistVz = 0;
+    if (this.assistFootwork && this.shuttle.active && this.shuttle.vel.z > 0.35 && !this.isShowcaseDrill()) {
+      const pred = this.shuttle.predictTrajectory();
+      const plan = InterceptPlanner.planIntercept('player', this.playerPos, maxSpeed, pred);
+      const dx = plan.point.x - this.playerPos.x;
+      const dz = plan.point.z - this.playerPos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.42 && dist < 4.2) {
+        const assistGain = moving ? 0.26 : 0.74;
+        const speedCap = Math.min(maxSpeed * assistGain, dist * 4.4);
+        assistVx = (dx / dist) * speedCap;
+        assistVz = (dz / dist) * speedCap;
+      }
+    }
+
+    const finalDesiredVx = THREE.MathUtils.clamp(desiredVx + assistVx, -maxSpeed, maxSpeed);
+    const finalDesiredVz = THREE.MathUtils.clamp(desiredVz + assistVz, -maxSpeed, maxSpeed);
+
+    const accel = moving || Math.hypot(assistVx, assistVz) > 0.2 ? caps.accel + 4 : caps.accel;
+    const alpha = 1 - Math.exp(-accel * dt);
+    this.playerVel.x = THREE.MathUtils.lerp(this.playerVel.x, finalDesiredVx, alpha);
+    this.playerVel.z = THREE.MathUtils.lerp(this.playerVel.z, finalDesiredVz, alpha);
+
+    this.playerPos.x = THREE.MathUtils.clamp(
+      this.playerPos.x + this.playerVel.x * dt,
+      -COURT.DOUBLES_HALF_WIDTH - 0.5,
+      COURT.DOUBLES_HALF_WIDTH + 0.5
+    );
+    this.playerPos.z = THREE.MathUtils.clamp(
+      this.playerPos.z + this.playerVel.z * dt,
+      0.52,
+      COURT.HALF_LENGTH + 0.95
+    );
+  }
+
+  private updateAnticipationPoses(): void {
+    const computePrep = (
+      actor: 'player' | 'ai',
+      actorPos: THREE.Vector3
+    ): { type: AnticipationType; weight: number } => {
+      if (!this.shuttle.active) return { type: 'NONE', weight: 0 };
+      const incoming = actor === 'player' ? this.shuttle.vel.z > 0.3 : this.shuttle.vel.z < -0.3;
+      if (!incoming) return { type: 'NONE', weight: 0 };
+
+      const distZ = Math.abs(this.shuttle.pos.z - actorPos.z);
+      const weight = THREE.MathUtils.clamp(1 - distZ / 6.5, 0.15, 0.85);
+      const localX = actor === 'player' ? this.shuttle.pos.x - actorPos.x : -(this.shuttle.pos.x - actorPos.x);
+      const isBackhand = localX < -0.35;
+
+      if (this.shuttle.pos.y >= 1.75 || Math.abs(actorPos.z) > 3.8) {
+        return { type: isBackhand && localX < -0.65 ? 'BACKHAND' : 'OVERHEAD', weight };
+      }
+      return { type: isBackhand ? 'NET_BH' : 'NET_FH', weight };
+    };
+
+    if (!this.isShowcaseDrill()) {
+      const pPrep = computePrep('player', this.playerPos);
+      this.playerAnim.setAnticipation(pPrep.type, pPrep.weight);
+    } else {
+      this.playerAnim.setAnticipation('NONE', 0);
+    }
+    const aPrep = computePrep('ai', this.aiPos);
+    this.aiAnim.setAnticipation(aPrep.type, aPrep.weight);
+  }
+
+  private updatePlayerCharge(): void {
+    const charge = this.input.getChargeState();
+    if (!charge || !this.shuttle.active || this.shuttle.vel.z <= 0.1) return;
+
+    // Immediately initiate jump-smash crouch/coil upon PRESS (zero lag on release!)
+    if (this.shuttle.pos.y >= 1.55 && this.playerStamina > 18) {
+      if (this.playerAnim.getCurrentAction() !== 'JUMP_SMASH') {
+        this.playerAnim.playAction('JUMP_SMASH', 0.72, this.shuttle.pos, 0.04);
+      } else if (this.playerAnim.getActionNormTime() >= 0.34) {
+        // Hold airborne bow-arch cleanly until player releases to snap smash!
+        this.playerAnim.playAction('JUMP_SMASH', 0.72, this.shuttle.pos, 0.34);
+      }
+    }
+  }
+
+  private tryPlayerShot(): void {
+    this.updatePlayerCharge();
+    const queued = this.input.peekQueuedShot(320);
+    if (!queued) return;
+
+    const shuttleHeadingToPlayer = this.shuttle.vel.z > 0.1;
+    const inPlayerSide = this.shuttle.pos.z > 0.25;
+    if (!this.shuttle.active || !shuttleHeadingToPlayer || !inPlayerSide) {
+      // If player pressed very early before shuttle crossed net, emit clear diagnostic
+      if (this.shuttle.active && shuttleHeadingToPlayer && this.shuttle.pos.z <= 0.25) {
+        const diag = ShotSystem.diagnoseTimingMiss(this.playerPos, this.shuttle.pos, this.shuttle.vel);
+        this.input.consumeQueuedShot(320);
+        this.callbacks.onTelemetry?.({
+          hitter: 'player',
+          shotType: 'SAVE',
+          label: '揮空',
+          speedKmh: 0,
+          timingGrade: 'EARLY',
+          diagnostic: diag,
+        });
+      }
+      return;
+    }
+
+    const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
+    const planarDist = Math.hypot(this.shuttle.pos.x - this.playerPos.x, this.shuttle.pos.z - this.playerPos.z);
+
+    if (planarDist > caps.reachRadius && planarDist <= caps.reachRadius + 0.85 && !this.playerAnim.isPlayingAction()) {
+      const preview = ShotSystem.resolveShot({
+        actor: 'player',
+        actorPos: this.playerPos,
+        shuttlePos: this.shuttle.pos,
+        shuttleVel: this.shuttle.vel,
+        intent: queued.intent,
+        jumpSmashRequested: queued.jumpSmashRequested,
+        aimTargetX: this.input.aimTargetX,
+        aimTargetZ: this.input.aimTargetZ,
+        stamina: this.playerStamina,
+        stats: this.careerData.stats,
+        fatigue: this.careerData.fatigue,
+        physics: this.shuttle,
+      });
+      this.playerAnim.playActionSyncedToImpact(preview.animName, 0.18, this.shuttle.pos);
+      return;
+    }
+
+    if (planarDist <= caps.reachRadius && this.shuttle.pos.y <= 3.15 && this.shuttle.pos.y >= 0.18) {
+      const ev = this.input.consumeQueuedShot(320)!;
+
+      const resolved = ShotSystem.resolveShot({
+        actor: 'player',
+        actorPos: this.playerPos,
+        shuttlePos: this.shuttle.pos,
+        shuttleVel: this.shuttle.vel,
+        intent: ev.intent,
+        jumpSmashRequested: ev.jumpSmashRequested,
+        aimTargetX: this.input.aimTargetX,
+        aimTargetZ: this.input.aimTargetZ,
+        stamina: this.playerStamina,
+        stats: this.careerData.stats,
+        fatigue: this.careerData.fatigue,
+        physics: this.shuttle,
+      });
+      this.applyShot('player', resolved);
+    } else if (planarDist > caps.reachRadius + 0.85) {
+      // Too far out of reach when shot queued — diagnose early/out-of-position swing
+      const diag = ShotSystem.diagnoseTimingMiss(this.playerPos, this.shuttle.pos, this.shuttle.vel);
+      this.input.consumeQueuedShot(320);
+      this.callbacks.onTelemetry?.({
+        hitter: 'player',
+        shotType: 'SAVE',
+        label: '揮空',
+        speedKmh: 0,
+        timingGrade: 'EARLY',
+        diagnostic: diag,
+      });
+    }
+  }
+
+  private loop = (): void => {
+    this.rafId = requestAnimationFrame(this.loop);
+    const now = performance.now();
+    const rawDt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
+    this.lastFrameTime = now;
+
+    if (this.phase === 'PAUSED') {
+      this.arena.render(this.cameraRig.camera);
+      return;
+    }
+
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer -= rawDt;
+      this.arena.updateEffects(rawDt);
+      this.cameraRig.update(rawDt, this.playerPos, this.shuttle.pos, false);
+      this.arena.render(this.cameraRig.camera);
+      return;
+    }
+
+    const simDt =
+      this.phase === 'HAWKEYE'
+        ? rawDt * 0.22
+        : this.match.mode === 'training'
+          ? rawDt * this.timeScale
+          : rawDt;
+
+    if (this.phase === 'MENU_DEMO') {
+      this.shuttle.update(simDt);
+      this.demoPlayerAI.updateMovement(simDt, this.playerPos, this.playerVel, this.shuttle, 'player');
+      this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai');
+
+      const pShot = this.demoPlayerAI.tryStrike({
+        aiPos: this.playerPos,
+        opponentPos: this.aiPos,
+        shuttle: this.shuttle,
+        stamina: 95,
+        actor: 'player',
+      });
+      if (pShot) this.applyShot('player', pShot);
+
+      const aShot = this.ai.tryStrike({
+        aiPos: this.aiPos,
+        opponentPos: this.playerPos,
+        shuttle: this.shuttle,
+        stamina: 95,
+        actor: 'ai',
+      });
+      if (aShot) this.applyShot('ai', aShot);
+    } else if (this.phase === 'SERVING') {
+      this.input.update(rawDt);
+      const serverPos = this.match.server === 'player' ? this.playerPos : this.aiPos;
+      const facingSign = this.match.server === 'player' ? -1 : 1;
+      const sideOffset = this.match.server === 'player' ? 0.36 : -0.36;
+      this.shuttle.holdAt(
+        new THREE.Vector3(serverPos.x + sideOffset, 1.18, serverPos.z + facingSign * 0.48),
+        facingSign
+      );
+
+      if (this.match.server === 'player') {
+        const ev = this.input.consumeQueuedShot(350);
+        if (ev) {
+          const serveType = ev.intent === 'clear' ? 'SERVE_HIGH' : 'SERVE_LOW';
+          this.executeServe('player', serveType);
+        }
+      } else {
+        this.phaseTimer -= rawDt;
+        if (this.phaseTimer <= 0) {
+          this.executeServe('ai', Math.random() < 0.72 ? 'SERVE_LOW' : 'SERVE_HIGH');
+        }
+      }
+    } else if (this.phase === 'RALLY') {
+      if (this.match.mode === 'training' && this.isShowcaseDrill()) {
+        // Pure biomechanical showcase inspection loop
+        this.input.update(rawDt);
+        this.playerVel.set(0, 0, 0);
+        this.aiVel.set(0, 0, 0);
+        this.shuttle.holdAt(new THREE.Vector3(0.12, 2.25, 2.95), -1);
+      } else {
+        this.shuttle.update(simDt);
+        this.updatePlayerMovement(simDt);
+        this.tryPlayerShot();
+
+        if (this.match.mode === 'training') {
+          if (!this.shuttle.active) {
+            this.launcherTimer -= rawDt;
+            if (this.launcherTimer <= 0) {
+              this.fireTrainingFeed();
+            }
+          } else if (this.shuttle.lastHitter === 'player' && this.shuttle.pos.z < -2.2) {
+            this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai');
+            const aiShot = this.ai.tryStrike({
+              aiPos: this.aiPos,
+              opponentPos: this.playerPos,
+              shuttle: this.shuttle,
+              stamina: this.aiStamina,
+              actor: 'ai',
+            });
+            if (aiShot) this.applyShot('ai', aiShot);
+          } else {
+            this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai');
+          }
+        } else {
+          this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai');
+          if (this.ai.consumeSplitStep() && !this.aiAnim.isPlayingAction()) {
+            this.aiAnim.playAction('SPLIT_STEP', 0.2);
+          }
+          // AI Synced Pre-Windup ~0.22s before intercept so AI visibly coils/jumps on time!
+          if (
+            this.ai.currentIntercept &&
+            !this.ai.windupTriggeredForShot &&
+            !this.aiAnim.isPlayingAction() &&
+            this.shuttle.vel.z < -0.3 &&
+            this.shuttle.pos.z < 1.2
+          ) {
+            const distNow = Math.hypot(
+              this.shuttle.pos.x - this.aiPos.x,
+              this.shuttle.pos.z - this.aiPos.z
+            );
+            const approxSpeed = Math.max(4, this.shuttle.vel.length());
+            const estTime = distNow / approxSpeed;
+            if (estTime <= 0.24 && estTime >= 0.06) {
+              this.ai.windupTriggeredForShot = true;
+              const preview = ShotSystem.resolveShot({
+                actor: 'ai',
+                actorPos: this.aiPos,
+                shuttlePos: this.ai.currentIntercept.point,
+                shuttleVel: this.shuttle.vel,
+                intent: this.ai.currentIntercept.zone === 'net' ? 'finesse' : 'clear',
+                jumpSmashRequested: false,
+                aimTargetX: 0,
+                aimTargetZ: 0,
+                stamina: this.aiStamina,
+                stats: this.ai.getEffectiveStats(),
+                physics: this.shuttle,
+              });
+              this.aiAnim.playActionSyncedToImpact(preview.animName, estTime, this.ai.currentIntercept.point);
+            }
+          }
+          const aiShot = this.ai.tryStrike({
+            aiPos: this.aiPos,
+            opponentPos: this.playerPos,
+            shuttle: this.shuttle,
+            stamina: this.aiStamina,
+            actor: 'ai',
+          });
+          if (aiShot) {
+            this.applyShot('ai', aiShot);
+          }
+        }
+      }
+    } else if (this.phase === 'HAWKEYE') {
+      this.phaseTimer -= rawDt;
+      if (this.phaseTimer <= 0 && this.pendingPointData) {
+        const pd = this.pendingPointData;
+        this.pendingPointData = null;
+        this.arena.showHawkEyeMarker(false);
+        this.cameraRig.stopHawkEyeFocus();
+        this.finalizePoint(pd.winner, pd.reason, pd.verdict?.impactX, pd.verdict?.impactZ, pd.verdict);
+      }
+    } else if (this.phase === 'POINT_PAUSE') {
+      this.phaseTimer -= rawDt;
+      if (this.phaseTimer <= 0) {
+        this.beginServe();
+      }
+    }
+
+    // Sync Rig transforms & Biomechanical Animators
+    this.playerRig.root.position.copy(this.playerPos);
+    this.aiRig.root.position.copy(this.aiPos);
+
+    this.updateAnticipationPoses();
+    this.playerAnim.setShuttleLookTarget(this.shuttle.pos);
+    this.aiAnim.setShuttleLookTarget(this.shuttle.pos);
+    this.playerAnim.update(simDt, this.playerVel);
+    this.aiAnim.update(simDt, this.aiVel);
+
+    // Sync Shuttle & Visual Aids
+    this.arena.updateNetRipple(simDt);
+    this.arena.updateEffects(rawDt);
+    this.arena.updateShuttleVisual(
+      this.shuttle.pos,
+      this.shuttle.noseDir,
+      this.shuttle.spinAngle,
+      !this.isShowcaseDrill(),
+      this.showLandingAid && this.shuttle.active && this.phase !== 'MENU_DEMO',
+      this.phase === 'SERVING',
+      this.shuttle.vel.length()
+    );
+
+    if (this.showLandingAid && this.shuttle.active && this.phase !== 'MENU_DEMO') {
+      const pred = this.shuttle.predictTrajectory();
+      const onPlayerSide = pred.landingZ > 0 && this.shuttle.vel.z > 0.1;
+      let tti: number | null = null;
+      if (onPlayerSide) {
+        const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
+        const plan = InterceptPlanner.planIntercept('player', this.playerPos, caps.maxSpeed, pred);
+        tti = plan.timeToImpact;
+        this.arena.setLandingAid(true, plan.point.x, plan.point.z, true, pred.points, tti);
+      } else {
+        this.arena.setLandingAid(true, pred.landingX, pred.landingZ, false, pred.points, null);
+      }
+    } else {
+      this.arena.setLandingAid(false, 0, 0, true, undefined, null);
+    }
+
+    // Decoupled aim target marker on opponent court during active play (excluding showcase)
+    if (this.phase === 'RALLY' && !this.isShowcaseDrill()) {
+      const aimX = THREE.MathUtils.clamp(this.input.aimTargetX * (COURT.SINGLES_HALF_WIDTH - 0.15), -2.5, 2.5);
+      const aimZ = THREE.MathUtils.clamp(-3.65 + this.input.aimTargetZ * 2.75, -6.5, -0.7);
+      this.arena.setAimMarker(true, aimX, aimZ);
+    } else {
+      this.arena.setAimMarker(false, 0, 0);
+    }
+
+    this.cameraRig.update(rawDt, this.playerPos, this.shuttle.pos, this.phase === 'MENU_DEMO');
+    this.arena.render(this.cameraRig.camera);
+
+    // Throttled HUD updates (~20Hz)
+    this.uiTickAccum += rawDt;
+    if (this.uiTickAccum >= 0.05) {
+      this.uiTickAccum = 0;
+      let timingPct: number | null = null;
+      if (this.phase === 'RALLY' && this.shuttle.active && this.shuttle.vel.z > 0.2 && this.shuttle.pos.z > 0) {
+        const d = Math.hypot(this.shuttle.pos.x - this.playerPos.x, this.shuttle.pos.z - this.playerPos.z);
+        if (d < 2.6) {
+          timingPct = THREE.MathUtils.clamp(1 - d / 2.2, 0, 1);
+        }
+      }
+      this.callbacks.onStaminaUpdate?.(this.playerStamina, this.splitStepCooldown <= 0, timingPct);
+    }
+  };
+
+  public dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.handleResize);
+  }
+}

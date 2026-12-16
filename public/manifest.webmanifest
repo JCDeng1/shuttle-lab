@@ -1,0 +1,18 @@
+{
+  "name": "SHUTTLE LAB — 真實 3D 羽毛球競技場",
+  "short_name": "Shuttle Lab",
+  "description": "基於 Cohen-Texier 空氣動力學與真實生物力學動作鏈的 3D 羽毛球競技模擬器",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b1322",
+  "theme_color": "#1b7a58",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

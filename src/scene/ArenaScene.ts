@@ -33,6 +33,20 @@ export class ArenaScene {
   private hawkEyeRing!: THREE.Mesh;
   private hawkEyeBeam!: THREE.Mesh;
 
+  // Instanced stadium crowd state (gentle sway in updateEffects)
+  private spectatorTorsoMesh: THREE.InstancedMesh | null = null;
+  private spectatorHeadMesh: THREE.InstancedMesh | null = null;
+  private spectatorData: Array<{
+    x: number;
+    y: number;
+    z: number;
+    rotY: number;
+    phase: number;
+    freq: number;
+  }> = [];
+  private spectatorTime = 0;
+  private readonly specDummy = new THREE.Object3D();
+
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -469,20 +483,146 @@ export class ArenaScene {
       this.scene.add(sideSkylight);
     }
 
-    // Tiered indoor spectator seating (bright slate-blue steps with wood trim)
-    const standMat = new THREE.MeshStandardMaterial({ color: 0x1e2c40, roughness: 0.85 });
+    // Tiered indoor spectator seating (muted slate steps + InstancedMesh seats & crowd)
+    const standMat = new THREE.MeshStandardMaterial({ color: 0x162233, roughness: 0.88 });
+    const seatTransforms: Array<{ x: number; y: number; z: number; rotY: number }> = [];
+
     for (let tier = 0; tier < 3; tier++) {
       const y = 0.75 + tier * 0.78;
+      const stepTopY = y + 0.37;
       const zDist = 11.4 + tier * 1.35;
       const backStand = new THREE.Mesh(new THREE.BoxGeometry(22, 0.74, 1.25), standMat);
       backStand.position.set(0, y, -zDist);
       this.scene.add(backStand);
 
-      for (const s of [-1, 1]) {
-        const sideStand = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.74, 24), standMat);
-        sideStand.position.set(s * (8.4 + tier * 1.35), y, 0);
-        this.scene.add(sideStand);
+      for (let x = -9.6; x <= 9.61; x += 0.74) {
+        seatTransforms.push({ x, y: stepTopY, z: -zDist + 0.14, rotY: 0 });
       }
+
+      for (const s of [-1, 1]) {
+        const xStand = s * (8.4 + tier * 1.35);
+        const sideStand = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.74, 24), standMat);
+        sideStand.position.set(xStand, y, 0);
+        this.scene.add(sideStand);
+
+        const facingRot = s < 0 ? Math.PI / 2 : -Math.PI / 2;
+        for (let z = -9.4; z <= 9.41; z += 0.78) {
+          seatTransforms.push({
+            x: xStand - s * 0.14,
+            y: stepTopY,
+            z,
+            rotY: facingRot,
+          });
+        }
+      }
+    }
+
+    // Seat pans & backs via InstancedMesh (+2 draw calls)
+    const seatCount = seatTransforms.length;
+    const seatPanGeo = new THREE.BoxGeometry(0.46, 0.06, 0.42);
+    const seatBackGeo = new THREE.BoxGeometry(0.44, 0.40, 0.06);
+    const seatPanMat = new THREE.MeshStandardMaterial({ color: 0x1e2d42, roughness: 0.78 });
+    const seatBackMat = new THREE.MeshStandardMaterial({ color: 0x263954, roughness: 0.74 });
+    const seatPanInst = new THREE.InstancedMesh(seatPanGeo, seatPanMat, seatCount);
+    const seatBackInst = new THREE.InstancedMesh(seatBackGeo, seatBackMat, seatCount);
+    seatPanInst.castShadow = false;
+    seatPanInst.receiveShadow = false;
+    seatBackInst.castShadow = false;
+    seatBackInst.receiveShadow = false;
+
+    const dummy = new THREE.Object3D();
+    const specList: Array<{ x: number; y: number; z: number; rotY: number; phase: number; freq: number }> = [];
+    // Deterministic pseudo-random helper so crowd distribution stays consistent
+    let rng = 133742;
+    const nextRand = () => {
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      return rng / 4294967296;
+    };
+
+    for (let i = 0; i < seatCount; i++) {
+      const s = seatTransforms[i];
+      const cosR = Math.cos(s.rotY);
+      const sinR = Math.sin(s.rotY);
+
+      dummy.position.set(s.x + sinR * 0.05, s.y + 0.04, s.z + cosR * 0.05);
+      dummy.rotation.set(0, s.rotY, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      seatPanInst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(s.x - sinR * 0.16, s.y + 0.24, s.z - cosR * 0.16);
+      dummy.rotation.set(0, s.rotY, 0);
+      dummy.updateMatrix();
+      seatBackInst.setMatrixAt(i, dummy.matrix);
+
+      if (nextRand() < 0.64) {
+        specList.push({
+          x: s.x + sinR * 0.01,
+          y: s.y,
+          z: s.z + cosR * 0.01,
+          rotY: s.rotY + (nextRand() - 0.5) * 0.18,
+          phase: nextRand() * Math.PI * 2,
+          freq: 1.15 + nextRand() * 0.85,
+        });
+      }
+    }
+    seatPanInst.instanceMatrix.needsUpdate = true;
+    seatBackInst.instanceMatrix.needsUpdate = true;
+    this.scene.add(seatPanInst, seatBackInst);
+
+    // Simplified low-poly cartoon spectators via InstancedMesh (+2 draw calls)
+    if (specList.length > 0) {
+      this.spectatorData = specList;
+      const torsoGeo = new THREE.CylinderGeometry(0.135, 0.165, 0.42, 8, 1);
+      const headGeo = new THREE.SphereGeometry(0.11, 8, 6);
+      const torsoMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86 });
+      const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 });
+
+      const torsoInst = new THREE.InstancedMesh(torsoGeo, torsoMat, specList.length);
+      const headInst = new THREE.InstancedMesh(headGeo, headMat, specList.length);
+      torsoInst.castShadow = false;
+      torsoInst.receiveShadow = false;
+      headInst.castShadow = false;
+      headInst.receiveShadow = false;
+
+      const mutedShirtPalette = [
+        0x314357, // muted slate navy
+        0x3b4958, // cool charcoal
+        0x2e4c56, // subdued deep teal
+        0x4a4354, // muted plum slate
+        0x475049, // sage charcoal
+        0x52463d, // warm umber
+        0x374c63, // faded denim
+      ];
+      const mutedHeadPalette = [0x8a6d5b, 0x6f5749, 0x997c69, 0x474f5c, 0x374151];
+      const color = new THREE.Color();
+
+      for (let i = 0; i < specList.length; i++) {
+        const sp = specList[i];
+        color.setHex(mutedShirtPalette[Math.floor(nextRand() * mutedShirtPalette.length)]);
+        torsoInst.setColorAt(i, color);
+        color.setHex(mutedHeadPalette[Math.floor(nextRand() * mutedHeadPalette.length)]);
+        headInst.setColorAt(i, color);
+
+        dummy.position.set(sp.x, sp.y + 0.28, sp.z);
+        dummy.rotation.set(0, sp.rotY, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        torsoInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(sp.x, sp.y + 0.58, sp.z);
+        dummy.rotation.set(0, sp.rotY, 0);
+        dummy.updateMatrix();
+        headInst.setMatrixAt(i, dummy.matrix);
+      }
+      torsoInst.instanceMatrix.needsUpdate = true;
+      headInst.instanceMatrix.needsUpdate = true;
+      if (torsoInst.instanceColor) torsoInst.instanceColor.needsUpdate = true;
+      if (headInst.instanceColor) headInst.instanceColor.needsUpdate = true;
+
+      this.spectatorTorsoMesh = torsoInst;
+      this.spectatorHeadMesh = headInst;
+      this.scene.add(torsoInst, headInst);
     }
   }
 
@@ -782,6 +922,31 @@ export class ArenaScene {
   }
 
   public updateEffects(dt: number): void {
+    if (this.spectatorTorsoMesh && this.spectatorHeadMesh && this.spectatorData.length > 0) {
+      this.spectatorTime += dt;
+      const d = this.specDummy;
+      for (let i = 0; i < this.spectatorData.length; i++) {
+        const sp = this.spectatorData[i];
+        const wave = Math.sin(this.spectatorTime * sp.freq + sp.phase);
+        const bob = Math.abs(wave) * 0.014;
+        const swayZ = wave * 0.045;
+        const nodX = Math.cos(this.spectatorTime * sp.freq * 0.8 + sp.phase) * 0.025;
+
+        d.position.set(sp.x, sp.y + 0.28 + bob, sp.z);
+        d.rotation.set(nodX, sp.rotY, swayZ);
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        this.spectatorTorsoMesh.setMatrixAt(i, d.matrix);
+
+        d.position.set(sp.x, sp.y + 0.58 + bob * 1.35, sp.z);
+        d.rotation.set(nodX * 1.3, sp.rotY, swayZ * 1.15);
+        d.updateMatrix();
+        this.spectatorHeadMesh.setMatrixAt(i, d.matrix);
+      }
+      this.spectatorTorsoMesh.instanceMatrix.needsUpdate = true;
+      this.spectatorHeadMesh.instanceMatrix.needsUpdate = true;
+    }
+
     if (!this.impactState.active) return;
     this.impactState.time += dt;
     const norm = this.impactState.time / 0.22;

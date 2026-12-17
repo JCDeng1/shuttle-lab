@@ -193,10 +193,10 @@ export class UIManager {
         </div>
       </div>
 
-      <!-- Start Menu Modal over Live 3D Pure Badminton Arena -->
+      <!-- Start Menu Modal over Live 3D Badminton Arena -->
       <div id="menu-modal" class="modal-backdrop interactive">
         <div class="modal-card">
-          <div class="brand-eyebrow">SHUTTLE LAB V3 • PURE BADMINTON EDITION</div>
+          <div class="brand-eyebrow">SHUTTLE LAB • 3D BADMINTON</div>
           <h1 class="modal-title">真實羽毛球競技場</h1>
           <p class="modal-sub">
             室內木地板場館與寬廣轉播視角、k=0.22 真實氣動急墜、手機平板觸控優先設計，並確保與 AI 共享同等物理上限。
@@ -253,7 +253,6 @@ export class UIManager {
           <button id="btn-start" class="primary-btn">踏上場館開戰</button>
           <div class="status-footnote">
             <span id="save-status-badge">💾 存檔：3 重自動備份正常</span>
-            <span>🌐 擊球事件同步引擎就緒 • 預估 14ms</span>
           </div>
         </div>
       </div>

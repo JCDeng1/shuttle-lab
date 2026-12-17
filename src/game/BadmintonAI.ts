@@ -23,10 +23,10 @@ interface DifficultyModifiers {
 
 const DIFFICULTY_MODS: Record<AIDifficulty, DifficultyModifiers> = {
   amateur: {
-    reactionDelay: 0.24,
-    errorChance: 0.14,
-    cornerPrecision: 0.74,
-    statScale: 0.84,
+    reactionDelay: 0.36,
+    errorChance: 0.16,
+    cornerPrecision: 0.64,
+    statScale: 0.78,
   },
   club: {
     reactionDelay: 0.12,
@@ -210,13 +210,21 @@ export class BadmintonAI {
 
     if (isHigh) {
       const r = Math.random();
-      if (distNet < 5.35) {
+      if (this.difficulty === 'amateur') {
+        // Beginner-friendly: no ruthless punishment on short clears
+        if (distNet < 3.4 && r < 0.25) {
+          intent = 'attack';
+        } else if (oppFarBack && r < 0.32) {
+          intent = 'finesse';
+        } else {
+          intent = r < 0.22 ? 'finesse' : 'clear';
+        }
+      } else if (distNet < 5.35) {
         // Any short or three-quarter clear is an immediate smashing opportunity!
         const shortPunish = Math.min(0.95, this.rival.smashBias + 0.55);
         if (r < shortPunish) {
           intent = 'attack';
           jumpSmash =
-            this.difficulty !== 'amateur' &&
             shuttlePos.y >= 2.08 &&
             stamina > 30 &&
             Math.random() < 0.62;
@@ -229,7 +237,6 @@ export class BadmintonAI {
         if (r < attackChance * 0.55) {
           intent = 'attack';
           jumpSmash =
-            this.difficulty !== 'amateur' &&
             shuttlePos.y >= 2.08 &&
             stamina > 35 &&
             Math.random() < 0.48;

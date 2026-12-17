@@ -3,7 +3,8 @@ import { COURT, ShotType } from '../src/constants/court';
 import { ShuttlePhysics } from '../src/physics/ShuttlePhysics';
 import { ShotSystem } from '../src/game/ShotSystem';
 import { AIDifficulty, BadmintonAI, DIFFICULTY_LABELS_ZH } from '../src/game/BadmintonAI';
-import { MatchManager } from '../src/game/MatchManager';
+import { MatchManager, analyzeMatchLosses } from '../src/game/MatchManager';
+import { SaveManager } from '../src/storage/SaveManager';
 import { InterceptPlanner } from '../src/game/InterceptPlanner';
 import {
   computeDerivedCaps,
@@ -917,4 +918,86 @@ for (const rival of RIVALS) {
   }
 }
 assert(!DIFFICULTY_LABELS_ZH.pro.toLowerCase().includes('bwf'), `BWF label left in DIFFICULTY_LABELS_ZH`);
+
+// ---------------------------------------------------------------------------
+// TEST 9: Post-Match Loss Analysis & Legacy V3 Save Backward Compatibility
+// ---------------------------------------------------------------------------
+console.log('\n[Test 9] Post-Match Loss Analysis & Legacy Save Compatibility:');
+const fewLosses = analyzeMatchLosses([
+  { reason: 'net', zone: 'net_front', shotType: 'DROP' },
+  { reason: 'out', zone: 'backhand_rear', shotType: 'CLEAR' },
+]);
+assert(!fewLosses.hasConclusion && fewLosses.recommendedDrill === null,
+  `Expected insufficient-data conclusion for <3 losses, got ${JSON.stringify(fewLosses)}`);
+
+const bhLosses = analyzeMatchLosses([
+  { reason: 'winner', zone: 'backhand_rear', shotType: 'CLEAR' },
+  { reason: 'out', zone: 'backhand_rear', shotType: 'DRIVE' },
+  { reason: 'winner', zone: 'backhand_rear', shotType: 'SMASH' },
+  { reason: 'net', zone: 'backhand_rear', shotType: 'CLEAR' },
+  { reason: 'winner', zone: 'forehand_rear', shotType: 'CLEAR' },
+  { reason: 'net', zone: 'net_front', shotType: 'NET_SHOT' },
+  { reason: 'winner', zone: 'midcourt', shotType: 'DRIVE' },
+]);
+assert(
+  bhLosses.hasConclusion && bhLosses.headline.includes('7 分有 4 分丟在反手後場') && bhLosses.recommendedDrill === 'backhand',
+  `Backhand loss diagnosis failed: ${JSON.stringify(bhLosses)}`
+);
+
+const netLosses = analyzeMatchLosses([
+  { reason: 'net', zone: 'net_front', shotType: 'NET_SHOT' },
+  { reason: 'net', zone: 'net_front', shotType: 'DROP' },
+  { reason: 'winner', zone: 'net_front', shotType: 'NET_SHOT' },
+  { reason: 'out', zone: 'midcourt', shotType: 'DRIVE' },
+]);
+assert(netLosses.hasConclusion && netLosses.recommendedDrill === 'net_play',
+  `Net-front loss diagnosis failed: ${JSON.stringify(netLosses)}`);
+
+// Mock minimal localStorage with a legacy v3 save lacking new V7 fields
+const memStore = new Map<string, string>();
+(globalThis as unknown as { localStorage: Storage }).localStorage = {
+  getItem: (k: string) => memStore.get(k) ?? null,
+  setItem: (k: string, v: string) => { memStore.set(k, v); },
+  removeItem: (k: string) => { memStore.delete(k); },
+  clear: () => { memStore.clear(); },
+  key: () => null,
+  length: 0,
+};
+const legacyPayload = {
+  version: 3,
+  playerName: '舊存檔高手',
+  stats: DEFAULT_PLAYER_STATS,
+  trainingPoints: 4,
+  fatigue: 10,
+  wins: 3,
+  losses: 1,
+  selectedRivalId: 'chen_yuxiang',
+  rivalWins: { chen_yuxiang: 2 },
+  settings: {
+    cameraPreset: 'standard',
+    controlScheme: 'mouse_wasd',
+    assistFootwork: true,
+    showLandingAid: true,
+    touchPreview: false,
+  },
+  savedAtIso: '2026-12-16T00:00:00.000Z',
+};
+const legacyJson = JSON.stringify(legacyPayload);
+let fnv = 0x811c9dc5;
+for (let i = 0; i < legacyJson.length; i++) {
+  fnv ^= legacyJson.charCodeAt(i);
+  fnv = Math.imul(fnv, 0x01000193);
+}
+memStore.set('shuttlelab_v3_save_0', JSON.stringify({ checksum: fnv >>> 0, payload: legacyPayload }));
+const migrated = new SaveManager().load();
+assert(
+  migrated.playerName === '舊存檔高手' &&
+    migrated.wins === 3 &&
+    migrated.tutorialCompleted === true &&
+    migrated.settings.joystickMove === false &&
+    migrated.settings.hapticsEnabled === true &&
+    migrated.settings.masterVolume === 0.85,
+  `Legacy save migration failed: ${JSON.stringify(migrated)}`
+);
+console.log('  - Insufficient-data guard, backhand/net loss diagnosis & legacy v3 migration (PASSED)');
 console.log('\nALL V6 AUTOMATED SELF-TESTS PASSED!');

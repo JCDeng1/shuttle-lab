@@ -106,6 +106,8 @@ export class GameEngine {
   private launcherTimer = 0;
   private shotCounter = 0;
   private lastAutoSplitShotId = -1;
+  private lastPlayerHitPos = new THREE.Vector3(0, 0, 3.3);
+  private lastPlayerShotType: ShotType = 'SERVE_LOW';
 
   // Interactive 4-step Onboarding Tutorial state
   public tutorialStep: 0 | 1 | 2 | 3 | 4 = 0;
@@ -567,6 +569,8 @@ export class GameEngine {
     this.setPhase('RALLY');
 
     if (server === 'player') {
+      this.lastPlayerHitPos.copy(this.playerPos);
+      this.lastPlayerShotType = resolved.shotType;
       this.ai.notifyPlayerHit();
     }
   }
@@ -637,6 +641,8 @@ export class GameEngine {
     });
 
     if (actor === 'player') {
+      this.lastPlayerHitPos.copy(this.playerPos);
+      this.lastPlayerShotType = resolved.shotType;
       const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
       const baseCost =
         resolved.shotType === 'JUMP_SMASH'
@@ -756,7 +762,11 @@ export class GameEngine {
     z?: number,
     verdict?: HawkEyeVerdict
   ): void {
-    const result = this.match.awardPoint(winner, reason, x, z, this.shuttle.lastHitter);
+    const result = this.match.awardPoint(winner, reason, x, z, this.shuttle.lastHitter, {
+      shotType: reason === 'winner' ? this.shuttle.lastShotType : this.lastPlayerShotType,
+      playerPosX: this.lastPlayerHitPos.x,
+      playerPosZ: this.lastPlayerHitPos.z,
+    });
     this.callbacks.onScoreChange?.();
 
     this.sound.setRallyTension(0);

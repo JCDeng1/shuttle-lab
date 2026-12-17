@@ -4,7 +4,7 @@ import { AIDifficulty } from '../game/BadmintonAI';
 import { HawkEyeVerdict } from '../game/HawkEyeSystem';
 import { GameEngine, PointBannerEvent, TelemetryEvent, TutorialUIState } from '../game/GameEngine';
 import { ControlScheme, ShotIntent } from '../game/InputController';
-import { GameMode, TrainingDrill } from '../game/MatchManager';
+import { DRILL_LABELS_ZH, GameMode, TrainingDrill, analyzeMatchLosses } from '../game/MatchManager';
 import { CAMERA_PRESET_LABELS } from '../scene/CameraRig';
 
 export class UIManager {
@@ -82,6 +82,10 @@ export class UIManager {
   private lineCallBadgeEl!: HTMLElement;
   private lineCallDistEl!: HTMLElement;
   private lineCallCanvasEl!: HTMLCanvasElement;
+  private diagHeadlineEl!: HTMLElement;
+  private diagAdviceEl!: HTMLElement;
+  private trainWeaknessBtnEl!: HTMLButtonElement;
+  private recommendedDrill: TrainingDrill | null = null;
 
   private bannerTimeout: number | null = null;
   private telemetryTimeout: number | null = null;
@@ -405,8 +409,13 @@ export class UIManager {
             </div>
             <canvas id="heatmap-canvas" width="160" height="240"></canvas>
           </div>
-          <button id="btn-rematch" class="primary-btn">再來一局</button>
-          <button id="btn-back-menu" class="seg-btn" style="width:100%;margin-top:10px;padding:11px;">返回主選單</button>
+          <div id="analytics-diagnosis" class="diagnosis-card">
+            <div id="diag-headline" class="diag-headline">失分分析</div>
+            <div id="diag-advice" class="diag-advice"></div>
+          </div>
+          <button id="btn-train-weakness" class="primary-btn hidden" style="margin-top:10px;background:linear-gradient(135deg,#facc15,#f59e0b);">🎯 練這個</button>
+          <button id="btn-rematch" class="primary-btn" style="margin-top:10px;">再來一局</button>
+          <button id="btn-back-menu" class="seg-btn" style="width:100%;margin-top:8px;padding:10px;">返回主選單</button>
         </div>
       </div>
     `;
@@ -474,6 +483,9 @@ export class UIManager {
     this.lineCallBadgeEl = this.root.querySelector('#line-call-badge')!;
     this.lineCallDistEl = this.root.querySelector('#line-call-dist')!;
     this.lineCallCanvasEl = this.root.querySelector('#line-call-canvas')!;
+    this.diagHeadlineEl = this.root.querySelector('#diag-headline')!;
+    this.diagAdviceEl = this.root.querySelector('#diag-advice')!;
+    this.trainWeaknessBtnEl = this.root.querySelector('#btn-train-weakness')!;
   }
 
   private renderCareerPanel(): void {
@@ -702,6 +714,15 @@ export class UIManager {
       this.renderCareerPanel();
       this.menuModalEl.classList.remove('hidden');
       this.engine.returnToMenu();
+    });
+
+    this.trainWeaknessBtnEl.addEventListener('click', () => {
+      const drill = this.recommendedDrill ?? 'mixed';
+      this.analyticsModalEl.classList.add('hidden');
+      this.selectedMode = 'training';
+      this.selectedDrill = drill;
+      this.engine.startGame('training', this.selectedDiff, drill);
+      this.syncHUDVisibility(true);
     });
 
     // Settings Drawer Entry & Options
@@ -1398,6 +1419,17 @@ export class UIManager {
     this.root.querySelector('#stat-sweet')!.textContent = `${sweetPct}%`;
     this.root.querySelector('#stat-winners')!.textContent = String(stats.winners);
     this.root.querySelector('#stat-rally')!.textContent = `${stats.longestRally} 拍`;
+
+    const diag = analyzeMatchLosses(stats.lostPoints);
+    this.diagHeadlineEl.textContent = diag.headline;
+    this.diagAdviceEl.textContent = diag.advice;
+    this.recommendedDrill = diag.recommendedDrill;
+    if (diag.recommendedDrill) {
+      this.trainWeaknessBtnEl.textContent = `🎯 練這個：${DRILL_LABELS_ZH[diag.recommendedDrill]}`;
+      this.trainWeaknessBtnEl.classList.remove('hidden');
+    } else {
+      this.trainWeaknessBtnEl.classList.add('hidden');
+    }
 
     this.drawCourtHeatmap();
     this.analyticsModalEl.classList.remove('hidden');

@@ -24,6 +24,124 @@ export const DRILL_LABELS_ZH: Record<TrainingDrill, string> = {
   showcase_around_head: '示範：頭頂繞頭殺球',
 };
 
+export type CourtZone = 'backhand_rear' | 'forehand_rear' | 'midcourt' | 'net_front';
+
+export interface LostPointRecord {
+  reason: 'winner' | 'out' | 'net' | 'serve_fault';
+  shotType?: ShotType;
+  zone: CourtZone;
+}
+
+export interface MatchDiagnosis {
+  hasConclusion: boolean;
+  headline: string;
+  advice: string;
+  recommendedDrill: TrainingDrill | null;
+}
+
+const ZONE_LABELS_ZH: Record<CourtZone, string> = {
+  backhand_rear: '反手後場',
+  forehand_rear: '正手後場',
+  midcourt: '中場兩側',
+  net_front: '網前區域',
+};
+
+const ZONE_ADVICE: Record<CourtZone, { advice: string; drill: TrainingDrill }> = {
+  backhand_rear: {
+    advice: '被壓到反手後場時先求挑高回位或轉頭頂繞擊，避免勉強抽長。',
+    drill: 'backhand',
+  },
+  forehand_rear: {
+    advice: '後場退步再早半拍，站穩甜區再用高遠球與重殺壓迫對手。',
+    drill: 'clear_smash',
+  },
+  net_front: {
+    advice: '網前處理可加強推挑與貼網搓放，擊球後重心快速退回中場。',
+    drill: 'net_play',
+  },
+  midcourt: {
+    advice: '中場守轉攻易失去節奏，多練四點移動與接殺平抽轉換。',
+    drill: 'mixed',
+  },
+};
+
+export function classifyLostZone(x: number, z: number): CourtZone {
+  if (z < 2.35) return 'net_front';
+  if (z >= 3.85) return x < -0.35 ? 'backhand_rear' : 'forehand_rear';
+  return 'midcourt';
+}
+
+export function analyzeMatchLosses(lostPoints: LostPointRecord[]): MatchDiagnosis {
+  const total = lostPoints.length;
+  if (total < 3) {
+    return {
+      hasConclusion: false,
+      headline: '失分資料不足，暫不下結論',
+      advice: '多打幾回合累積更多球路數據後，系統會分析你最常失分的區域。',
+      recommendedDrill: null,
+    };
+  }
+
+  const zoneCounts: Record<CourtZone, number> = {
+    backhand_rear: 0,
+    forehand_rear: 0,
+    midcourt: 0,
+    net_front: 0,
+  };
+  let netErr = 0;
+  let outErr = 0;
+
+  for (const lp of lostPoints) {
+    zoneCounts[lp.zone] = (zoneCounts[lp.zone] ?? 0) + 1;
+    if (lp.reason === 'net') netErr++;
+    if (lp.reason === 'out' || lp.reason === 'serve_fault') outErr++;
+  }
+
+  let topZone: CourtZone = 'midcourt';
+  let topZoneCount = -1;
+  for (const z of Object.keys(zoneCounts) as CourtZone[]) {
+    if (zoneCounts[z] > topZoneCount) {
+      topZoneCount = zoneCounts[z];
+      topZone = z;
+    }
+  }
+
+  if (topZoneCount >= 2 && topZoneCount / total >= 0.35) {
+    const info = ZONE_ADVICE[topZone];
+    return {
+      hasConclusion: true,
+      headline: `${total} 分有 ${topZoneCount} 分丟在${ZONE_LABELS_ZH[topZone]}`,
+      advice: info.advice,
+      recommendedDrill: info.drill,
+    };
+  }
+
+  if (netErr >= 2 && netErr / total >= 0.45) {
+    return {
+      hasConclusion: true,
+      headline: `${total} 分有 ${netErr} 分為掛網失誤`,
+      advice: '過網高度偏低或出手太急，建議練習網前挑放節奏與安全弧度。',
+      recommendedDrill: 'net_play',
+    };
+  }
+
+  if (outErr >= 2 && outErr / total >= 0.45) {
+    return {
+      hasConclusion: true,
+      headline: `${total} 分有 ${outErr} 分為擊球出界`,
+      advice: '瞄準太貼線或移動未到位就硬打，建議練習高遠／殺球深度控制。',
+      recommendedDrill: 'clear_smash',
+    };
+  }
+
+  return {
+    hasConclusion: true,
+    headline: '失分平均分布，尚無單一明顯漏洞',
+    advice: '建議進行全場四點拉吊練習，強化移動銜接與出手穩定度。',
+    recommendedDrill: 'mixed',
+  };
+}
+
 export interface LandingRecord {
   x: number;
   z: number;
@@ -40,6 +158,7 @@ export interface MatchStats {
   longestRally: number;
   shotCounts: Partial<Record<ShotType, number>>;
   landings: LandingRecord[];
+  lostPoints: LostPointRecord[];
 }
 
 export class MatchManager {
@@ -69,6 +188,7 @@ export class MatchManager {
       longestRally: 0,
       shotCounts: {},
       landings: [],
+      lostPoints: [],
     };
   }
 
@@ -107,7 +227,8 @@ export class MatchManager {
     reason: 'winner' | 'out' | 'net' | 'serve_fault',
     landingX?: number,
     landingZ?: number,
-    lastHitter?: 'player' | 'ai'
+    lastHitter?: 'player' | 'ai',
+    lossMeta?: { shotType?: ShotType; playerPosX?: number; playerPosZ?: number }
   ): { setWon: boolean; matchWon: boolean } {
     if (this.rallyHits > this.stats.longestRally) {
       this.stats.longestRally = this.rallyHits;
@@ -126,6 +247,17 @@ export class MatchManager {
       this.stats.winners++;
     } else if (winner === 'ai' && (reason === 'out' || reason === 'net' || reason === 'serve_fault')) {
       this.stats.unforcedErrors++;
+    }
+
+    if (winner === 'ai' && this.mode !== 'training' && this.mode !== 'tutorial') {
+      const isPlayerFault = reason === 'out' || reason === 'net' || reason === 'serve_fault';
+      const zx = isPlayerFault ? (lossMeta?.playerPosX ?? 0) : (landingX ?? 0);
+      const zz = isPlayerFault ? (lossMeta?.playerPosZ ?? 3.5) : (landingZ ?? 3.5);
+      this.stats.lostPoints.push({
+        reason,
+        shotType: lossMeta?.shotType,
+        zone: classifyLostZone(zx, zz),
+      });
     }
 
     if (this.mode === 'training' || this.mode === 'tutorial') {

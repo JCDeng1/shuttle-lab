@@ -128,18 +128,23 @@ export class GameEngine {
     this.input.minimapActive = !(this.careerData.settings.joystickMove ?? false);
     this.assistFootwork = this.careerData.settings.assistFootwork;
     this.showLandingAid = this.careerData.settings.showLandingAid;
+    this.sound.setMasterVolume(this.careerData.settings.masterVolume ?? 0.85);
+    this.sound.setCrowdVolume(this.careerData.settings.crowdVolume ?? 0.70);
     const savedRival = RIVALS.find((r) => r.id === this.careerData.selectedRivalId) ?? RIVALS[0];
     this.ai.rival = savedRival;
 
     this.shuttle = new ShuttlePhysics({
       onNetHit: (x, y, intensity, isClip) => {
         this.arena.triggerNetRipple(x, y, intensity);
-        this.sound.playNetHit(isClip);
+        this.sound.playNetHit(isClip, x);
         if (!isClip && (this.phase === 'RALLY' || this.phase === 'MENU_DEMO')) {
           this.handleNetFault();
         }
       },
-      onFloorHit: (x, z) => {
+      onFloorHit: (x, z, speed) => {
+        if (this.phase !== 'MENU_DEMO') {
+          this.sound.playFloorHit(x, speed);
+        }
         this.handleFloorContact(x, z);
       },
     });
@@ -153,12 +158,12 @@ export class GameEngine {
 
     this.playerAnim = new CharacterAnimator(this.playerRig, {
       onFootstep: (intensity) => {
-        if (this.phase !== 'MENU_DEMO') this.sound.playShoeSqueak(intensity);
+        if (this.phase !== 'MENU_DEMO') this.sound.playShoeSqueak(intensity, this.playerPos.x, false);
       },
     });
     this.aiAnim = new CharacterAnimator(this.aiRig, {
       onFootstep: (intensity) => {
-        if (this.phase !== 'MENU_DEMO') this.sound.playShoeSqueak(intensity * 0.65);
+        if (this.phase !== 'MENU_DEMO') this.sound.playShoeSqueak(intensity, this.aiPos.x, true);
       },
     });
 
@@ -446,6 +451,7 @@ export class GameEngine {
     this.match.rallyHits = 0;
     this.match.isFirstShotOfRally = true;
     this.lastAutoSplitShotId = -1;
+    this.sound.setRallyTension(0);
     this.setPhase('SERVING');
     this.phaseTimer = this.match.server === 'ai' ? 0.9 : 999;
 
@@ -535,7 +541,7 @@ export class GameEngine {
     this.shuttle.launch(origin, vel, 'ai', shotType);
     this.shotCounter++;
     this.aiAnim.playAction(shotType === 'NET_SHOT' ? 'NET_LUNGE_FH' : 'OVERHEAD_CLEAR', undefined, origin);
-    this.sound.playRacketHit(shotType, 0.9, true);
+    this.sound.playRacketHit(shotType, 0.9, true, { actor: 'ai', worldX: origin.x });
     this.match.isFirstShotOfRally = false;
   }
 
@@ -553,7 +559,7 @@ export class GameEngine {
     this.shotCounter++;
     const anim = server === 'player' ? this.playerAnim : this.aiAnim;
     anim.playAction(resolved.animName, undefined, resolved.contactPoint);
-    this.sound.playRacketHit(resolved.shotType, 0.85, true);
+    this.sound.playRacketHit(resolved.shotType, 0.85, true, { actor: server, worldX: resolved.contactPoint.x });
 
     this.match.rallyHits = 1;
     this.match.isFirstShotOfRally = true;
@@ -587,7 +593,10 @@ export class GameEngine {
     const isSmash = resolved.shotType === 'SMASH' || resolved.shotType === 'JUMP_SMASH';
     if (this.phase !== 'MENU_DEMO') {
       const hapticsOn = this.careerData.settings.hapticsEnabled ?? true;
-      this.sound.playRacketHit(resolved.shotType, resolved.powerFactor, resolved.timingGrade === 'PERFECT');
+      this.sound.playRacketHit(resolved.shotType, resolved.powerFactor, resolved.timingGrade === 'PERFECT', {
+        actor,
+        worldX: resolved.contactPoint.x,
+      });
       this.arena.triggerImpactBurst(resolved.contactPoint, isSmash, this.cameraRig.camera);
       if (isSmash && hapticsOn) {
         this.cameraRig.addSmashShake(resolved.shotType === 'JUMP_SMASH' ? 0.095 : 0.055);
@@ -611,6 +620,9 @@ export class GameEngine {
 
     this.match.rallyHits++;
     this.match.isFirstShotOfRally = false;
+    if (this.phase !== 'MENU_DEMO') {
+      this.sound.setRallyTension(this.match.rallyHits);
+    }
 
     // Record deterministic shot event packet for P2P event-sync readiness
     this.arbiter.createPacket({
@@ -747,7 +759,10 @@ export class GameEngine {
     const result = this.match.awardPoint(winner, reason, x, z, this.shuttle.lastHitter);
     this.callbacks.onScoreChange?.();
 
-    if (winner === 'player') this.sound.playPointCheer();
+    this.sound.setRallyTension(0);
+    if (this.match.mode !== 'tutorial') {
+      this.sound.playPointReaction(winner);
+    }
 
     if (!verdict) {
       const reasonText =

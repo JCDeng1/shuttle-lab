@@ -848,6 +848,12 @@ body,
   color: #cbd5e1;
 }
 
+.vol-slider {
+  width: 118px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 /* Mobile & Tablet Ergonomic Touch Controls */
 .touch-controls {
   position: absolute;

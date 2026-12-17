@@ -62,6 +62,10 @@ export class UIManager {
   private settingAidBtnEl!: HTMLButtonElement;
   private settingHapticsBtnEl!: HTMLButtonElement;
   private settingSoundBtnEl!: HTMLButtonElement;
+  private settingMasterVolEl!: HTMLInputElement;
+  private settingCrowdVolEl!: HTMLInputElement;
+  private settingMasterValEl!: HTMLElement;
+  private settingCrowdValEl!: HTMLElement;
   private menuAssistBtnEl!: HTMLButtonElement;
   private orbitBtnEl!: HTMLButtonElement;
   private slowMoSelectEl!: HTMLSelectElement;
@@ -350,6 +354,14 @@ export class UIManager {
               <button id="setting-sound-btn" class="mini-btn">${this.engine.sound.muted ? '靜音' : '開啟'}</button>
             </div>
             <div class="setting-row">
+              <span>🎚 總音量 <b id="val-master-vol">${Math.round((this.engine.careerData.settings.masterVolume ?? 0.85) * 100)}%</b></span>
+              <input id="setting-master-vol" class="vol-slider" type="range" min="0" max="100" value="${Math.round((this.engine.careerData.settings.masterVolume ?? 0.85) * 100)}" />
+            </div>
+            <div class="setting-row">
+              <span>📣 觀眾音量 <b id="val-crowd-vol">${Math.round((this.engine.careerData.settings.crowdVolume ?? 0.70) * 100)}%</b></span>
+              <input id="setting-crowd-vol" class="vol-slider" type="range" min="0" max="100" value="${Math.round((this.engine.careerData.settings.crowdVolume ?? 0.70) * 100)}" />
+            </div>
+            <div class="setting-row">
               <span>🎓 新手教學</span>
               <button id="btn-setting-tutorial" class="mini-btn">重玩教學</button>
             </div>
@@ -442,6 +454,10 @@ export class UIManager {
     this.settingAidBtnEl = this.root.querySelector('#setting-aid-btn')!;
     this.settingHapticsBtnEl = this.root.querySelector('#setting-haptics-btn')!;
     this.settingSoundBtnEl = this.root.querySelector('#setting-sound-btn')!;
+    this.settingMasterVolEl = this.root.querySelector('#setting-master-vol')!;
+    this.settingCrowdVolEl = this.root.querySelector('#setting-crowd-vol')!;
+    this.settingMasterValEl = this.root.querySelector('#val-master-vol')!;
+    this.settingCrowdValEl = this.root.querySelector('#val-crowd-vol')!;
     this.menuAssistBtnEl = this.root.querySelector('#menu-assist-btn')!;
     this.orbitBtnEl = this.root.querySelector('#btn-orbit')!;
     this.slowMoSelectEl = this.root.querySelector('#lab-slowmo')!;
@@ -782,8 +798,27 @@ export class UIManager {
     });
 
     this.settingSoundBtnEl.addEventListener('click', () => {
-      this.engine.sound.muted = !this.engine.sound.muted;
+      this.engine.sound.setMuted(!this.engine.sound.muted);
+      this.engine.sound.playUIClick();
       this.syncSettingsUI();
+    });
+
+    this.settingMasterVolEl.addEventListener('input', () => {
+      const val = Number(this.settingMasterVolEl.value) / 100;
+      this.engine.sound.unlock();
+      this.engine.sound.setMasterVolume(val);
+      this.engine.careerData.settings.masterVolume = val;
+      this.engine.saveManager.save(this.engine.careerData);
+      this.settingMasterValEl.textContent = `${this.settingMasterVolEl.value}%`;
+    });
+
+    this.settingCrowdVolEl.addEventListener('input', () => {
+      const val = Number(this.settingCrowdVolEl.value) / 100;
+      this.engine.sound.unlock();
+      this.engine.sound.setCrowdVolume(val);
+      this.engine.careerData.settings.crowdVolume = val;
+      this.engine.saveManager.save(this.engine.careerData);
+      this.settingCrowdValEl.textContent = `${this.settingCrowdVolEl.value}%`;
     });
 
     this.root.querySelector('#btn-pause')!.addEventListener('click', () => {
@@ -829,6 +864,12 @@ export class UIManager {
     this.settingHapticsBtnEl.classList.toggle('off', !hapOn);
     this.settingSoundBtnEl.textContent = this.engine.sound.muted ? '靜音' : '開啟';
     this.settingSoundBtnEl.classList.toggle('off', this.engine.sound.muted);
+    const mv = Math.round((this.engine.careerData.settings.masterVolume ?? 0.85) * 100);
+    const cv = Math.round((this.engine.careerData.settings.crowdVolume ?? 0.70) * 100);
+    this.settingMasterVolEl.value = String(mv);
+    this.settingCrowdVolEl.value = String(cv);
+    this.settingMasterValEl.textContent = `${mv}%`;
+    this.settingCrowdValEl.textContent = `${cv}%`;
 
     this.menuAssistBtnEl.classList.toggle('selected', this.selectedAssist);
     this.menuAssistBtnEl.textContent = this.selectedAssist ? '🦶 輔助步法：開' : '🦶 輔助步法：關';

@@ -546,11 +546,11 @@ export class ArenaScene {
 
     // Subtle see-through silhouette marker so player body never hides the shuttle
     const xrayBeacon = new THREE.Mesh(
-      new THREE.SphereGeometry(0.055, 10, 8),
+      new THREE.SphereGeometry(0.036, 10, 8),
       new THREE.MeshBasicMaterial({
         color: 0xfef08a,
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.14,
         depthTest: false,
         depthWrite: false,
       })
@@ -558,14 +558,15 @@ export class ArenaScene {
     xrayBeacon.renderOrder = 9;
     this.shuttleGroup.add(xrayBeacon);
 
-    // Bright radial rim glow halo around shuttle
+    // Compact radial rim glow halo around shuttle (clear contrast without washing out hand/racket)
     const haloCanvas = document.createElement('canvas');
     haloCanvas.width = 64;
     haloCanvas.height = 64;
     const hctx = haloCanvas.getContext('2d')!;
-    const grad = hctx.createRadialGradient(32, 32, 4, 32, 32, 30);
-    grad.addColorStop(0, 'rgba(255, 252, 220, 0.95)');
-    grad.addColorStop(0.45, 'rgba(250, 204, 21, 0.45)');
+    const grad = hctx.createRadialGradient(32, 32, 3, 32, 32, 30);
+    grad.addColorStop(0, 'rgba(255, 250, 224, 0.44)');
+    grad.addColorStop(0.38, 'rgba(253, 224, 71, 0.22)');
+    grad.addColorStop(0.75, 'rgba(250, 204, 21, 0.05)');
     grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
     hctx.fillStyle = grad;
     hctx.fillRect(0, 0, 64, 64);
@@ -574,11 +575,12 @@ export class ArenaScene {
       new THREE.SpriteMaterial({
         map: haloTex,
         transparent: true,
+        opacity: 0.52,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       })
     );
-    this.shuttleHalo.scale.set(0.36, 0.36, 1);
+    this.shuttleHalo.scale.set(0.20, 0.20, 1);
     this.shuttleGroup.add(this.shuttleHalo);
     this.scene.add(this.shuttleGroup);
 
@@ -823,11 +825,13 @@ export class ArenaScene {
     this.shuttleGroup.quaternion.copy(targetQuat);
     this.shuttleSpinGroup.rotation.z = spinAngle;
 
-    // Pulse bright halo larger when waiting to serve so player immediately spots shuttle
+    // Subtle pulse when waiting to serve so player spots shuttle without washing out hand/racket
     const haloScale = isServingHold
-      ? 0.52 + Math.sin(performance.now() * 0.009) * 0.09
-      : 0.34;
+      ? 0.25 + Math.sin(performance.now() * 0.008) * 0.032
+      : 0.19;
     this.shuttleHalo.scale.set(haloScale, haloScale, 1);
+    const haloMat = this.shuttleHalo.material as THREE.SpriteMaterial;
+    haloMat.opacity = isServingHold ? 0.68 : shuttleSpeed > 18 ? 0.58 : 0.46;
 
     // Short luminous aerodynamic trail behind fast flying shuttle
     if (shuttleSpeed > 5.0 && !isServingHold) {

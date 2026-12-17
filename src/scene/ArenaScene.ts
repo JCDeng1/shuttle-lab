@@ -58,15 +58,15 @@ export class ArenaScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.14;
+    this.renderer.toneMappingExposure = 0.98;
 
-    // Bright indoor sports hall atmosphere (Pure Badminton style)
-    this.scene.background = new THREE.Color(0x1b2838);
-    this.scene.fog = new THREE.FogExp2(0x1b2838, 0.008);
+    // Theatrical indoor sports hall: bright focused court pool, subdued stands
+    this.scene.background = new THREE.Color(0x101826);
+    this.scene.fog = new THREE.FogExp2(0x101826, 0.011);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.62;
+    this.scene.environmentIntensity = 0.42;
     pmrem.dispose();
 
     this.buildLighting();
@@ -87,36 +87,37 @@ export class ArenaScene {
   }
 
   private buildLighting(): void {
-    const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x3f2e1e, 0.92);
+    // Lower ambient fill keeps stands & arena walls subdued so eye locks onto court
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.50);
     this.scene.add(hemi);
 
-    // Overhead arena key directional light casting crisp shadows on hardwood & green PVC
-    const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.9);
-    keyLight.position.set(5.5, 14.5, 6.5);
+    // Overhead court key directional light: balanced intensity so white jerseys never blow out
+    const keyLight = new THREE.DirectionalLight(0xfffdf5, 1.38);
+    keyLight.position.set(5.2, 14.5, 6.2);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
     keyLight.shadow.camera.near = 2;
-    keyLight.shadow.camera.far = 32;
-    keyLight.shadow.camera.left = -9;
-    keyLight.shadow.camera.right = 9;
-    keyLight.shadow.camera.top = 10;
-    keyLight.shadow.camera.bottom = -10;
+    keyLight.shadow.camera.far = 30;
+    keyLight.shadow.camera.left = -7.5;
+    keyLight.shadow.camera.right = 7.5;
+    keyLight.shadow.camera.top = 9.0;
+    keyLight.shadow.camera.bottom = -9.0;
     keyLight.shadow.bias = -0.0005;
     this.scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.85);
-    fillLight.position.set(-7.5, 11.0, -6.5);
+    const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.46);
+    fillLight.position.set(-7.5, 10.5, -6.5);
     this.scene.add(fillLight);
 
-    // Court center pool spotlights
-    const spot1 = new THREE.SpotLight(0xffffff, 26, 26, Math.PI * 0.32, 0.45, 1.15);
-    spot1.position.set(0, 12.0, 3.2);
-    spot1.target.position.set(0, 0, 2.5);
+    // Tightly focused overhead court pool spotlights (bright playing surface, rapid falloff toward stands)
+    const spot1 = new THREE.SpotLight(0xfffef8, 34, 22, Math.PI * 0.21, 0.58, 1.35);
+    spot1.position.set(0, 11.8, 3.0);
+    spot1.target.position.set(0, 0, 2.7);
     this.scene.add(spot1, spot1.target);
 
-    const spot2 = new THREE.SpotLight(0xffffff, 26, 26, Math.PI * 0.32, 0.45, 1.15);
-    spot2.position.set(0, 12.0, -3.2);
-    spot2.target.position.set(0, 0, -2.5);
+    const spot2 = new THREE.SpotLight(0xfffef8, 34, 22, Math.PI * 0.21, 0.58, 1.35);
+    spot2.position.set(0, 11.8, -3.0);
+    spot2.target.position.set(0, 0, -2.7);
     this.scene.add(spot2, spot2.target);
   }
 
@@ -432,10 +433,10 @@ export class ArenaScene {
       }
     }
 
-    // Bright architectural indoor gymnasium walls & skylight clerestory bands
-    const wallLowerMat = new THREE.MeshStandardMaterial({ color: 0x26374d, roughness: 0.72 });
-    const wallUpperMat = new THREE.MeshStandardMaterial({ color: 0x334863, roughness: 0.78 });
-    const skylightMat = new THREE.MeshBasicMaterial({ color: 0xdbeafe });
+    // Subdued indoor gymnasium perimeter walls & dimmed clerestory bands so high shuttles pop
+    const wallLowerMat = new THREE.MeshStandardMaterial({ color: 0x162233, roughness: 0.84 });
+    const wallUpperMat = new THREE.MeshStandardMaterial({ color: 0x1c2b40, roughness: 0.86 });
+    const skylightMat = new THREE.MeshBasicMaterial({ color: 0x425772 });
 
     // Back & side architectural arena walls (clean & bright like Pure Badminton)
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(34, 10, 0.4), wallLowerMat);

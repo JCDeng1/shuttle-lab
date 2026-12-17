@@ -10,6 +10,10 @@ export interface ShuttleLaunchParams {
   powerFactor?: number;
   /** Extra net clearance bias in meters */
   clearanceBias?: number;
+  /** Post-solve vertical pitch error in degrees (allows forced net faults / mishits) */
+  pitchErrorDeg?: number;
+  /** Hitter side used to match SLICE_DROP Magnus lateral drift */
+  hitter?: 'player' | 'ai';
   /** Slight curve/slice spin around Y */
   spinRate?: number;
   /** Whether shuttle should tumble (e.g. tight net shot) */
@@ -277,6 +281,9 @@ export class ShuttlePhysics {
     const accel = (vel: THREE.Vector3, out: THREE.Vector3) => {
       const spd = vel.length();
       out.set(-dragFactor * spd * vel.x, -GRAVITY - dragFactor * spd * vel.y, -dragFactor * spd * vel.z);
+      if (this.lastShotType === 'SLICE_DROP' && spd > 6) {
+        out.x += this.lastHitter === 'player' ? -0.45 : 0.45;
+      }
     };
 
     while (t < maxTime && p.y > FLOOR_CONTACT_Y) {
@@ -321,6 +328,15 @@ export class ShuttlePhysics {
         }
       }
 
+      if (p.y <= FLOOR_CONTACT_Y) {
+        const denom = p.y - prevY;
+        const alpha = Math.abs(denom) > 1e-6 ? (FLOOR_CONTACT_Y - prevY) / denom : 1;
+        p.x = prevX + (p.x - prevX) * alpha;
+        p.z = prevZ + (p.z - prevZ) * alpha;
+        p.y = FLOOR_CONTACT_Y;
+        break;
+      }
+
       if (t >= nextSample) {
         points.push(p.clone());
         times.push(t);
@@ -353,125 +369,168 @@ export class ShuttlePhysics {
       targetZ,
       powerFactor = 1.0,
       clearanceBias = 0,
+      pitchErrorDeg = 0,
+      hitter = origin.z >= 0 ? 'player' : 'ai',
     } = params;
 
-    const dx = targetX - origin.x;
-    const dz = targetZ - origin.z;
-    const horizDist = Math.max(0.4, Math.hypot(dx, dz));
-    const ux = dx / horizDist;
-    const uz = dz / horizDist;
+    const sliceDriftX = shotType === 'SLICE_DROP' ? (hitter === 'player' ? -0.45 : 0.45) : 0;
+    const dxRaw = targetX - origin.x;
+    const dzRaw = targetZ - origin.z;
+    const horizDist = Math.max(0.4, Math.hypot(dxRaw, dzRaw));
+
+    // Compensate initial horizontal aim azimuth if slice drop curves laterally in flight
+    let aimDx = dxRaw;
+    let aimDz = dzRaw;
+    if (sliceDriftX !== 0) {
+      aimDx -= sliceDriftX * 0.14;
+    }
+    const aimLen = Math.max(0.4, Math.hypot(aimDx, aimDz));
+    let ux = aimDx / aimLen;
+    let uz = aimDz / aimLen;
 
     const tv =
       shotType === 'NET_SHOT' || shotType === 'SLICE_DROP'
         ? BASE_TERMINAL_VELOCITY * 0.94
         : BASE_TERMINAL_VELOCITY;
 
-    // Shot archetype kinematic parameters (elevation angle in radians, initial speed bounds)
+    // Shot archetype kinematic parameters (elevation angle in degrees, initial speed bounds)
     let elevDeg = 28;
     let speedMin = 10;
     let speedMax = 95;
-    let minNetClearance = 0.25 + clearanceBias;
+    let minNetClearance = Math.max(0.03, 0.25 + clearanceBias);
 
     switch (shotType) {
       case 'CLEAR':
         // High soaring clear: 40 deg achieves ~7.2m apex AND reaches full 12.5m baseline-to-baseline
         elevDeg = 40;
-        speedMin = 24;
-        speedMax = 96;
-        minNetClearance = 2.0;
+        speedMin = 14;
+        speedMax = Math.max(42, 96 * powerFactor);
+        minNetClearance = 1.9 + clearanceBias;
         break;
       case 'LIFT':
         // High forecourt lift: 44 deg gives ~7.8m apex and plenty of recovery time
         elevDeg = 44;
-        speedMin = 22;
-        speedMax = 94;
-        minNetClearance = 2.2;
+        speedMin = 14;
+        speedMax = Math.max(42, 94 * powerFactor);
+        minNetClearance = 2.1 + clearanceBias;
         break;
       case 'SERVE_HIGH':
         elevDeg = 48;
-        speedMin = 24;
+        speedMin = 20;
         speedMax = 90;
         minNetClearance = 2.4;
         break;
       case 'SMASH':
-        // Compute direct downward angle toward target, adjusted slightly for drag drop
         elevDeg = THREE.MathUtils.radToDeg(Math.atan2(0.42 - origin.y, horizDist)) + 3.2;
-        speedMin = 56 * powerFactor;
-        speedMax = 94 * powerFactor;
-        minNetClearance = 0.08 + clearanceBias;
+        speedMin = 26;
+        speedMax = Math.max(42, 90 * powerFactor);
+        minNetClearance = Math.max(0.02, 0.08 + clearanceBias);
         break;
       case 'JUMP_SMASH':
         elevDeg = THREE.MathUtils.radToDeg(Math.atan2(0.35 - origin.y, horizDist)) + 2.4;
-        speedMin = 72 * powerFactor;
-        speedMax = 108 * powerFactor;
-        minNetClearance = 0.06 + clearanceBias;
+        speedMin = 30;
+        speedMax = Math.max(48, 104 * powerFactor);
+        minNetClearance = Math.max(0.02, 0.06 + clearanceBias);
         break;
       case 'DRIVE':
-        elevDeg = Math.max(2, THREE.MathUtils.radToDeg(Math.atan2(1.75 - origin.y, Math.max(1.5, Math.abs(origin.z)))));
-        speedMin = 32;
-        speedMax = 74;
-        minNetClearance = 0.16 + clearanceBias;
+        elevDeg = Math.max(
+          2,
+          THREE.MathUtils.radToDeg(Math.atan2(1.75 - origin.y, Math.max(1.5, Math.abs(origin.z))))
+        );
+        speedMin = 18;
+        speedMax = Math.max(36, 74 * powerFactor);
+        minNetClearance = Math.max(0.04, 0.14 + clearanceBias);
         break;
       case 'DROP':
       case 'SLICE_DROP':
         elevDeg = origin.y > 2.1 ? 6 : 16;
-        speedMin = 15;
-        speedMax = 52;
-        minNetClearance = 0.14 + clearanceBias;
+        speedMin = 10;
+        speedMax = 56;
+        minNetClearance = Math.max(0.04, 0.12 + clearanceBias);
         break;
       case 'NET_SHOT':
         elevDeg = 46;
-        speedMin = 6;
-        speedMax = 26;
-        minNetClearance = 0.08 + clearanceBias;
+        speedMin = 4;
+        speedMax = 28;
+        minNetClearance = Math.max(0.03, 0.07 + clearanceBias);
         break;
       case 'SERVE_LOW':
         elevDeg = 20;
-        speedMin = 11;
+        speedMin = 10;
         speedMax = 30;
-        minNetClearance = 0.08 + clearanceBias;
+        minNetClearance = Math.max(0.03, 0.08 + clearanceBias);
         break;
       case 'SAVE':
         elevDeg = 42;
-        speedMin = 20;
-        speedMax = 86;
-        minNetClearance = 1.4;
+        speedMin = 14;
+        speedMax = Math.max(38, 86 * powerFactor);
+        minNetClearance = 1.1 + clearanceBias;
         break;
     }
 
-    // Helper: simulate horizontal travel and net clearance for (speed, elevRad)
-    const simShot = (speed: number, elevRad: number) => {
-      const cosE = Math.cos(elevRad);
-      const sinE = Math.sin(elevRad);
-      const vx0 = ux * speed * cosE;
-      const vy0 = speed * sinE;
-      const vz0 = uz * speed * cosE;
+    const dragFactor = GRAVITY / (tv * tv);
 
+    // Exact 240Hz RK4 forward rollout matching stepRK4 1:1 (zero solver/flight mismatch)
+    const simShot = (speed: number, elevRad: number, dirX = ux, dirZ = uz) => {
+      const cosE = Math.cos(elevRad);
       let px = origin.x;
       let py = origin.y;
       let pz = origin.z;
-      let vx = vx0;
-      let vy = vy0;
-      let vz = vz0;
+      let vx = dirX * speed * cosE;
+      let vy = speed * Math.sin(elevRad);
+      let vz = dirZ * speed * cosE;
       let netMargin = 99;
+      const dt = FIXED_DT;
+      const sixth = dt / 6;
 
-      const dragFactor = GRAVITY / (tv * tv);
-      const dt = 1 / 120;
-      for (let i = 0; i < 420 && py > FLOOR_CONTACT_Y; i++) {
-        const prevZ = pz;
-        const prevY = py;
+      for (let i = 0; i < 960 && py > FLOOR_CONTACT_Y; i++) {
         const prevX = px;
-        const spd = Math.hypot(vx, vy, vz);
-        const ax = -dragFactor * spd * vx;
-        const ay = -GRAVITY - dragFactor * spd * vy;
-        const az = -dragFactor * spd * vz;
+        const prevY = py;
+        const prevZ = pz;
 
-        px += vx * dt + 0.5 * ax * dt * dt;
-        py += vy * dt + 0.5 * ay * dt * dt;
-        pz += vz * dt + 0.5 * az * dt * dt;
-        vx += ax * dt;
-        vy += ay * dt;
-        vz += az * dt;
+        // k1
+        const s1 = Math.hypot(vx, vy, vz);
+        const k1px = vx;
+        const k1py = vy;
+        const k1pz = vz;
+        const k1vx = -dragFactor * s1 * vx + (s1 > 6 ? sliceDriftX : 0);
+        const k1vy = -GRAVITY - dragFactor * s1 * vy;
+        const k1vz = -dragFactor * s1 * vz;
+
+        // k2
+        const v2x = vx + 0.5 * dt * k1vx;
+        const v2y = vy + 0.5 * dt * k1vy;
+        const v2z = vz + 0.5 * dt * k1vz;
+        const s2 = Math.hypot(v2x, v2y, v2z);
+        const k2vx = -dragFactor * s2 * v2x + (s2 > 6 ? sliceDriftX : 0);
+        const k2vy = -GRAVITY - dragFactor * s2 * v2y;
+        const k2vz = -dragFactor * s2 * v2z;
+
+        // k3
+        const v3x = vx + 0.5 * dt * k2vx;
+        const v3y = vy + 0.5 * dt * k2vy;
+        const v3z = vz + 0.5 * dt * k2vz;
+        const s3 = Math.hypot(v3x, v3y, v3z);
+        const k3vx = -dragFactor * s3 * v3x + (s3 > 6 ? sliceDriftX : 0);
+        const k3vy = -GRAVITY - dragFactor * s3 * v3y;
+        const k3vz = -dragFactor * s3 * v3z;
+
+        // k4
+        const v4x = vx + dt * k3vx;
+        const v4y = vy + dt * k3vy;
+        const v4z = vz + dt * k3vz;
+        const s4 = Math.hypot(v4x, v4y, v4z);
+        const k4vx = -dragFactor * s4 * v4x + (s4 > 6 ? sliceDriftX : 0);
+        const k4vy = -GRAVITY - dragFactor * s4 * v4y;
+        const k4vz = -dragFactor * s4 * v4z;
+
+        px += sixth * (k1px + 2 * v2x + 2 * v3x + v4x);
+        py += sixth * (k1py + 2 * v2y + 2 * v3y + v4y);
+        pz += sixth * (k1pz + 2 * v2z + 2 * v3z + v4z);
+
+        vx += sixth * (k1vx + 2 * k2vx + 2 * k3vx + k4vx);
+        vy += sixth * (k1vy + 2 * k2vy + 2 * k3vy + k4vy);
+        vz += sixth * (k1vz + 2 * k2vz + 2 * k3vz + k4vz);
 
         if ((prevZ > 0 && pz <= 0) || (prevZ < 0 && pz >= 0)) {
           const alpha = Math.abs(pz - prevZ) > 1e-6 ? -prevZ / (pz - prevZ) : 0.5;
@@ -479,56 +538,117 @@ export class ShuttlePhysics {
           const crossY = prevY + (py - prevY) * alpha;
           netMargin = crossY - netHeightAt(crossX);
         }
+
+        if (py <= FLOOR_CONTACT_Y) {
+          const denom = py - prevY;
+          const alpha = Math.abs(denom) > 1e-6 ? (FLOOR_CONTACT_Y - prevY) / denom : 1;
+          px = prevX + (px - prevX) * alpha;
+          pz = prevZ + (pz - prevZ) * alpha;
+          py = FLOOR_CONTACT_Y;
+          break;
+        }
       }
 
       const traveled = Math.hypot(px - origin.x, pz - origin.z);
       return { traveled, netMargin, endX: px, endZ: pz };
     };
 
-    // For smashes, choose speed from powerFactor and tune elevation angle to clear net & hit target
-    if (shotType === 'SMASH' || shotType === 'JUMP_SMASH') {
-      const speed = THREE.MathUtils.lerp(speedMin, speedMax, 0.78);
-      let loDeg = -18;
-      let hiDeg = 16;
-      for (let iter = 0; iter < 12; iter++) {
-        const mid = 0.5 * (loDeg + hiDeg);
-        const res = simShot(speed, THREE.MathUtils.degToRad(mid));
-        if (res.netMargin < minNetClearance || res.traveled < horizDist) {
-          loDeg = mid;
-        } else {
-          hiDeg = mid;
-        }
-      }
-      const finalRad = THREE.MathUtils.degToRad(hiDeg);
-      const cosE = Math.cos(finalRad);
-      return new THREE.Vector3(ux * speed * cosE, speed * Math.sin(finalRad), uz * speed * cosE);
-    }
-
-    // For clears, drops, drives, lifts, serves, net shots: elevate slightly if needed to clear net, binary search speed
-    let elevRad = THREE.MathUtils.degToRad(elevDeg);
-    for (let angleTries = 0; angleTries < 5; angleTries++) {
-      let lo = speedMin;
-      let hi = speedMax;
-      for (let iter = 0; iter < 12; iter++) {
+    const findMinClearElevDeg = (speed: number, loInit: number, hiInit: number): number => {
+      let lo = loInit;
+      let hi = hiInit;
+      for (let i = 0; i < 12; i++) {
         const mid = 0.5 * (lo + hi);
-        const res = simShot(mid, elevRad);
-        if (res.traveled < horizDist) {
+        const res = simShot(speed, THREE.MathUtils.degToRad(mid));
+        if (res.netMargin < minNetClearance) {
           lo = mid;
         } else {
           hi = mid;
         }
       }
-      const bestSpeed = 0.5 * (lo + hi);
-      const check = simShot(bestSpeed, elevRad);
-      if (check.netMargin >= minNetClearance || angleTries === 4) {
-        const cosE = Math.cos(elevRad);
-        return new THREE.Vector3(ux * bestSpeed * cosE, bestSpeed * Math.sin(elevRad), uz * bestSpeed * cosE);
+      return hi;
+    };
+
+    let solvedSpeed = 25;
+    let solvedElevRad = THREE.MathUtils.degToRad(elevDeg);
+
+    // For fast flat/downward strokes (SMASH / JUMP_SMASH / DRIVE), solve (speed, elev) jointly
+    // so clearing the net from deep court never causes systematic baseline overshoots.
+    if (shotType === 'SMASH' || shotType === 'JUMP_SMASH' || shotType === 'DRIVE') {
+      const minElevAtMax = findMinClearElevDeg(speedMax, -22, 26);
+      const atMax = simShot(speedMax, THREE.MathUtils.degToRad(minElevAtMax));
+
+      if (atMax.traveled <= horizDist) {
+        solvedSpeed = speedMax;
+        let loDeg = minElevAtMax;
+        let hiDeg = 28;
+        for (let iter = 0; iter < 14; iter++) {
+          const mid = 0.5 * (loDeg + hiDeg);
+          const res = simShot(solvedSpeed, THREE.MathUtils.degToRad(mid));
+          if (res.traveled < horizDist) {
+            loDeg = mid;
+          } else {
+            hiDeg = mid;
+          }
+        }
+        solvedElevRad = THREE.MathUtils.degToRad(0.5 * (loDeg + hiDeg));
+      } else {
+        let loSpd = speedMin;
+        let hiSpd = speedMax;
+        for (let iter = 0; iter < 14; iter++) {
+          const mid = 0.5 * (loSpd + hiSpd);
+          const eDeg = findMinClearElevDeg(mid, -22, 26);
+          const res = simShot(mid, THREE.MathUtils.degToRad(eDeg));
+          if (res.traveled < horizDist) {
+            loSpd = mid;
+          } else {
+            hiSpd = mid;
+          }
+        }
+        solvedSpeed = 0.5 * (loSpd + hiSpd);
+        solvedElevRad = THREE.MathUtils.degToRad(findMinClearElevDeg(solvedSpeed, -22, 26));
       }
-      // Raise elevation slightly so the shuttle clears the tape cleanly
-      elevRad += THREE.MathUtils.degToRad(4.5);
+    } else {
+      // For clears, lifts, drops, net shots, serves, saves: raise elevation if needed to clear net, binary search speed
+      let elevRad = THREE.MathUtils.degToRad(elevDeg);
+      for (let angleTries = 0; angleTries < 6; angleTries++) {
+        let lo = speedMin;
+        let hi = speedMax;
+        for (let iter = 0; iter < 16; iter++) {
+          const mid = 0.5 * (lo + hi);
+          const res = simShot(mid, elevRad);
+          if (res.traveled < horizDist) {
+            lo = mid;
+          } else {
+            hi = mid;
+          }
+        }
+        const bestSpeed = 0.5 * (lo + hi);
+        const check = simShot(bestSpeed, elevRad);
+        solvedSpeed = bestSpeed;
+        solvedElevRad = elevRad;
+        if (check.netMargin >= minNetClearance || angleTries === 5) {
+          break;
+        }
+        elevRad += THREE.MathUtils.degToRad(4.0);
+      }
+
+      // One-step azimuth correction for SLICE_DROP lateral Magnus drift
+      if (sliceDriftX !== 0) {
+        const probe = simShot(solvedSpeed, solvedElevRad, ux, uz);
+        const corrDx = dxRaw - (probe.endX - targetX);
+        const corrDz = dzRaw - (probe.endZ - targetZ);
+        const corrLen = Math.max(0.4, Math.hypot(corrDx, corrDz));
+        ux = corrDx / corrLen;
+        uz = corrDz / corrLen;
+      }
     }
 
-    const fallbackCos = Math.cos(elevRad);
-    return new THREE.Vector3(ux * 25 * fallbackCos, 25 * Math.sin(elevRad), uz * 25 * fallbackCos);
+    const finalElevRad = solvedElevRad + THREE.MathUtils.degToRad(pitchErrorDeg);
+    const cosE = Math.cos(finalElevRad);
+    return new THREE.Vector3(
+      ux * solvedSpeed * cosE,
+      solvedSpeed * Math.sin(finalElevRad),
+      uz * solvedSpeed * cosE
+    );
   }
 }

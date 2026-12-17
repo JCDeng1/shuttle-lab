@@ -26,7 +26,7 @@ export const COURT = {
   NET_BOTTOM_HEIGHT: 0.76,
   NET_POST_X: 3.05,
 
-  /** BWF maximum legal serve contact height */
+  /** Maximum legal serve contact height */
   MAX_SERVE_HEIGHT: 1.15,
 
   /** Cork radius for line-clipping Hawk-Eye tolerance */

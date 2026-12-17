@@ -417,13 +417,16 @@ export class GameEngine {
 
     if (actor === 'player') {
       const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
-      const drain = (resolved.shotType === 'JUMP_SMASH' ? 7.5 : 3.2) * caps.staminaDrainScale;
-      this.playerStamina = Math.max(8, this.playerStamina - drain);
+      const baseCost = resolved.shotType === 'JUMP_SMASH' ? 8.5 : resolved.shotType === 'SAVE' ? 6.2 : 4.4;
+      const drain = baseCost * caps.staminaDrainScale;
+      this.playerStamina = Math.max(0, this.playerStamina - drain);
       this.ai.recordPlayerPattern(resolved.shotType, resolved.targetX, resolved.targetZ);
       this.ai.notifyPlayerHit();
       this.match.recordPlayerShot(resolved.shotType, resolved.speedKmh, resolved.timingGrade === 'PERFECT');
     } else {
-      this.aiStamina = Math.max(10, this.aiStamina - (resolved.shotType === 'JUMP_SMASH' ? 7 : 3));
+      const aiCaps = computeDerivedCaps(this.ai.getEffectiveStats(), 0);
+      const baseCost = resolved.shotType === 'JUMP_SMASH' ? 8.5 : resolved.shotType === 'SAVE' ? 6.2 : 4.4;
+      this.aiStamina = Math.max(0, this.aiStamina - baseCost * aiCaps.staminaDrainScale);
     }
 
     if (this.phase !== 'MENU_DEMO') {
@@ -538,14 +541,14 @@ export class GameEngine {
       if (this.match.mode !== 'training') {
         if (this.match.matchWinner === 'player') {
           this.careerData.wins += 1;
-          this.careerData.trainingPoints += this.match.mode === 'bwf21' ? 3 : 2;
+          this.careerData.trainingPoints += this.match.mode === 'pro21' ? 3 : 2;
           const rid = this.ai.rival.id;
           this.careerData.rivalWins[rid] = (this.careerData.rivalWins[rid] ?? 0) + 1;
         } else {
           this.careerData.losses += 1;
           this.careerData.trainingPoints += 1;
         }
-        this.careerData.fatigue = Math.min(100, this.careerData.fatigue + (this.match.mode === 'bwf21' ? 22 : 12));
+        this.careerData.fatigue = Math.min(100, this.careerData.fatigue + (this.match.mode === 'pro21' ? 22 : 12));
         this.saveManager.save(this.careerData);
       }
       this.setPhase('MATCH_OVER');
@@ -575,9 +578,20 @@ export class GameEngine {
     const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
     const moving = Math.hypot(this.input.moveX, this.input.moveZ) > 0.1;
     if (moving && this.input.sprint && this.playerStamina > 5) {
-      this.playerStamina = Math.max(0, this.playerStamina - dt * 15 * caps.staminaDrainScale);
+      this.playerStamina = Math.max(0, this.playerStamina - dt * 14 * caps.staminaDrainScale);
+    } else if (moving) {
+      this.playerStamina = Math.max(0, this.playerStamina - dt * 2.4 * caps.staminaDrainScale);
     } else {
-      this.playerStamina = Math.min(100, this.playerStamina + dt * (moving ? 3.5 : 14));
+      this.playerStamina = Math.min(100, this.playerStamina + dt * 1.6);
+    }
+
+    // Symmetrical AI movement stamina drain/recovery during active rally
+    const aiMoving = this.aiVel.length() > 0.6;
+    const aiCaps = computeDerivedCaps(this.ai.getEffectiveStats(), 0);
+    if (aiMoving) {
+      this.aiStamina = Math.max(0, this.aiStamina - dt * 2.4 * aiCaps.staminaDrainScale);
+    } else {
+      this.aiStamina = Math.min(100, this.aiStamina + dt * 1.6);
     }
 
     const staminaFactor = this.playerStamina < 25 ? 0.78 + (this.playerStamina / 25) * 0.22 : 1.0;
@@ -839,7 +853,7 @@ export class GameEngine {
               this.fireTrainingFeed();
             }
           } else if (this.shuttle.lastHitter === 'player' && this.shuttle.pos.z < -2.2) {
-            this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai');
+            this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai', this.aiStamina);
             const aiShot = this.ai.tryStrike({
               aiPos: this.aiPos,
               opponentPos: this.playerPos,
@@ -849,10 +863,10 @@ export class GameEngine {
             });
             if (aiShot) this.applyShot('ai', aiShot);
           } else {
-            this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai');
+            this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai', this.aiStamina);
           }
         } else {
-          this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai');
+          this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai', this.aiStamina);
           if (this.ai.consumeSplitStep() && !this.aiAnim.isPlayingAction()) {
             this.aiAnim.playAction('SPLIT_STEP', 0.2);
           }

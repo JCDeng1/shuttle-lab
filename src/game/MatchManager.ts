@@ -1,6 +1,6 @@
 import { ShotType } from '../constants/court';
 
-export type GameMode = 'bwf21' | 'quick7' | 'training';
+export type GameMode = 'pro21' | 'quick7' | 'training';
 export type TrainingDrill =
   | 'mixed'
   | 'clear_smash'
@@ -43,7 +43,7 @@ export interface MatchStats {
 }
 
 export class MatchManager {
-  public mode: GameMode = 'bwf21';
+  public mode: GameMode = 'pro21';
   public drill: TrainingDrill = 'mixed';
   public targetPoints = 21;
 
@@ -142,7 +142,7 @@ export class MatchManager {
     this.server = winner;
     this.rallyHits = 0;
 
-    // BWF Set win condition (21 or 7, win by 2, cap at 30)
+    // Standard 21-point or 7-point win condition (win by 2, cap at 30 / 11)
     const cap = this.targetPoints === 21 ? 30 : 11;
     const p = this.playerScore;
     const a = this.aiScore;

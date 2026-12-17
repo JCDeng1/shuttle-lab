@@ -164,7 +164,7 @@ export class ArenaScene {
     outerFloor.receiveShadow = true;
     this.scene.add(outerFloor);
 
-    // BWF Emerald PVC Court Mat + deep teal surround mat (9.2m x 16.6m)
+    // Tournament Emerald PVC Court Mat + deep teal surround mat (9.2m x 16.6m)
     const matW = 9.2;
     const matL = 16.6;
     const tex = this.createCourtTexture(matW, matL);
@@ -199,7 +199,7 @@ export class ArenaScene {
     const toPxX = (x: number) => cx + x * pxPerMeterX;
     const toPxZ = (z: number) => cz + z * pxPerMeterZ;
 
-    // Inner BWF Emerald Green PVC surface
+    // Inner Emerald Green PVC surface
     const padX = toPxX(-COURT.DOUBLES_HALF_WIDTH) - 8;
     const padZ = toPxZ(-COURT.HALF_LENGTH) - 8;
     const innerW = COURT.DOUBLES_WIDTH * pxPerMeterX + 16;
@@ -254,7 +254,7 @@ export class ArenaScene {
     ctx.font = '700 28px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('SHUTTLE LAB', cx, toPxZ(-7.45));
-    ctx.fillText('BWF TOURNAMENT', cx, toPxZ(7.65));
+    ctx.fillText('SHUTTLE LAB PRO', cx, toPxZ(7.65));
     ctx.restore();
 
     const texture = new THREE.CanvasTexture(canvas);
@@ -310,7 +310,7 @@ export class ArenaScene {
     const netHeightSpan = COURT.NET_POST_HEIGHT - COURT.NET_BOTTOM_HEIGHT;
     const netGeo = new THREE.PlaneGeometry(COURT.DOUBLES_WIDTH, netHeightSpan, 48, 10);
 
-    // Curve top edge subtly to match BWF regulation sag (1.55m at posts -> 1.524m at center)
+    // Curve top edge subtly to match regulation sag (1.55m at posts -> 1.524m at center)
     const posAttr = netGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < posAttr.count; i++) {
       const vx = posAttr.getX(i);
@@ -448,7 +448,7 @@ export class ArenaScene {
     sbCtx.fillText('SHUTTLE LAB OPEN', 256, 56);
     sbCtx.fillStyle = '#38bdf8';
     sbCtx.font = '700 22px system-ui, sans-serif';
-    sbCtx.fillText('BWF CHAMPIONSHIP COURT 1', 256, 94);
+    sbCtx.fillText('SHUTTLE LAB ARENA · COURT 1', 256, 94);
     const sbTex = new THREE.CanvasTexture(sbCanvas);
     sbTex.colorSpace = THREE.SRGBColorSpace;
     const sbSign = new THREE.Mesh(
@@ -498,7 +498,7 @@ export class ArenaScene {
     });
     const threadMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
 
-    // Cork hemisphere + cylinder + BWF red/gold tape band
+    // Cork hemisphere + cylinder + red/gold tournament tape band
     const corkDome = new THREE.Mesh(new THREE.SphereGeometry(0.0145, 16, 12), corkMat);
     corkDome.position.z = 0.012;
     const corkBand = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.008, 16), bandMat);

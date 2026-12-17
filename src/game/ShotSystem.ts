@@ -44,6 +44,7 @@ export class ShotSystem {
       actor,
       actorPos,
       shuttlePos,
+      shuttleVel,
       intent,
       jumpSmashRequested,
       aimTargetX,
@@ -61,25 +62,34 @@ export class ShotSystem {
     const shuttleHeight = shuttlePos.y;
     const reachDist = Math.hypot(shuttlePos.x - actorPos.x, shuttlePos.z - actorPos.z);
 
+    const incomingSpeed = shuttleVel.length();
+    // Defending a steep downward smash or fast drive (> 13.5 m/s after aerodynamic drag) compresses timing window
+    const isPressuredAttack = incomingSpeed > 13.5 && (shuttleVel.y < -4.2 || incomingSpeed > 19);
+    const speedPressure = isPressuredAttack && reachDist > 0.72 ? 0.52 : 0;
+    const effectiveReach = reachDist + speedPressure;
+
     // 1. Evaluate sweet-spot timing quality from reach distance and contact height
     let timingGrade: TimingGrade = 'GOOD';
     let powerFactor = 0.96;
     let diagnostic: string | undefined;
 
-    if (reachDist <= 0.85 && shuttleHeight >= 0.85) {
+    if (effectiveReach <= 0.85 && shuttleHeight >= 0.85) {
       timingGrade = 'PERFECT';
       powerFactor = 1.07;
-    } else if (reachDist <= 1.32 && shuttleHeight >= 0.75) {
+    } else if (effectiveReach <= 1.24 && shuttleHeight >= 0.75) {
       timingGrade = 'GOOD';
       powerFactor = 0.97;
     } else if (shuttleHeight < 0.75) {
       timingGrade = 'STRETCHED';
       powerFactor = 0.74;
       diagnostic = `擊球偏晚（離地僅 ${shuttleHeight.toFixed(2)}m）被迫低手救球`;
-    } else if (reachDist <= 1.72) {
+    } else if (effectiveReach <= 1.56) {
       timingGrade = 'EARLY';
       powerFactor = 0.86;
-      diagnostic = `揮拍稍早（距離身體 ${reachDist.toFixed(2)}m）未踩進甜區`;
+      diagnostic =
+        speedPressure > 0
+          ? `高速來球被動接殺（${Math.round(incomingSpeed * 3.6)} km/h）品質下降`
+          : `揮拍稍早（距離身體 ${reachDist.toFixed(2)}m）未踩進甜區`;
     } else {
       timingGrade = 'STRETCHED';
       powerFactor = 0.72;
@@ -117,7 +127,7 @@ export class ShotSystem {
         if (isDeepBackhand) {
           shotType = 'DROP';
           animName = 'BACKHAND_OVERHEAD';
-        } else if (jumpSmashRequested && stamina > 18 && !isBackhandSide) {
+        } else if (jumpSmashRequested && shuttleHeight >= 2.05 && stamina > 18 && !isBackhandSide) {
           shotType = 'JUMP_SMASH';
           animName = 'JUMP_SMASH';
         } else if (isBackhandSide) {
@@ -175,55 +185,141 @@ export class ShotSystem {
       }
     }
 
-    // 3. Compute calibrated target landing (x, z) using Control stat dispersion
+    // 3. Compute calibrated target landing (x, z) with inverted-fix depthBias,
+    // genuine timing/backhand/stamina penalties, and monotonic dispersion
     const oppHalfSign = towardNetZ;
-    const maxSafeX = COURT.SINGLES_HALF_WIDTH - (timingGrade === 'PERFECT' ? 0.14 : 0.28);
-    const gradeScatterMul = timingGrade === 'STRETCHED' ? 1.8 : timingGrade === 'EARLY' ? 1.25 : 0.55;
-    const scatter = caps.dispersionBase * gradeScatterMul;
-    const noiseX = (Math.random() - 0.5) * scatter;
-    const noiseZ = (Math.random() - 0.5) * scatter;
+    const maxAimX = COURT.SINGLES_HALF_WIDTH - 0.18;
+    const clampedAimX = THREE.MathUtils.clamp(aimTargetX, -1, 1);
+    // Reticle/Input uses aimTargetZ = -1 (mouse UP) for deep baseline & +1 (mouse DOWN) for short net
+    const depthBias = -THREE.MathUtils.clamp(aimTargetZ, -1, 1);
+
+    const gradeScatterMul =
+      timingGrade === 'PERFECT'
+        ? 0.24
+        : timingGrade === 'GOOD'
+          ? 0.68
+          : timingGrade === 'EARLY'
+            ? 1.65
+            : 2.85;
+    const staminaScatterMul = stamina < 38 ? 1 + ((38 - Math.max(0, stamina)) / 38) * 1.45 : 1.0;
+    const bhScatterMul = isDeepBackhand ? 1.40 : isBackhandSide ? 1.12 : 1.0;
+    const scatter = caps.dispersionBase * gradeScatterMul * staminaScatterMul * bhScatterMul;
+    const noiseX = (Math.random() - 0.5) * scatter * 1.45;
+    const noiseZ = (Math.random() - 0.5) * scatter * 1.45;
 
     const targetX = THREE.MathUtils.clamp(
-      aimTargetX * maxSafeX + noiseX,
-      -COURT.SINGLES_HALF_WIDTH - 0.16,
-      COURT.SINGLES_HALF_WIDTH + 0.16
+      clampedAimX * maxAimX + noiseX,
+      -COURT.SINGLES_HALF_WIDTH - 0.55,
+      COURT.SINGLES_HALF_WIDTH + 0.55
     );
 
     let baseDepth = 4.6;
     switch (shotType) {
       case 'CLEAR':
       case 'LIFT':
-        baseDepth = 6.08 + aimTargetZ * 0.42;
+        baseDepth = 6.08 + depthBias * 0.40;
         break;
       case 'SMASH':
-        baseDepth = 4.45 + aimTargetZ * 0.85;
+        baseDepth = 4.45 + depthBias * 0.85;
         break;
       case 'JUMP_SMASH':
-        baseDepth = 3.95 + aimTargetZ * 0.75;
+        baseDepth = 4.00 + depthBias * 0.75;
         break;
       case 'DROP':
       case 'SLICE_DROP':
-        baseDepth = 1.62 + aimTargetZ * 0.42;
+        baseDepth = 1.62 + depthBias * 0.40;
         break;
       case 'NET_SHOT':
-        baseDepth = 0.86 + aimTargetZ * 0.25;
+        baseDepth = 0.90 + depthBias * 0.24;
         break;
       case 'DRIVE':
-        baseDepth = 4.75 + aimTargetZ * 0.8;
+        baseDepth = 4.65 + depthBias * 0.80;
         break;
       case 'SAVE':
-        baseDepth = 4.35;
+        baseDepth = 4.35 + depthBias * 0.35;
         break;
     }
 
-    const targetZ = oppHalfSign * THREE.MathUtils.clamp(baseDepth + noiseZ, 0.58, COURT.HALF_LENGTH + 0.10);
-
-    const contactPoint = shuttlePos.clone();
-    if (shotType === 'JUMP_SMASH') {
-      contactPoint.y = Math.max(contactPoint.y, 2.55);
+    // Physical quality penalty: poor timing, deep backhand, low stamina, and career fatigue
+    // prevent deep baseline clears and leave weak mid-court balls or floaty drops.
+    let depthPenalty =
+      timingGrade === 'PERFECT'
+        ? 0
+        : timingGrade === 'GOOD'
+          ? 0.16
+          : timingGrade === 'EARLY'
+            ? 0.65
+            : shuttleHeight < 0.75
+              ? 1.65
+              : 1.30;
+    if (isOverhead) {
+      if (isDeepBackhand) {
+        depthPenalty += (1.0 - caps.backhandPowerCap) * 4.0;
+      } else if (isBackhandSide) {
+        depthPenalty += 0.25;
+      }
+    }
+    if (stamina < 40) {
+      depthPenalty += ((40 - Math.max(0, stamina)) / 40) * 1.35;
+    }
+    if (fatigue > 60) {
+      depthPenalty += ((fatigue - 60) / 40) * 0.45;
     }
 
-    const clearanceBias = timingGrade === 'PERFECT' ? -0.02 : 0.08;
+    if (shotType === 'CLEAR' || shotType === 'LIFT' || shotType === 'SAVE') {
+      baseDepth = Math.max(2.55, baseDepth - depthPenalty);
+    } else if (shotType === 'SMASH' || shotType === 'JUMP_SMASH' || shotType === 'DRIVE') {
+      baseDepth = Math.max(2.40, baseDepth - depthPenalty * 0.35);
+    } else {
+      // Weak drops/net shots tend to pop slightly higher/deeper
+      baseDepth = baseDepth + depthPenalty * 0.20;
+    }
+
+    const targetZ = oppHalfSign * THREE.MathUtils.clamp(baseDepth + noiseZ, 0.42, COURT.HALF_LENGTH + 0.55);
+
+    // Launch strictly from true shuttle contact point (no vertical teleport on Jump Smash!)
+    const contactPoint = shuttlePos.clone();
+
+    // Realistic forced/rushed net fault risk via vertical pitch perturbation
+    const isTightNetShot =
+      shotType === 'SMASH' ||
+      shotType === 'JUMP_SMASH' ||
+      shotType === 'DRIVE' ||
+      shotType === 'DROP' ||
+      shotType === 'SLICE_DROP' ||
+      shotType === 'NET_SHOT';
+    let pitchErrorDeg = 0;
+    if (timingGrade === 'GOOD') {
+      pitchErrorDeg = isTightNetShot ? (Math.random() - 0.52) * 0.7 : 0;
+    } else if (timingGrade === 'EARLY') {
+      pitchErrorDeg = isTightNetShot ? (Math.random() - 0.66) * 2.2 : (Math.random() - 0.55) * 1.0;
+    } else if (timingGrade === 'STRETCHED') {
+      if (isTightNetShot) {
+        pitchErrorDeg = (Math.random() - 0.74) * 3.8;
+      } else if (shuttleHeight < 0.75 || stamina < 25) {
+        pitchErrorDeg = (Math.random() - 0.70) * 6.5;
+      } else {
+        pitchErrorDeg = (Math.random() - 0.60) * 2.4;
+      }
+    }
+    if (stamina < 20) {
+      const fatigueScale = (20 - Math.max(0, stamina)) / 20;
+      pitchErrorDeg += (Math.random() - 0.62) * (timingGrade === 'PERFECT' ? 1.5 : 2.8) * fatigueScale;
+      // Exhausted mishit into the net (~14% when stamina approaches 0)
+      if (!isTightNetShot && Math.random() < 0.16 * fatigueScale) {
+        pitchErrorDeg -= 52;
+      }
+    }
+
+    const clearanceBias =
+      timingGrade === 'PERFECT'
+        ? 0.0
+        : timingGrade === 'GOOD'
+          ? 0.02
+          : timingGrade === 'EARLY'
+            ? -0.02
+            : -0.04;
+
     const velocity = physics.solveLaunchVelocity({
       shotType,
       origin: contactPoint,
@@ -231,6 +327,8 @@ export class ShotSystem {
       targetZ,
       powerFactor,
       clearanceBias,
+      pitchErrorDeg,
+      hitter: actor,
       tumble: shotType === 'NET_SHOT' ? 0.85 : 0,
     });
 

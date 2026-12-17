@@ -1,4 +1,4 @@
-import { AthleteStats, DEFAULT_PLAYER_STATS } from '../game/AthleteProfile';
+import { AthleteStats, DEFAULT_PLAYER_STATS, normalizeRivalId } from '../game/AthleteProfile';
 import { ControlScheme } from '../game/InputController';
 import { CameraPreset } from '../scene/CameraRig';
 
@@ -44,7 +44,7 @@ export function createDefaultSave(): CareerSaveData {
     fatigue: 0,
     wins: 0,
     losses: 0,
-    selectedRivalId: 'lin',
+    selectedRivalId: 'chen_yuxiang',
     rivalWins: {},
     settings: {
       cameraPreset: 'pure_wide',
@@ -101,6 +101,13 @@ export class SaveManager {
     this.activeBackupCount = validCount;
     if (newest) {
       newest.playerName = sanitizePlayerName(newest.playerName);
+      newest.selectedRivalId = normalizeRivalId(newest.selectedRivalId);
+      const migratedWins: Record<string, number> = {};
+      for (const [k, v] of Object.entries(newest.rivalWins ?? {})) {
+        const nk = normalizeRivalId(k);
+        migratedWins[nk] = (migratedWins[nk] ?? 0) + (typeof v === 'number' ? v : 0);
+      }
+      newest.rivalWins = migratedWins;
       return newest;
     }
 

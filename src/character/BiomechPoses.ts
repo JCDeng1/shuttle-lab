@@ -87,7 +87,7 @@ function p(
   };
 }
 
-// Pro Ready Stance (Viktor Axelsen / Lin Dan):
+// Pro Ready Stance:
 // Low athletic COG (~42 deg knee bend), ~16 deg forward trunk lean,
 // elbows tucked comfortably in front of ribcage, racket poised upright at chest/chin level!
 export const READY_POSE: BiomechPose = p(

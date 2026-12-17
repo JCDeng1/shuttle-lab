@@ -82,7 +82,7 @@ export class UIManager {
       <!-- Top-Left Broadcast Scoreboard -->
       <div id="scoreboard" class="scoreboard hidden">
         <div class="scoreboard-header">
-          <span id="mode-label">BWF 單打</span>
+          <span id="mode-label">21 分單打</span>
           <span id="rally-count">來回 0 拍</span>
         </div>
         <div class="score-row">
@@ -213,7 +213,7 @@ export class UIManager {
               <span class="option-label">選擇模式</span>
               <div class="segmented" id="mode-seg">
                 <button class="seg-btn selected" data-mode="quick7">7 分快速局</button>
-                <button class="seg-btn" data-mode="bwf21">21 分正規賽</button>
+                <button class="seg-btn" data-mode="pro21">21 分正規賽</button>
                 <button class="seg-btn" data-mode="training">動作實驗室</button>
               </div>
             </div>
@@ -223,7 +223,7 @@ export class UIManager {
               <div class="segmented" id="diff-seg">
                 <button class="seg-btn" data-diff="amateur">業餘新手</button>
                 <button class="seg-btn selected" data-diff="club">球館進階</button>
-                <button class="seg-btn" data-diff="pro">職業 BWF</button>
+                <button class="seg-btn" data-diff="pro">職業聯賽</button>
               </div>
             </div>
 
@@ -791,7 +791,7 @@ export class UIManager {
     if (playing) {
       const m = this.engine.match;
       this.modeLabelEl.textContent =
-        m.mode === 'training' ? '動作實驗室' : m.mode === 'quick7' ? '7 分快速賽' : 'BWF 21 分制';
+        m.mode === 'training' ? '動作實驗室' : m.mode === 'quick7' ? '7 分快速賽' : '21 分正規賽';
       this.playerLabelEl.textContent = this.engine.careerData.playerName;
       this.rivalLabelEl.textContent = `${this.engine.ai.rival.name} (${this.engine.ai.rival.styleLabel})`;
       const labDrill = this.root.querySelector('#lab-drill') as HTMLSelectElement;

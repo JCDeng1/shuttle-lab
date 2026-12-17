@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
+    "test": "esbuild scripts/self-test.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/.cache/shuttle-self-test.mjs && node node_modules/.cache/shuttle-self-test.mjs",
     "start": "node server.mjs"
   },
   "dependencies": {

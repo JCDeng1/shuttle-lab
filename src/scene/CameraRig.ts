@@ -12,8 +12,8 @@ export class CameraRig {
   public readonly camera: THREE.PerspectiveCamera;
   public preset: CameraPreset = 'pure_wide';
 
-  private currentPos = new THREE.Vector3(0, 5.5, 12.6);
-  private currentLook = new THREE.Vector3(0, 1.35, -0.4);
+  private currentPos = new THREE.Vector3(0, 6.1, 14.3);
+  private currentLook = new THREE.Vector3(0, 1.1, 0.2);
   private shakeIntensity = 0;
 
   // Hawk-Eye cinematic close-up override
@@ -28,7 +28,7 @@ export class CameraRig {
   private orbitTarget = new THREE.Vector3(0, 1.05, 3.0);
 
   constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(aspect < 1 ? 54 : 44, aspect, 0.1, 90);
+    this.camera = new THREE.PerspectiveCamera(aspect < 1 ? 58 : 48, aspect, 0.1, 90);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLook);
   }
@@ -95,9 +95,9 @@ export class CameraRig {
       return;
     }
 
-    // Dynamic vertical tracking for high clears / lifts so shuttle NEVER leaves top of screen!
-    const highLiftOffset = Math.max(0, shuttlePos.y - 3.0);
-    const portraitScale = this.camera.aspect < 1 ? 1.26 : 1.0;
+    // Dynamic vertical + pullback tracking so BOTH own rear baseline (z=+6.70) AND high clears stay framed!
+    const highLift = Math.max(0, shuttlePos.y - 3.2);
+    const portraitScale = this.camera.aspect < 1 ? 1.24 : 1.0;
 
     let desiredPos: THREE.Vector3;
     let desiredLook: THREE.Vector3;
@@ -106,45 +106,46 @@ export class CameraRig {
       const t = performance.now() * 0.00018;
       desiredPos = new THREE.Vector3(
         Math.sin(t) * 2.4,
-        5.1 + highLiftOffset * 0.12,
-        (12.2 + Math.cos(t) * 0.5) * portraitScale
+        5.8 + highLift * 0.2,
+        (13.8 + Math.cos(t) * 0.4 + highLift * 0.55) * portraitScale
       );
-      desiredLook = new THREE.Vector3(shuttlePos.x * 0.2, 1.35 + highLiftOffset * 0.34, -0.5);
+      desiredLook = new THREE.Vector3(shuttlePos.x * 0.2, 1.1 + highLift * 0.16, 0.1 + highLift * 0.08);
     } else if (this.preset === 'pro_close') {
+      const baseZ = Math.max(12.1, playerPos.z + 8.2);
       desiredPos = new THREE.Vector3(
-        playerPos.x * 0.56,
-        2.7 + highLiftOffset * 0.18,
-        Math.max(6.8, playerPos.z + 4.0 + highLiftOffset * 0.25) * portraitScale
+        playerPos.x * 0.48,
+        4.0 + highLift * 0.24,
+        (baseZ + highLift * 0.62) * portraitScale
       );
       desiredLook = new THREE.Vector3(
-        THREE.MathUtils.lerp(playerPos.x, shuttlePos.x, 0.38),
-        1.25 + highLiftOffset * 0.45,
-        -1.5
+        THREE.MathUtils.lerp(playerPos.x, shuttlePos.x, 0.34),
+        0.92 + highLift * 0.14,
+        0.35 + highLift * 0.08
       );
     } else if (this.preset === 'standard') {
-      const netPushZoom = THREE.MathUtils.clamp((3.4 - playerPos.z) * 0.3, -0.3, 1.0);
+      const baseZ = Math.max(12.8, playerPos.z + 9.0);
       desiredPos = new THREE.Vector3(
-        playerPos.x * 0.42,
-        3.7 + highLiftOffset * 0.16,
-        (Math.max(8.6, playerPos.z + 5.1 - netPushZoom * 0.35) + highLiftOffset * 0.24) * portraitScale
+        playerPos.x * 0.36,
+        4.75 + highLift * 0.22,
+        (baseZ + highLift * 0.58) * portraitScale
       );
       desiredLook = new THREE.Vector3(
-        THREE.MathUtils.lerp(playerPos.x * 0.35, shuttlePos.x * 0.28, 0.5),
-        1.3 + highLiftOffset * 0.42,
-        -1.2
+        THREE.MathUtils.lerp(playerPos.x * 0.3, shuttlePos.x * 0.24, 0.5),
+        1.05 + highLift * 0.15,
+        0.15 + highLift * 0.08
       );
     } else {
       // DEFAULT: Pure Badminton elevated wide tactical perspective!
-      // Both baselines, both athletes, net, and 8m high clears stay clearly visible in frame!
+      // Both baselines (including player's own +6.70m), both athletes, net, and 8m high clears stay visible!
       desiredPos = new THREE.Vector3(
-        playerPos.x * 0.24,
-        5.55 + highLiftOffset * 0.14,
-        (12.6 + highLiftOffset * 0.24) * portraitScale
+        playerPos.x * 0.22,
+        6.1 + highLift * 0.22,
+        (14.3 + highLift * 0.58) * portraitScale
       );
       desiredLook = new THREE.Vector3(
         shuttlePos.x * 0.14,
-        1.35 + highLiftOffset * 0.40,
-        -0.45
+        1.1 + highLift * 0.16,
+        0.2 + highLift * 0.08
       );
     }
 
@@ -167,7 +168,7 @@ export class CameraRig {
 
   public resize(aspect: number): void {
     this.camera.aspect = aspect;
-    this.camera.fov = aspect < 1 ? 54 : 44;
+    this.camera.fov = aspect < 1 ? 58 : 48;
     this.camera.updateProjectionMatrix();
   }
 }

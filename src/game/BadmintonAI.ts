@@ -11,7 +11,7 @@ export type AIDifficulty = 'amateur' | 'club' | 'pro';
 export const DIFFICULTY_LABELS_ZH: Record<AIDifficulty, string> = {
   amateur: '業餘新手',
   club: '球館進階',
-  pro: '職業 BWF',
+  pro: '職業聯賽',
 };
 
 interface DifficultyModifiers {
@@ -24,8 +24,8 @@ interface DifficultyModifiers {
 const DIFFICULTY_MODS: Record<AIDifficulty, DifficultyModifiers> = {
   amateur: {
     reactionDelay: 0.24,
-    errorChance: 0.12,
-    cornerPrecision: 0.62,
+    errorChance: 0.14,
+    cornerPrecision: 0.74,
     statScale: 0.84,
   },
   club: {
@@ -36,7 +36,7 @@ const DIFFICULTY_MODS: Record<AIDifficulty, DifficultyModifiers> = {
   },
   pro: {
     reactionDelay: 0.05,
-    errorChance: 0.015,
+    errorChance: 0.025,
     cornerPrecision: 0.95,
     statScale: 1.0,
   },
@@ -124,9 +124,12 @@ export class BadmintonAI {
     aiPos: THREE.Vector3,
     aiVel: THREE.Vector3,
     shuttle: ShuttlePhysics,
-    side: 'ai' | 'player' = 'ai'
+    side: 'ai' | 'player' = 'ai',
+    stamina = 100
   ): void {
     const caps = computeDerivedCaps(this.getEffectiveStats(), 0);
+    const staminaFactor = stamina < 25 ? 0.78 + (stamina / 25) * 0.22 : 1.0;
+    const effectiveMaxSpeed = caps.maxSpeed * staminaFactor;
     const sideSign = side === 'ai' ? -1 : 1;
     const shuttleHeadingToMe = side === 'ai' ? shuttle.vel.z < -0.5 : shuttle.vel.z > 0.5;
 
@@ -136,7 +139,7 @@ export class BadmintonAI {
       } else if (!this.hasReactedToCurrentShot) {
         this.hasReactedToCurrentShot = true;
         const pred = shuttle.predictTrajectory();
-        this.currentIntercept = InterceptPlanner.planIntercept(side, aiPos, caps.maxSpeed, pred);
+        this.currentIntercept = InterceptPlanner.planIntercept(side, aiPos, effectiveMaxSpeed, pred);
         this.targetPos.set(this.currentIntercept.point.x, 0, this.currentIntercept.point.z);
       }
     } else {
@@ -156,7 +159,7 @@ export class BadmintonAI {
     let desiredVx = 0;
     let desiredVz = 0;
     if (dist > 0.08) {
-      const speedCap = Math.min(caps.maxSpeed, dist * 5.2);
+      const speedCap = Math.min(effectiveMaxSpeed, dist * 5.2);
       desiredVx = (toTargetX / dist) * speedCap;
       desiredVz = (toTargetZ / dist) * speedCap;
     }
@@ -185,25 +188,57 @@ export class BadmintonAI {
     let intent: ShotIntent = 'clear';
     let jumpSmash = false;
 
+    const playerSpammingClear =
+      this.playerHistory.length >= 2 &&
+      this.playerHistory.slice(-2).every((h) => h.shotType === 'CLEAR' || h.shotType === 'LIFT');
+
     if (isHigh) {
       const r = Math.random();
-      if (distNet < 4.7 && r < this.rival.smashBias) {
-        intent = 'attack';
-        jumpSmash = this.difficulty !== 'amateur' && stamina > 35 && Math.random() < 0.45;
-      } else if (oppFarBack && r < this.rival.smashBias + this.rival.dropBias) {
-        intent = 'finesse';
+      if (playerSpammingClear && distNet < 5.9) {
+        // Break monotonous clear trading with aggressive drop/smash variation
+        const attackChance = Math.min(0.85, this.rival.smashBias + 0.32);
+        if (r < attackChance * 0.55 && distNet < 5.65) {
+          intent = 'attack';
+          jumpSmash =
+            this.difficulty !== 'amateur' &&
+            shuttlePos.y >= 2.08 &&
+            stamina > 35 &&
+            Math.random() < 0.48;
+        } else {
+          intent = 'finesse';
+        }
       } else {
-        intent = 'clear';
+        // Punish short high balls aggressively instead of trading endless clears
+        const smashThreshold =
+          distNet < 5.55 ? Math.min(0.92, this.rival.smashBias + 0.42) : this.rival.smashBias;
+        if (distNet < 5.55 && r < smashThreshold) {
+          intent = 'attack';
+          jumpSmash =
+            this.difficulty !== 'amateur' &&
+            shuttlePos.y >= 2.08 &&
+            stamina > 35 &&
+            Math.random() < 0.48;
+        } else if (oppFarBack && r < smashThreshold + this.rival.dropBias) {
+          intent = 'finesse';
+        } else {
+          intent = 'clear';
+        }
       }
     } else if (distNet < 2.5) {
       intent = oppCrowdingNet || Math.random() > this.rival.netBias ? 'clear' : 'finesse';
     } else {
-      intent = Math.random() < 0.42 ? 'drive' : 'clear';
+      intent = Math.random() < 0.45 ? 'drive' : 'clear';
     }
 
     const openSideX = opponentPos.x >= 0 ? -1 : 1;
-    const aimX = openSideX * (0.58 + Math.random() * 0.36) * mod.cornerPrecision;
-    const aimZ = (Math.random() - 0.5) * 0.55;
+    const aimX = openSideX * (0.68 + Math.random() * 0.28) * mod.cornerPrecision;
+    // Negative aimZ = deeper toward opponent baseline; positive = tight near net
+    const aimZ =
+      intent === 'clear'
+        ? -0.35 + (Math.random() - 0.5) * 0.65
+        : intent === 'finesse' && playerSpammingClear
+          ? 0.55
+          : (Math.random() - 0.5) * 0.65;
     return { intent, jumpSmash, aimX, aimZ };
   }
 
@@ -256,8 +291,41 @@ export class BadmintonAI {
       physics: shuttle,
     });
 
-    if (Math.random() < mod.errorChance) {
-      resolved.velocity.multiplyScalar(1.08);
+    const effectiveErrorChance =
+      mod.errorChance + (stamina < 30 ? ((30 - Math.max(0, stamina)) / 30) * 0.08 : 0);
+    if (Math.random() < effectiveErrorChance) {
+      if (Math.random() < 0.5) {
+        // Real out-of-bounds unforced error (50% wide sideline, 50% deep past baseline)
+        const wideFault = Math.random() < 0.5;
+        const outTargetX = wideFault
+          ? (Math.random() < 0.5 ? -1 : 1) * (2.78 + Math.random() * 0.32)
+          : (Math.random() - 0.5) * 3.8;
+        const outTargetZ =
+          (actor === 'ai' ? 1 : -1) *
+          (wideFault ? 4.4 + Math.random() * 1.8 : 6.95 + Math.random() * 0.4);
+        resolved.velocity = shuttle.solveLaunchVelocity({
+          shotType: resolved.shotType,
+          origin: resolved.contactPoint,
+          targetX: outTargetX,
+          targetZ: outTargetZ,
+          powerFactor: 1.08,
+          pitchErrorDeg: resolved.shotType === 'DROP' || resolved.shotType === 'NET_SHOT' ? 3.5 : 1.5,
+          hitter: actor,
+        });
+      } else {
+        // Real net-cord unforced error (under-hit or flat into the tape)
+        const distToNet = Math.max(0.6, Math.abs(resolved.contactPoint.z));
+        const failElev = Math.atan2(1.18 - resolved.contactPoint.y, distToNet);
+        const spd = Math.min(28, resolved.velocity.length() * 0.65);
+        const dirX = resolved.velocity.x;
+        const dirZ = resolved.velocity.z;
+        const horiz = Math.max(0.1, Math.hypot(dirX, dirZ));
+        resolved.velocity.set(
+          (dirX / horiz) * spd * Math.cos(failElev),
+          spd * Math.sin(failElev),
+          (dirZ / horiz) * spd * Math.cos(failElev)
+        );
+      }
     }
 
     return resolved;

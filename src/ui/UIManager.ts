@@ -1,7 +1,7 @@
 import { COURT } from '../constants/court';
 import { AthleteStats, RIVALS } from '../game/AthleteProfile';
 import { AIDifficulty } from '../game/BadmintonAI';
-import { GameEngine, PointBannerEvent, TelemetryEvent } from '../game/GameEngine';
+import { GameEngine, PointBannerEvent, TelemetryEvent, TutorialUIState } from '../game/GameEngine';
 import { ControlScheme, ShotIntent } from '../game/InputController';
 import { GameMode, TrainingDrill } from '../game/MatchManager';
 import { CAMERA_PRESET_LABELS } from '../scene/CameraRig';
@@ -67,6 +67,11 @@ export class UIManager {
   private minimapCanvasEl!: HTMLCanvasElement;
   private touchJoystickEl!: HTMLElement;
   private touchSplitBtnEl!: HTMLElement;
+  private tutorialOverlayEl!: HTMLElement;
+  private tutorialBadgeEl!: HTMLElement;
+  private tutorialMsgEl!: HTMLElement;
+  private tutorialHintEl!: HTMLElement;
+  private tutorialRetryEl!: HTMLElement;
 
   private bannerTimeout: number | null = null;
   private telemetryTimeout: number | null = null;
@@ -81,6 +86,12 @@ export class UIManager {
     this.renderControlsLegend();
     this.renderCareerPanel();
     this.bindEvents();
+
+    if (!this.engine.careerData.tutorialCompleted) {
+      this.menuModalEl.classList.add('hidden');
+      this.engine.startTutorial();
+      this.syncHUDVisibility(true);
+    }
   }
 
   private renderShell(): void {
@@ -157,6 +168,17 @@ export class UIManager {
       <div id="center-banner" class="center-banner hidden">
         <h2 id="banner-title"></h2>
         <p id="banner-sub"></p>
+      </div>
+
+      <!-- Interactive 4-Step First-Open Tutorial Bar -->
+      <div id="tutorial-overlay" class="tutorial-overlay interactive hidden">
+        <div class="tutorial-top-row">
+          <span id="tut-badge" class="tut-badge">教學 1 / 4</span>
+          <button id="btn-skip-tutorial" class="tut-skip-btn">跳過教學</button>
+        </div>
+        <div id="tut-msg" class="tut-msg">先把落點拉到對手後場角落</div>
+        <div id="tut-hint" class="tut-hint">👆 拖曳左下小地圖角落</div>
+        <div id="tut-retry" class="tut-retry hidden"></div>
       </div>
 
       <div id="serve-prompt" class="serve-prompt faded">
@@ -268,6 +290,7 @@ export class UIManager {
             <button id="btn-start" class="primary-btn">踏上場館開戰</button>
             <div class="status-footnote">
               <span id="save-status-badge">💾 存檔：3 重自動備份正常</span>
+              <button id="btn-menu-tutorial" class="link-btn" type="button">🎓 重玩新手教學</button>
             </div>
           </div>
         </div>
@@ -307,6 +330,10 @@ export class UIManager {
             <div class="setting-row">
               <span>🔊 音效開關</span>
               <button id="setting-sound-btn" class="mini-btn">${this.engine.sound.muted ? '靜音' : '開啟'}</button>
+            </div>
+            <div class="setting-row">
+              <span>🎓 新手教學</span>
+              <button id="btn-setting-tutorial" class="mini-btn">重玩教學</button>
             </div>
           </div>
         </div>
@@ -403,6 +430,11 @@ export class UIManager {
     this.minimapCanvasEl = this.root.querySelector('#minimap-canvas')!;
     this.touchJoystickEl = this.root.querySelector('#touch-joystick')!;
     this.touchSplitBtnEl = this.root.querySelector('#touch-split-btn')!;
+    this.tutorialOverlayEl = this.root.querySelector('#tutorial-overlay')!;
+    this.tutorialBadgeEl = this.root.querySelector('#tut-badge')!;
+    this.tutorialMsgEl = this.root.querySelector('#tut-msg')!;
+    this.tutorialHintEl = this.root.querySelector('#tut-hint')!;
+    this.tutorialRetryEl = this.root.querySelector('#tut-retry')!;
   }
 
   private renderCareerPanel(): void {
@@ -582,6 +614,7 @@ export class UIManager {
         this.engine.careerData.settings.controlScheme = this.selectedScheme;
         this.engine.saveManager.save(this.engine.careerData);
         this.renderControlsLegend();
+        this.engine.refreshTutorialPrompt();
       });
     });
 
@@ -667,8 +700,30 @@ export class UIManager {
       this.engine.saveManager.save(this.engine.careerData);
       this.syncSettingsUI();
       this.renderControlsLegend();
+      this.engine.refreshTutorialPrompt();
       const playing = !this.scoreboardEl.classList.contains('hidden');
       this.syncTouchLayout(playing);
+    });
+
+    this.root.querySelector('#btn-menu-tutorial')!.addEventListener('click', () => {
+      this.menuModalEl.classList.add('hidden');
+      this.analyticsModalEl.classList.add('hidden');
+      this.settingsModalEl.classList.add('hidden');
+      this.engine.startTutorial();
+      this.syncHUDVisibility(true);
+    });
+
+    this.root.querySelector('#btn-setting-tutorial')!.addEventListener('click', () => {
+      this.settingsModalEl.classList.add('hidden');
+      this.menuModalEl.classList.add('hidden');
+      this.analyticsModalEl.classList.add('hidden');
+      this.engine.startTutorial();
+      this.syncHUDVisibility(true);
+    });
+
+    this.root.querySelector('#btn-skip-tutorial')!.addEventListener('click', () => {
+      this.engine.skipTutorial();
+      this.syncHUDVisibility(true);
     });
 
     this.settingJoystickBtnEl.addEventListener('click', () => {
@@ -1069,7 +1124,13 @@ export class UIManager {
     if (playing) {
       const m = this.engine.match;
       this.modeLabelEl.textContent =
-        m.mode === 'training' ? '動作實驗室' : m.mode === 'quick7' ? '7 分快速賽' : '21 分正規賽';
+        m.mode === 'training'
+          ? '動作實驗室'
+          : m.mode === 'tutorial'
+            ? '新手教學'
+            : m.mode === 'quick7'
+              ? '7 分快速賽'
+              : '21 分正規賽';
       this.playerLabelEl.textContent = this.engine.careerData.playerName;
       this.rivalLabelEl.textContent = `${this.engine.ai.rival.name} (${this.engine.ai.rival.styleLabel})`;
       const labDrill = this.root.querySelector('#lab-drill') as HTMLSelectElement;
@@ -1136,6 +1197,38 @@ export class UIManager {
 
     if (phase === 'MATCH_OVER') {
       this.showAnalyticsModal();
+    }
+  }
+
+  public updateTutorial(state: TutorialUIState | null): void {
+    this.touchMinimapEl.classList.remove('tutorial-pulse');
+    this.root.querySelectorAll('.touch-shot-btn').forEach((b) => b.classList.remove('tutorial-pulse'));
+
+    if (!state) {
+      this.tutorialOverlayEl.classList.add('hidden');
+      return;
+    }
+
+    this.tutorialOverlayEl.classList.remove('hidden');
+    this.tutorialBadgeEl.textContent = `新手教學 ${state.step} / ${state.total}`;
+    this.tutorialMsgEl.textContent = state.message;
+    this.tutorialHintEl.textContent = state.hint;
+    if (state.retryNotice) {
+      this.tutorialRetryEl.textContent = state.retryNotice;
+      this.tutorialRetryEl.classList.remove('hidden');
+    } else {
+      this.tutorialRetryEl.classList.add('hidden');
+    }
+
+    if (state.highlightTarget === 'minimap') {
+      this.touchMinimapEl.classList.add('tutorial-pulse');
+    } else if (state.highlightTarget === 'clear') {
+      this.root.querySelector('.touch-shot-btn.clear')?.classList.add('tutorial-pulse');
+    } else if (state.highlightTarget === 'smash') {
+      this.root.querySelector('.touch-shot-btn.attack')?.classList.add('tutorial-pulse');
+    } else if (state.highlightTarget === 'any_shot') {
+      this.root.querySelector('.touch-shot-btn.clear')?.classList.add('tutorial-pulse');
+      this.root.querySelector('.touch-shot-btn.attack')?.classList.add('tutorial-pulse');
     }
   }
 

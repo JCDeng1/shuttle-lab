@@ -642,6 +642,102 @@ body,
   line-height: 1.35;
 }
 
+.link-btn {
+  background: transparent;
+  border: none;
+  color: var(--accent-blue);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 4px;
+  text-decoration: underline;
+}
+
+.tutorial-overlay {
+  position: absolute;
+  z-index: 18;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(390px, calc(100vw - 32px));
+  background: rgba(8, 16, 30, 0.9);
+  backdrop-filter: blur(14px);
+  border: 1.5px solid rgba(56, 189, 248, 0.65);
+  border-radius: 14px;
+  padding: 10px 14px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+
+.tutorial-top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.tut-badge {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #04121b;
+  background: linear-gradient(90deg, #38bdf8, #10b981);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.tut-skip-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--glass-border);
+  color: var(--text-muted);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tut-skip-btn:hover {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.tut-msg {
+  margin-top: 7px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+  line-height: 1.35;
+}
+
+.tut-hint {
+  margin-top: 6px;
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde047;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  padding: 4px 10px;
+  border-radius: 8px;
+}
+
+.tut-retry {
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #6ee7b7;
+}
+
+@keyframes tutPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.72), 0 8px 20px rgba(0, 0, 0, 0.44); }
+  50% { box-shadow: 0 0 0 8px rgba(250, 204, 21, 0), 0 8px 20px rgba(0, 0, 0, 0.44); }
+}
+
+.tutorial-pulse {
+  border-color: #facc15 !important;
+  animation: tutPulse 1.15s infinite ease-in-out;
+}
+
 .status-footnote {
   margin-top: 10px;
   font-size: 11px;
@@ -927,6 +1023,15 @@ body,
     bottom: max(10px, env(safe-area-inset-bottom));
     max-width: calc(100vw - 340px);
   }
+  .tutorial-overlay {
+    top: max(10px, env(safe-area-inset-top));
+    width: min(350px, calc(100vw - 340px));
+    padding: 8px 12px;
+  }
+  .tut-msg {
+    font-size: 13px;
+    margin-top: 4px;
+  }
 }
 
 @media (max-width: 820px), (max-height: 520px) {
@@ -966,5 +1071,15 @@ body,
   }
   #heatmap-canvas {
     margin: 0 auto;
+  }
+}
+
+@media (max-width: 820px) and (min-height: 501px) {
+  .tutorial-overlay {
+    top: max(112px, calc(env(safe-area-inset-top) + 102px));
+    left: auto;
+    right: max(12px, env(safe-area-inset-right));
+    transform: none;
+    width: min(280px, calc(100vw - 24px));
   }
 }

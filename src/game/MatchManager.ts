@@ -1,6 +1,6 @@
 import { ShotType } from '../constants/court';
 
-export type GameMode = 'pro21' | 'quick7' | 'training';
+export type GameMode = 'pro21' | 'quick7' | 'training' | 'tutorial';
 export type TrainingDrill =
   | 'mixed'
   | 'clear_smash'
@@ -128,9 +128,11 @@ export class MatchManager {
       this.stats.unforcedErrors++;
     }
 
-    if (this.mode === 'training') {
-      if (winner === 'player') this.playerScore++;
-      else this.aiScore++;
+    if (this.mode === 'training' || this.mode === 'tutorial') {
+      if (this.mode === 'training') {
+        if (winner === 'player') this.playerScore++;
+        else this.aiScore++;
+      }
       this.server = 'ai';
       this.rallyHits = 0;
       return { setWon: false, matchWon: false };

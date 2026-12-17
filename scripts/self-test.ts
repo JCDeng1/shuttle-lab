@@ -1188,4 +1188,35 @@ assert(
     geSource.includes('this.tutorialStage === \'WAIT_ACTION\' && this.tutorialStep === 3'),
   'GameEngine Tutorial Step 3 must run in slow-motion without freezing at optimal contact'
 );
+
+// ---------------------------------------------------------------------------
+// TEST 12: Minimap 4 Shot-Landing Preview Accuracy (Zero Trajectory Change)
+// ---------------------------------------------------------------------------
+console.log('\n[Test 12] Minimap 4 Shot-Landing Preview Coordinates:');
+const previews = ShotSystem.previewLandingTargets({
+  actorPos: new THREE.Vector3(0, 0, 3.35),
+  shuttlePos: new THREE.Vector3(0, 2.15, 3.35),
+  aimTargetX: 0.4,
+  aimTargetZ: 0.0,
+  stamina: 100,
+  physics: testPhys,
+});
+assert(previews.length === 4, `Expected 4 shot previews, got ${previews.length}`);
+const byIntent = new Map(previews.map((p) => [p.intent, p]));
+const clearP = byIntent.get('clear')!;
+const finesseP = byIntent.get('finesse')!;
+const attackP = byIntent.get('attack')!;
+const driveP = byIntent.get('drive')!;
+assert(Boolean(clearP && finesseP && attackP && driveP), 'Missing one of attack/clear/finesse/drive previews');
+assert(
+  Math.abs(clearP.z) > Math.abs(finesseP.z) && Math.abs(driveP.z) > Math.abs(finesseP.z),
+  `Expected clear/drive deeper than finesse, got clear=${clearP.z.toFixed(2)}, drive=${driveP.z.toFixed(2)}, finesse=${finesseP.z.toFixed(2)}`
+);
+assert(
+  Math.abs(clearP.z - -6.08) < 0.01 && Math.abs(finesseP.z - -1.62) < 0.01,
+  `Preview depths must preserve shot trajectories cleanly: clear=${clearP.z}, finesse=${finesseP.z}`
+);
+console.log(
+  `  - Overhead previews @ aim=(0.4,0): attack=${attackP.z.toFixed(2)}m, clear=${clearP.z.toFixed(2)}m, drive=${driveP.z.toFixed(2)}m, finesse=${finesseP.z.toFixed(2)}m (PASSED)`
+);
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

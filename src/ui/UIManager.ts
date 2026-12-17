@@ -1156,7 +1156,7 @@ export class UIManager {
     ctx.fillStyle = '#fde047';
     ctx.fillText('球網', w / 2, h - 4);
 
-    // Live Opponent AI position dot (aiPos.z in [-6.7, 0])
+    // Live Opponent AI position dot (aiPos.z in [-6.7, 0]) — distinct white bullseye so it stands apart from shot preview dots
     const aiU = Math.max(0.05, Math.min(0.95, (this.engine.aiPos.x + COURT.DOUBLES_HALF_WIDTH) / COURT.DOUBLES_WIDTH));
     const aiV = Math.max(0.05, Math.min(0.95, (this.engine.aiPos.z + COURT.HALF_LENGTH) / COURT.HALF_LENGTH));
     const ax = padX + aiU * cw;
@@ -1168,6 +1168,10 @@ export class UIManager {
     ctx.strokeStyle = '#fef2f2';
     ctx.lineWidth = 1.4;
     ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(ax, ay, 2.0, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
 
     // Retained Aim Target Crosshair (top=-1 baseline, bottom=+1 net)
     const tx = padX + ((this.engine.input.aimTargetX + 1) * 0.5) * cw;
@@ -1181,6 +1185,52 @@ export class UIManager {
     ctx.arc(tx, ty, 3, 0, Math.PI * 2);
     ctx.fillStyle = '#fef08a';
     ctx.fill();
+
+    // 4 Actual Zero-Noise Shot Landing Preview Dots matching button colors
+    const previews = this.engine.getMinimapShotPreviews();
+    const dotColors: Record<ShotIntent, string> = {
+      attack: '#ef4444',
+      clear: '#38bdf8',
+      finesse: '#10b981',
+      drive: '#facc15',
+    };
+    const projected: Array<{ intent: ShotIntent; px: number; py: number; color: string }> = previews.map((p) => {
+      const pu = Math.max(0.03, Math.min(0.97, (p.x + COURT.DOUBLES_HALF_WIDTH) / COURT.DOUBLES_WIDTH));
+      const pv = Math.max(0.03, Math.min(0.97, (p.z + COURT.HALF_LENGTH) / COURT.HALF_LENGTH));
+      return {
+        intent: p.intent,
+        px: padX + pu * cw,
+        py: padTop + pv * ch,
+        color: dotColors[p.intent],
+      };
+    });
+
+    // Subtle visual separation only when two dots coincide within 5px so all 4 stay legible
+    for (let i = 0; i < projected.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const d = Math.hypot(projected[i].px - projected[j].px, projected[i].py - projected[j].py);
+        if (d < 5) {
+          projected[i].px += i % 2 === 0 ? -3.0 : 3.0;
+        }
+      }
+    }
+
+    for (const d of projected) {
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(d.px, d.py);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(d.px, d.py, 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = d.color;
+      ctx.fill();
+      ctx.strokeStyle = '#09111e';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
   }
 
   private renderControlsLegend(): void {

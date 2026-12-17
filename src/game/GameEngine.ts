@@ -9,7 +9,7 @@ import { SoundEngine } from '../audio/SoundEngine';
 import { ShuttlePhysics } from '../physics/ShuttlePhysics';
 import { InputController } from './InputController';
 import { InterceptPlanner } from './InterceptPlanner';
-import { ShotSystem, ResolvedShot, TimingGrade } from './ShotSystem';
+import { ShotSystem, ResolvedShot, ShotLandingPreview, TimingGrade } from './ShotSystem';
 import { BadmintonAI, AIDifficulty } from './BadmintonAI';
 import { RIVALS, computeDerivedCaps, computeStaminaSpeedFactor } from './AthleteProfile';
 import { HitAuthorityArbiter } from '../network/SyncProtocol';
@@ -110,6 +110,8 @@ export class GameEngine {
   private incomingOptimalFlightTime: number | null = null;
   private incomingOptimalPoint: THREE.Vector3 | null = null;
   private touchSwingCooldown = 0;
+  private minimapPreviewCacheKey = '';
+  private minimapPreviewCache: ShotLandingPreview[] = [];
   private lastAutoSplitShotId = -1;
   private lastPlayerHitPos = new THREE.Vector3(0, 0, 3.3);
   private lastPlayerShotType: ShotType = 'SERVE_LOW';
@@ -224,6 +226,42 @@ export class GameEngine {
       !(this.careerData.settings.joystickMove ?? false) &&
       !this.isShowcaseDrill()
     );
+  }
+
+  public getMinimapShotPreviews(): ShotLandingPreview[] {
+    const useIncoming =
+      this.shuttle.active && this.shuttle.vel.z > 0.1 && this.incomingOptimalPoint !== null;
+    const contactPos = useIncoming
+      ? this.incomingOptimalPoint!
+      : new THREE.Vector3(this.playerPos.x, 2.05, Math.max(2.0, this.playerPos.z));
+
+    const key = [
+      Math.round(this.input.aimTargetX * 50),
+      Math.round(this.input.aimTargetZ * 50),
+      Math.round(contactPos.x * 10),
+      Math.round(contactPos.y * 10),
+      Math.round(contactPos.z * 10),
+      Math.round(this.playerStamina / 5),
+      Math.round(this.playerPos.x * 10),
+      Math.round(this.playerPos.z * 10),
+    ].join('|');
+
+    if (key === this.minimapPreviewCacheKey && this.minimapPreviewCache.length === 4) {
+      return this.minimapPreviewCache;
+    }
+
+    this.minimapPreviewCacheKey = key;
+    this.minimapPreviewCache = ShotSystem.previewLandingTargets({
+      actorPos: this.playerPos,
+      shuttlePos: contactPos,
+      aimTargetX: this.input.aimTargetX,
+      aimTargetZ: this.input.aimTargetZ,
+      stamina: this.playerStamina,
+      stats: this.careerData.stats,
+      fatigue: this.careerData.fatigue,
+      physics: this.shuttle,
+    });
+    return this.minimapPreviewCache;
   }
 
   public setTouchJoystickMode(enabled: boolean): void {

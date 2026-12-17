@@ -1,6 +1,7 @@
 import { COURT } from '../constants/court';
 import { AthleteStats, RIVALS } from '../game/AthleteProfile';
 import { AIDifficulty } from '../game/BadmintonAI';
+import { HawkEyeVerdict } from '../game/HawkEyeSystem';
 import { GameEngine, PointBannerEvent, TelemetryEvent, TutorialUIState } from '../game/GameEngine';
 import { ControlScheme, ShotIntent } from '../game/InputController';
 import { GameMode, TrainingDrill } from '../game/MatchManager';
@@ -59,6 +60,7 @@ export class UIManager {
   private settingJoystickBtnEl!: HTMLButtonElement;
   private settingAssistBtnEl!: HTMLButtonElement;
   private settingAidBtnEl!: HTMLButtonElement;
+  private settingHapticsBtnEl!: HTMLButtonElement;
   private settingSoundBtnEl!: HTMLButtonElement;
   private menuAssistBtnEl!: HTMLButtonElement;
   private orbitBtnEl!: HTMLButtonElement;
@@ -72,9 +74,14 @@ export class UIManager {
   private tutorialMsgEl!: HTMLElement;
   private tutorialHintEl!: HTMLElement;
   private tutorialRetryEl!: HTMLElement;
+  private lineCallCardEl!: HTMLElement;
+  private lineCallBadgeEl!: HTMLElement;
+  private lineCallDistEl!: HTMLElement;
+  private lineCallCanvasEl!: HTMLCanvasElement;
 
   private bannerTimeout: number | null = null;
   private telemetryTimeout: number | null = null;
+  private lineCallTimeout: number | null = null;
 
   constructor(root: HTMLElement, engine: GameEngine) {
     this.root = root;
@@ -161,6 +168,13 @@ export class UIManager {
             <span id="tel-grade" class="grade-tag">PERFECT</span>
           </div>
           <div id="tel-diag" style="font-size:11px;color:#fde047;display:none;"></div>
+        </div>
+        <div id="line-call-card" class="line-call-card hidden">
+          <div class="line-call-head">
+            <span id="line-call-badge" class="lc-badge in">界內 IN</span>
+            <span id="line-call-dist" class="lc-dist">2.4 cm</span>
+          </div>
+          <canvas id="line-call-canvas" width="132" height="64"></canvas>
         </div>
       </div>
 
@@ -328,6 +342,10 @@ export class UIManager {
               <button id="setting-assist-btn" class="mini-btn">${this.selectedAssist ? '開啟' : '關閉'}</button>
             </div>
             <div class="setting-row">
+              <span>📳 震動與鏡頭震動</span>
+              <button id="setting-haptics-btn" class="mini-btn">${(this.engine.careerData.settings.hapticsEnabled ?? true) ? '開啟' : '關閉'}</button>
+            </div>
+            <div class="setting-row">
               <span>🔊 音效開關</span>
               <button id="setting-sound-btn" class="mini-btn">${this.engine.sound.muted ? '靜音' : '開啟'}</button>
             </div>
@@ -422,6 +440,7 @@ export class UIManager {
     this.settingJoystickBtnEl = this.root.querySelector('#setting-joystick-btn')!;
     this.settingAssistBtnEl = this.root.querySelector('#setting-assist-btn')!;
     this.settingAidBtnEl = this.root.querySelector('#setting-aid-btn')!;
+    this.settingHapticsBtnEl = this.root.querySelector('#setting-haptics-btn')!;
     this.settingSoundBtnEl = this.root.querySelector('#setting-sound-btn')!;
     this.menuAssistBtnEl = this.root.querySelector('#menu-assist-btn')!;
     this.orbitBtnEl = this.root.querySelector('#btn-orbit')!;
@@ -435,6 +454,10 @@ export class UIManager {
     this.tutorialMsgEl = this.root.querySelector('#tut-msg')!;
     this.tutorialHintEl = this.root.querySelector('#tut-hint')!;
     this.tutorialRetryEl = this.root.querySelector('#tut-retry')!;
+    this.lineCallCardEl = this.root.querySelector('#line-call-card')!;
+    this.lineCallBadgeEl = this.root.querySelector('#line-call-badge')!;
+    this.lineCallDistEl = this.root.querySelector('#line-call-dist')!;
+    this.lineCallCanvasEl = this.root.querySelector('#line-call-canvas')!;
   }
 
   private renderCareerPanel(): void {
@@ -702,7 +725,10 @@ export class UIManager {
       this.renderControlsLegend();
       this.engine.refreshTutorialPrompt();
       const playing = !this.scoreboardEl.classList.contains('hidden');
-      this.syncTouchLayout(playing);
+      if (!playing) {
+      this.lineCallCardEl.classList.add('hidden');
+    }
+    this.syncTouchLayout(playing);
     });
 
     this.root.querySelector('#btn-menu-tutorial')!.addEventListener('click', () => {
@@ -744,6 +770,13 @@ export class UIManager {
     this.settingAidBtnEl.addEventListener('click', () => {
       this.engine.showLandingAid = !this.engine.showLandingAid;
       this.engine.careerData.settings.showLandingAid = this.engine.showLandingAid;
+      this.engine.saveManager.save(this.engine.careerData);
+      this.syncSettingsUI();
+    });
+
+    this.settingHapticsBtnEl.addEventListener('click', () => {
+      const next = !(this.engine.careerData.settings.hapticsEnabled ?? true);
+      this.engine.careerData.settings.hapticsEnabled = next;
       this.engine.saveManager.save(this.engine.careerData);
       this.syncSettingsUI();
     });
@@ -791,6 +824,9 @@ export class UIManager {
     this.settingAssistBtnEl.classList.toggle('off', !this.selectedAssist);
     this.settingAidBtnEl.textContent = this.engine.showLandingAid ? '開啟' : '關閉';
     this.settingAidBtnEl.classList.toggle('off', !this.engine.showLandingAid);
+    const hapOn = this.engine.careerData.settings.hapticsEnabled ?? true;
+    this.settingHapticsBtnEl.textContent = hapOn ? '開啟' : '關閉';
+    this.settingHapticsBtnEl.classList.toggle('off', !hapOn);
     this.settingSoundBtnEl.textContent = this.engine.sound.muted ? '靜音' : '開啟';
     this.settingSoundBtnEl.classList.toggle('off', this.engine.sound.muted);
 
@@ -1119,6 +1155,9 @@ export class UIManager {
     this.root.querySelector('#player-status')!.classList.toggle('hidden', !playing);
     this.root.querySelector('#btn-pause')!.classList.toggle('hidden', !playing);
     this.labToolbarEl.classList.toggle('hidden', !playing || this.engine.match.mode !== 'training');
+    if (!playing) {
+      this.lineCallCardEl.classList.add('hidden');
+    }
     this.syncTouchLayout(playing);
 
     if (playing) {
@@ -1188,6 +1227,55 @@ export class UIManager {
     this.bannerTimeout = window.setTimeout(() => {
       this.bannerEl.classList.add('hidden');
     }, ev.hawkEye ? 1850 : 1250);
+  }
+
+  public showLineCall(verdict: HawkEyeVerdict): void {
+    this.lineCallCardEl.classList.remove('hidden');
+    this.lineCallBadgeEl.textContent = verdict.isIn ? '界內 IN' : '出界 OUT';
+    this.lineCallBadgeEl.className = `lc-badge ${verdict.isIn ? 'in' : 'out'}`;
+    this.lineCallDistEl.textContent = `${verdict.nearestLineLabel} ${Math.abs(verdict.marginCm)} cm`;
+
+    const canvas = this.lineCallCanvasEl;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Left = Out-of-Bounds dark apron, Right = Green In-Court surface
+      ctx.fillStyle = '#0f2035';
+      ctx.fillRect(0, 0, w * 0.45, h);
+      ctx.fillStyle = '#146b4b';
+      ctx.fillRect(w * 0.45, 0, w * 0.55, h);
+
+      // Bright crisp court boundary line at x = 0.45 * w
+      const lineX = Math.round(w * 0.45);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(lineX - 3, 0, 6, h);
+
+      // Shuttle cork footprint relative to line (marginCm > 0 => inside court on right)
+      const pxOffset = Math.max(-44, Math.min(54, verdict.marginCm * 1.4));
+      const cx = lineX + pxOffset;
+      const cy = h * 0.52;
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+      ctx.fillStyle = verdict.isIn ? 'rgba(52, 211, 153, 0.35)' : 'rgba(248, 113, 113, 0.35)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = verdict.isIn ? '#34d399' : '#f87171';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    }
+
+    if (this.lineCallTimeout) window.clearTimeout(this.lineCallTimeout);
+    this.lineCallTimeout = window.setTimeout(() => {
+      this.lineCallCardEl.classList.add('hidden');
+    }, 2500);
   }
 
   public updatePhase(phase: string): void {

@@ -52,6 +52,7 @@ export interface EngineCallbacks {
   onStaminaUpdate?: (stamina: number, splitReady: boolean, timingWindowPct: number | null) => void;
   onCameraPresetChange?: (label: string) => void;
   onTutorialUpdate?: (state: TutorialUIState | null) => void;
+  onLineCall?: (verdict: HawkEyeVerdict) => void;
 }
 
 export class GameEngine {
@@ -585,13 +586,26 @@ export class GameEngine {
 
     const isSmash = resolved.shotType === 'SMASH' || resolved.shotType === 'JUMP_SMASH';
     if (this.phase !== 'MENU_DEMO') {
+      const hapticsOn = this.careerData.settings.hapticsEnabled ?? true;
       this.sound.playRacketHit(resolved.shotType, resolved.powerFactor, resolved.timingGrade === 'PERFECT');
       this.arena.triggerImpactBurst(resolved.contactPoint, isSmash, this.cameraRig.camera);
-      if (isSmash) {
-        this.cameraRig.addSmashShake(resolved.shotType === 'JUMP_SMASH' ? 0.085 : 0.05);
-        this.hitStopTimer = resolved.shotType === 'JUMP_SMASH' ? 0.032 : 0.02;
-      } else if (resolved.timingGrade === 'PERFECT') {
-        this.hitStopTimer = 0.014;
+      if (isSmash && hapticsOn) {
+        this.cameraRig.addSmashShake(resolved.shotType === 'JUMP_SMASH' ? 0.095 : 0.055);
+      }
+      if (resolved.timingGrade === 'PERFECT') {
+        this.hitStopTimer = 0.05;
+      } else if (isSmash) {
+        this.hitStopTimer = 0.025;
+      }
+      if (actor === 'player' && hapticsOn && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        const ms = resolved.shotType === 'JUMP_SMASH' ? 28 : (isSmash || resolved.timingGrade === 'PERFECT') ? 16 : 0;
+        if (ms > 0) {
+          try {
+            navigator.vibrate(ms);
+          } catch {
+            // Ignore blocked/unsupported vibrate calls
+          }
+        }
       }
     }
 
@@ -713,19 +727,11 @@ export class GameEngine {
     const reason = verdict.isIn ? 'winner' : isServe ? 'serve_fault' : 'out';
 
     if (verdict.isCloseCall) {
-      this.pendingPointData = { winner, reason, verdict };
+      // Non-blocking corner line-call graphic: preserve match rhythm without camera interruption
       this.arena.showHawkEyeMarker(true, x, z, verdict.isIn);
-      this.cameraRig.startHawkEyeFocus(x, z);
       this.sound.playHawkEyeChime(verdict.isIn);
-      this.setPhase('HAWKEYE');
-      this.phaseTimer = 1.95;
-
-      this.callbacks.onPointBanner?.({
-        winner,
-        title: verdict.isIn ? '🦅 鷹眼判定：界內 IN' : '🦅 鷹眼判定：出界 OUT',
-        subtitle: `${verdict.nearestLineLabel} • ${verdict.isIn ? '壓線內' : '界外'} ${Math.abs(verdict.marginCm)} cm`,
-        hawkEye: verdict,
-      });
+      this.callbacks.onLineCall?.(verdict);
+      this.finalizePoint(winner, reason, x, z);
     } else {
       this.finalizePoint(winner, reason, x, z, verdict);
     }

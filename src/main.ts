@@ -16,6 +16,7 @@ const engine = new GameEngine(canvas, {
     ui?.updateStaminaAndTiming(stamina, splitReady, timingPct),
   onCameraPresetChange: (label) => ui?.updateCameraLabel(label),
   onTutorialUpdate: (state) => ui?.updateTutorial(state),
+  onLineCall: (verdict) => ui?.showLineCall(verdict),
 });
 
 ui = new UIManager(hudRoot, engine);

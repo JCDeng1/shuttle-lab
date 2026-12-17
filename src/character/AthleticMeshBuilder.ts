@@ -659,9 +659,11 @@ export function buildAthleticHead(palette: AthletePalette, matSkin: THREE.Materi
   const group = new THREE.Group();
   const matHair = new THREE.MeshStandardMaterial({ color: palette.hairHex, roughness: 0.68 });
   const matBand = new THREE.MeshStandardMaterial({ color: palette.headbandHex, roughness: 0.45 });
-  const matEye = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25 });
+  const matEye = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18 });
+  const matSclera = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+  const matMouth = new THREE.MeshStandardMaterial({ color: 0x8f5642, roughness: 0.72 });
 
-  // Merge cranium, jaw, ears & nose into one draw call
+  // Merge cranium, jaw, ears & soft sculpted nose into one draw call
   const skinParts: THREE.BufferGeometry[] = [];
 
   const craniumGeo = new THREE.SphereGeometry(0.106, 20, 16);
@@ -681,23 +683,57 @@ export function buildAthleticHead(palette: AthletePalette, matSkin: THREE.Materi
     skinParts.push(normalizeStaticGeo(earGeo));
   }
 
-  const noseGeo = new THREE.ConeGeometry(0.014, 0.036, 8);
-  noseGeo.rotateX(-Math.PI * 0.36);
-  noseGeo.translate(0, 0.084, -0.103);
-  skinParts.push(normalizeStaticGeo(noseGeo));
+  // Stylized cartoon nose bridge + soft rounded tip
+  const noseBridge = new THREE.BoxGeometry(0.011, 0.022, 0.012);
+  noseBridge.rotateX(-0.18);
+  noseBridge.translate(0, 0.091, -0.099);
+  skinParts.push(normalizeStaticGeo(noseBridge));
+
+  const noseTip = new THREE.SphereGeometry(0.0085, 8, 6);
+  noseTip.scale(1.05, 0.85, 1.05);
+  noseTip.translate(0, 0.079, -0.105);
+  skinParts.push(normalizeStaticGeo(noseTip));
 
   group.add(new THREE.Mesh(mergeGeometries(skinParts, false), matSkin));
 
-  for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 6), matEye);
-    eye.position.set(s * 0.032, 0.102, -0.094);
-    group.add(eye);
+  // Stylized sclera + lively irises + crisp catchlights + expressive eyebrows
+  const scleraParts: THREE.BufferGeometry[] = [];
+  const irisParts: THREE.BufferGeometry[] = [];
+  const browParts: THREE.BufferGeometry[] = [];
 
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.005, 0.008), matHair);
-    brow.position.set(s * 0.033, 0.116, -0.094);
-    brow.rotation.z = -s * 0.1;
-    group.add(brow);
+  for (const s of [-1, 1]) {
+    const scleraGeo = new THREE.SphereGeometry(0.0115, 10, 8);
+    scleraGeo.scale(1.18, 0.86, 0.48);
+    scleraGeo.rotateY(-s * 0.22);
+    scleraGeo.translate(s * 0.031, 0.103, -0.092);
+    scleraParts.push(normalizeStaticGeo(scleraGeo));
+
+    const irisGeo = new THREE.SphereGeometry(0.0076, 8, 6);
+    irisGeo.scale(1.02, 1.08, 0.52);
+    irisGeo.rotateY(-s * 0.22);
+    irisGeo.translate(s * 0.031, 0.103, -0.0952);
+    irisParts.push(normalizeStaticGeo(irisGeo));
+
+    const glintGeo = new THREE.SphereGeometry(0.0024, 6, 4);
+    glintGeo.translate(s * 0.031 + 0.0026, 0.106, -0.0982);
+    scleraParts.push(normalizeStaticGeo(glintGeo));
+
+    const browGeo = new THREE.BoxGeometry(0.025, 0.0052, 0.007);
+    browGeo.rotateZ(-s * 0.13);
+    browGeo.rotateY(-s * 0.22);
+    browGeo.translate(s * 0.032, 0.118, -0.093);
+    browParts.push(normalizeStaticGeo(browGeo));
   }
+
+  group.add(new THREE.Mesh(mergeGeometries(scleraParts, false), matSclera));
+  group.add(new THREE.Mesh(mergeGeometries(irisParts, false), matEye));
+  group.add(new THREE.Mesh(mergeGeometries(browParts, false), matHair));
+
+  // Subtle determined cartoon mouth line
+  const mouthGeo = new THREE.CapsuleGeometry(0.0025, 0.016, 4, 6);
+  mouthGeo.rotateZ(Math.PI / 2);
+  mouthGeo.translate(0, 0.058, -0.097);
+  group.add(new THREE.Mesh(mouthGeo, matMouth));
 
   // Sports headband
   const band = new THREE.Mesh(

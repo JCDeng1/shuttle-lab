@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export interface AthletePalette {
   jerseyMain: string;
@@ -175,6 +176,74 @@ export function buildSkinnedLoft(
   return mesh;
 }
 
+function normalizeStaticGeo(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (g.attributes.tangent) g.deleteAttribute('tangent');
+  return g.index ? g.toNonIndexed() : g;
+}
+
+function addCapsuleSegment(
+  parts: THREE.BufferGeometry[],
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  rTop: number,
+  rBottom: number,
+  radialSegs = 6
+): void {
+  const dir = b.clone().sub(a);
+  const len = dir.length();
+  if (len < 1e-4) return;
+  const mid = a.clone().add(b).multiplyScalar(0.5);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  const cyl = new THREE.CylinderGeometry(rTop, rBottom, len, radialSegs, 1);
+  cyl.applyMatrix4(new THREE.Matrix4().compose(mid, q, new THREE.Vector3(1, 1, 1)));
+  parts.push(normalizeStaticGeo(cyl));
+  const cap = new THREE.SphereGeometry(rTop, radialSegs, 5);
+  cap.translate(b.x, b.y, b.z);
+  parts.push(normalizeStaticGeo(cap));
+}
+
+function appendRigidSkinnedParts(
+  skinnedMesh: THREE.SkinnedMesh,
+  parts: THREE.BufferGeometry[],
+  boneIndex: number,
+  matIndex: number,
+  skeleton: THREE.Skeleton
+): void {
+  if (parts.length === 0) return;
+  const baseGeo = skinnedMesh.geometry.index
+    ? skinnedMesh.geometry.toNonIndexed()
+    : skinnedMesh.geometry;
+  const baseVertCount = baseGeo.attributes.position.count;
+  const savedGroups = baseGeo.groups.map((g) => ({
+    start: g.start,
+    count: g.count,
+    materialIndex: g.materialIndex ?? 0,
+  }));
+
+  const partsGeo = mergeGeometries(parts.map(normalizeStaticGeo), false);
+  const pCount = partsGeo.attributes.position.count;
+  const skinIdx = new Uint16Array(pCount * 4);
+  const skinWt = new Float32Array(pCount * 4);
+  for (let i = 0; i < pCount; i++) {
+    skinIdx[i * 4] = boneIndex;
+    skinWt[i * 4] = 1;
+  }
+  partsGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIdx, 4));
+  partsGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWt, 4));
+
+  const merged = mergeGeometries([baseGeo, partsGeo], false);
+  merged.clearGroups();
+  for (const g of savedGroups) {
+    merged.addGroup(g.start, g.count, g.materialIndex);
+  }
+  merged.addGroup(baseVertCount, pCount, matIndex);
+
+  baseGeo.dispose();
+  partsGeo.dispose();
+  skinnedMesh.geometry = merged;
+  skinnedMesh.bind(skeleton);
+}
+
 export function createJerseyTexture(palette: AthletePalette): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -321,14 +390,12 @@ export function buildArmSkinnedMesh(
   const bForearm = side === 'R' ? boneMap.forearmR : boneMap.forearmL;
   const bWrist = side === 'R' ? boneMap.wristR : boneMap.handL;
 
-  // Arm hangs from shoulder (y = 1.41) down to wrist (y = 0.88) and hand (y = 0.80)
-  // Upper arm length 0.28 -> elbow at y = 1.13
-  // Forearm length 0.25 -> wrist at y = 0.88
+  // Arm hangs from shoulder (y = 1.41) down to wrist (y = 0.87) with sculpted rigid-weighted hand below
+  // Upper arm length 0.28 -> elbow at y = 1.13; forearm length 0.25 -> wrist at y = 0.88
   const rings: LoftRing[] = [
-    // Hand tip (fingers closed softly)
-    { y: 0.805, rx: 0.018, rz: 0.026, offsetX: cx, offsetZ: -0.004, weights: [bWrist, 1.0], matIndex: 0 },
-    { y: 0.835, rx: 0.023, rz: 0.032, offsetX: cx, offsetZ: -0.004, weights: [bWrist, 1.0], matIndex: 0 },
-    { y: 0.875, rx: 0.024, rz: 0.030, offsetX: cx, weights: [bWrist, 0.75, bForearm, 0.25], matIndex: 0 },
+    // Wrist taper (hand geometry attaches below rigidly to bWrist)
+    { y: 0.865, rx: 0.022, rz: 0.026, offsetX: cx, weights: [bWrist, 0.85, bForearm, 0.15], matIndex: 0 },
+    { y: 0.88, rx: 0.024, rz: 0.029, offsetX: cx, weights: [bWrist, 0.55, bForearm, 0.45], matIndex: 0 },
     // Wristband
     { y: 0.89, rx: 0.030, rz: 0.031, offsetX: cx, weights: [bForearm, 0.7, bWrist, 0.3], matIndex: 2 },
     { y: 0.935, rx: 0.031, rz: 0.032, offsetX: cx, weights: [bForearm, 0.9, bWrist, 0.1], matIndex: 2 },
@@ -349,7 +416,100 @@ export function buildArmSkinnedMesh(
     { y: 1.435, rx: 0.025, rz: 0.028, offsetX: cx - sSign * 0.045, weights: [boneMap.chest, 0.7, bUpper, 0.3], matIndex: 1 },
   ];
 
-  return buildSkinnedLoft(rings, 14, [matSkin, matJersey, matBand], skeleton);
+  const armMesh = buildSkinnedLoft(rings, 14, [matSkin, matJersey, matBand], skeleton);
+
+  // Build sculpted hand geometry rigidly weighted to bWrist (0 extra draw calls)
+  const handParts: THREE.BufferGeometry[] = [];
+  if (side === 'R') {
+    // Handle axis & normal derived strictly from racketPivot (0.205, 0.825, -0.012) & gripTilt.x = +44 deg
+    const p0 = new THREE.Vector3(0.205, 0.825, -0.012);
+    const rad = THREE.MathUtils.degToRad(44);
+    const uH = new THREE.Vector3(0, Math.sin(rad), -Math.cos(rad)); // along shaft toward cone
+    const uK = new THREE.Vector3(0, Math.cos(rad), Math.sin(rad)); // knuckle-up normal
+    const hPt = (dx: number, uk: number, s: number) =>
+      p0.clone().addScaledVector(uH, s).addScaledVector(uK, uk).add(new THREE.Vector3(dx, 0, 0));
+
+    // Wrist-to-outer-palm bridge (keeps clear of handle radius 0.015)
+    addCapsuleSegment(handParts, new THREE.Vector3(0.205, 0.870, 0.0), hPt(0.023, 0.016, 0.016), 0.012, 0.015, 7);
+
+    // Sculpted back-of-hand / metacarpal palm pad on outer +X side (inner face >= +0.0165)
+    const palmBox = new THREE.BoxGeometry(0.013, 0.040, 0.068);
+    const palmCenter = hPt(0.0235, 0.002, 0.018);
+    const palmRot = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(1, 0, 0),
+      uK.clone(),
+      uH.clone().negate()
+    );
+    palmBox.applyMatrix4(palmRot);
+    palmBox.translate(palmCenter.x, palmCenter.y, palmCenter.z);
+    handParts.push(palmBox);
+
+    // Inner heel / palm base bridge cradling bottom edge outside handle
+    addCapsuleSegment(handParts, hPt(0.020, -0.014, 0.012), hPt(0.004, -0.021, 0.016), 0.0085, 0.0095, 6);
+
+    // 4 curled fingers wrapping cleanly around handle perimeter at radial distance >= 0.0215 (> 0.015)
+    const fingerSpecs: Array<[number, number]> = [
+      [0.046, 0.0062], // Index
+      [0.027, 0.0060], // Middle
+      [0.008, 0.0056], // Ring
+      [-0.011, 0.0051], // Pinky
+    ];
+    for (const [sOff, rF] of fingerSpecs) {
+      const k0 = hPt(0.0225, 0.006, sOff);
+      const k1 = hPt(0.0105, -0.0205, sOff + 0.002);
+      const k2 = hPt(-0.0155, -0.0175, sOff + 0.004);
+      const k3 = hPt(-0.0220, 0.002, sOff + 0.005);
+      addCapsuleSegment(handParts, k0, k1, rF, rF * 0.96, 6);
+      addCapsuleSegment(handParts, k1, k2, rF * 0.92, rF * 0.88, 6);
+      addCapsuleSegment(handParts, k2, k3, rF * 0.82, rF * 0.78, 6);
+    }
+
+    // Opposing thumb wrapping over top bevel in athletic V-grip
+    const t0 = hPt(0.016, 0.023, 0.008);
+    const t1 = hPt(0.004, 0.0235, 0.036);
+    const t2 = hPt(-0.014, 0.019, 0.060);
+    addCapsuleSegment(handParts, t0, t1, 0.0072, 0.0080, 6);
+    addCapsuleSegment(handParts, t1, t2, 0.0062, 0.0070, 6);
+  } else {
+    // Left Hand (naturally half-open athletic balance hand near leftShuttleAnchor)
+    addCapsuleSegment(
+      handParts,
+      new THREE.Vector3(cx, 0.870, 0.0),
+      new THREE.Vector3(cx - 0.002, 0.840, -0.006),
+      0.014,
+      0.017,
+      7
+    );
+
+    const lPalm = new THREE.BoxGeometry(0.018, 0.050, 0.052);
+    lPalm.translate(cx - 0.002, 0.836, -0.006);
+    handParts.push(lPalm);
+
+    // 4 relaxed fanned fingers curving subtly inward (+X)
+    const leftFingers: Array<[number, number, number]> = [
+      [-0.025, 0.793, 0.0055], // Index
+      [-0.009, 0.787, 0.0056], // Middle
+      [0.006, 0.791, 0.0053], // Ring
+      [0.020, 0.798, 0.0048], // Pinky
+    ];
+    for (const [zOff, tipY, rF] of leftFingers) {
+      const k0 = new THREE.Vector3(cx - 0.002, 0.812, zOff);
+      const k1 = new THREE.Vector3(cx + 0.006, (0.812 + tipY) * 0.5, zOff * 1.04 - 0.002);
+      const k2 = new THREE.Vector3(cx + 0.014, tipY, zOff * 1.06 - 0.004);
+      addCapsuleSegment(handParts, k0, k1, rF, rF * 0.96, 6);
+      addCapsuleSegment(handParts, k1, k2, rF * 0.88, rF * 0.82, 6);
+    }
+
+    // Relaxed opposing left thumb
+    const lt0 = new THREE.Vector3(cx + 0.004, 0.846, -0.028);
+    const lt1 = new THREE.Vector3(cx + 0.012, 0.832, -0.039);
+    const lt2 = new THREE.Vector3(cx + 0.018, 0.818, -0.044);
+    addCapsuleSegment(handParts, lt0, lt1, 0.0068, 0.0075, 6);
+    addCapsuleSegment(handParts, lt1, lt2, 0.0058, 0.0064, 6);
+  }
+
+  appendRigidSkinnedParts(armMesh, handParts, bWrist, 0, skeleton);
+  return armMesh;
 }
 
 export function buildLegSkinnedMesh(

@@ -1186,24 +1186,33 @@ export class ArenaScene {
     }
 
     // Diegetic shrinking sweet-spot timing circle directly on the landing spot!
-    if (visible && isOnPlayerSide && timeToImpact !== null && timeToImpact <= 0.95) {
+    // Synced directly with ±60ms (PERFECT = green) and ±140ms (GOOD = yellow) timing thresholds.
+    if (visible && isOnPlayerSide && timeToImpact !== null && timeToImpact <= 0.95 && timeToImpact >= -0.35) {
       this.timingShrinkRing.visible = true;
       this.timingShrinkRing.position.set(x, 0.009, z);
-      const norm = THREE.MathUtils.clamp(timeToImpact / 0.85, 0, 1);
-      const scale = 1.0 + norm * 2.8;
+      const scale =
+        timeToImpact >= 0
+          ? 1.0 + THREE.MathUtils.clamp(timeToImpact / 0.85, 0, 1) * 2.8
+          : Math.max(0.76, 1.0 + timeToImpact * 0.85);
       this.timingShrinkRing.scale.setScalar(scale);
 
+      const absDelta = Math.abs(timeToImpact);
       const mat = this.timingShrinkRing.material as THREE.MeshBasicMaterial;
-      if (timeToImpact <= 0.22 && timeToImpact >= 0.04) {
-        // PERFECT sweet-spot golden/emerald flash
+      if (absDelta <= 0.060) {
+        // ±60ms PERFECT sweet-spot emerald flash
         mat.color.setHex(0x22c55e);
-        mat.opacity = 0.95;
-      } else if (timeToImpact <= 0.40) {
+        mat.opacity = 0.96;
+      } else if (absDelta <= 0.140) {
+        // ±140ms GOOD yellow zone
         mat.color.setHex(0xfacc15);
-        mat.opacity = 0.85;
-      } else {
+        mat.opacity = 0.88;
+      } else if (timeToImpact > 0.140) {
         mat.color.setHex(0x38bdf8);
         mat.opacity = 0.68;
+      } else {
+        // Past optimal (-140ms LATE)
+        mat.color.setHex(0xef4444);
+        mat.opacity = 0.84;
       }
     } else {
       this.timingShrinkRing.visible = false;

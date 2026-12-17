@@ -1050,4 +1050,142 @@ assert(
   `Expected #tutorial-overlay visible at step 1 after refreshTutorialPrompt(), got visible=${overlayVisible}, step=${latestStep}`
 );
 console.log('  - Fresh save tutorialCompleted=false & main.ts refreshTutorialPrompt() makes #tutorial-overlay visible (PASSED)');
-console.log('\nALL V6 AUTOMATED SELF-TESTS PASSED!');
+
+// ---------------------------------------------------------------------------
+// TEST 11: Touch Auto-Footwork Time-Based Grading (±60ms/±140ms) & 250ms Mash Test
+// ---------------------------------------------------------------------------
+console.log('\n[Test 11] Touch Auto-Footwork Timing Grading (±60ms / ±140ms) & 250ms Clear Mash:');
+assert(ShotSystem.evaluateAutoTouchTiming(0.0) === 'PERFECT', '0ms must be PERFECT');
+assert(ShotSystem.evaluateAutoTouchTiming(0.06) === 'PERFECT', '+60ms must be PERFECT');
+assert(ShotSystem.evaluateAutoTouchTiming(-0.06) === 'PERFECT', '-60ms must be PERFECT');
+assert(ShotSystem.evaluateAutoTouchTiming(0.061) === 'GOOD', '+61ms must be GOOD');
+assert(ShotSystem.evaluateAutoTouchTiming(-0.14) === 'GOOD', '-140ms must be GOOD');
+assert(ShotSystem.evaluateAutoTouchTiming(0.141) === 'EARLY', '+141ms must be EARLY');
+assert(ShotSystem.evaluateAutoTouchTiming(-0.141) === 'LATE', '-141ms must be LATE');
+
+const testPhys = new ShuttlePhysics();
+const pActor = new THREE.Vector3(0, 0, 4.3);
+const pShuttle = new THREE.Vector3(0.15, 2.15, 4.2);
+const pVel = new THREE.Vector3(0, -1.8, 7.2);
+const resPerfect = ShotSystem.resolveShot({
+  actor: 'player', actorPos: pActor, shuttlePos: pShuttle, shuttleVel: pVel,
+  intent: 'clear', jumpSmashRequested: false, aimTargetX: 0, aimTargetZ: 0,
+  stamina: 100, physics: testPhys, timingDeltaSec: 0.02,
+});
+const resEarly = ShotSystem.resolveShot({
+  actor: 'player', actorPos: pActor, shuttlePos: pShuttle, shuttleVel: pVel,
+  intent: 'clear', jumpSmashRequested: false, aimTargetX: 0, aimTargetZ: 0,
+  stamina: 100, physics: testPhys, timingDeltaSec: 0.21,
+});
+const resLate = ShotSystem.resolveShot({
+  actor: 'player', actorPos: pActor, shuttlePos: pShuttle, shuttleVel: pVel,
+  intent: 'clear', jumpSmashRequested: false, aimTargetX: 0, aimTargetZ: 0,
+  stamina: 100, physics: testPhys, timingDeltaSec: -0.21,
+});
+assert(
+  resPerfect.timingGrade === 'PERFECT' &&
+    resEarly.timingGrade === 'EARLY' &&
+    resLate.timingGrade === 'LATE' &&
+    resPerfect.powerFactor > resEarly.powerFactor &&
+    resEarly.powerFactor > resLate.powerFactor,
+  `Timing grade / powerFactor mismatch: P=${resPerfect.powerFactor}, E=${resEarly.powerFactor}, L=${resLate.powerFactor}`
+);
+
+// 250ms Clear mash simulation (200 incoming shots across mixed AI feeds & mash phases 0..250ms)
+seedRandom(BASE_SEED + 77);
+const mashCounts = { PERFECT: 0, GOOD: 0, EARLY: 0, LATE: 0, WHIFF: 0 };
+const totalMashTrials = 200;
+for (let trial = 0; trial < totalMashTrials; trial++) {
+  const origin = new THREE.Vector3((Math.random() - 0.5) * 2.2, 1.95, -4.4);
+  const feedTargetX = (Math.random() - 0.5) * 2.4;
+  const feedTargetZ = 3.2 + Math.random() * 1.6;
+  const feedType: ShotType = trial % 3 === 0 ? 'LIFT' : 'CLEAR';
+  const vel = testPhys.solveLaunchVelocity({
+    shotType: feedType,
+    origin,
+    targetX: feedTargetX,
+    targetZ: feedTargetZ,
+    hitter: 'ai',
+  });
+  testPhys.launch(origin, vel, 'ai', feedType);
+
+  let simPlayerPos = new THREE.Vector3(0, 0, 3.35);
+  let trackedOptTime: number | null = null;
+  let trackedOptPt: THREE.Vector3 | null = null;
+  let elapsed = 0;
+  let nextTapAt = Math.random() * 0.25;
+  let swingCooldown = 0;
+  let contactRecorded = false;
+  const dt = 1 / 60;
+  const maxSpeed = computeDerivedCaps(DEFAULT_PLAYER_STATS, 0).maxSpeed;
+  const reachRadius = computeDerivedCaps(DEFAULT_PLAYER_STATS, 0).reachRadius;
+
+  while (testPhys.active && elapsed < 3.0) {
+    testPhys.update(dt);
+    elapsed += dt;
+    if (swingCooldown > 0) swingCooldown = Math.max(0, swingCooldown - dt);
+
+    if (testPhys.vel.z > 0.1) {
+      if (trackedOptTime === null || trackedOptTime - elapsed > 0.12) {
+        const pred = testPhys.predictTrajectory();
+        const plan = InterceptPlanner.planIntercept('player', simPlayerPos, maxSpeed, pred);
+        trackedOptTime = elapsed + plan.timeToImpact;
+        trackedOptPt = plan.point.clone();
+      }
+      // Auto-footwork runs toward predicted intercept within physical speed cap
+      const target = trackedOptPt ?? simPlayerPos;
+      const dx = target.x - simPlayerPos.x;
+      const dz = target.z - simPlayerPos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.14) {
+        const step = Math.min(maxSpeed * dt, dist);
+        simPlayerPos.x += (dx / dist) * step;
+        simPlayerPos.z += (dz / dist) * step;
+      }
+    }
+
+    if (elapsed >= nextTapAt) {
+      nextTapAt += 0.25; // mash Clear every 250ms
+      if (swingCooldown <= 0) {
+        const deltaSec = (trackedOptTime ?? 9) - elapsed;
+        const optDist = trackedOptPt
+          ? Math.hypot(trackedOptPt.x - simPlayerPos.x, trackedOptPt.z - simPlayerPos.z)
+          : 9;
+        const reachAllowance = reachRadius + 0.55 + maxSpeed * Math.max(0, Math.min(0.30, deltaSec));
+        if (
+          !testPhys.active ||
+          testPhys.vel.z <= 0.1 ||
+          testPhys.pos.z <= 0.25 ||
+          deltaSec > 0.30 ||
+          optDist > reachAllowance ||
+          testPhys.pos.y < 0.18 ||
+          testPhys.pos.y > 3.45
+        ) {
+          // whiff: realistic racket recovery prevents free 250ms retry without buffering
+          swingCooldown = 0.42;
+        } else {
+          swingCooldown = 0.24;
+          const grade = ShotSystem.evaluateAutoTouchTiming(deltaSec);
+          mashCounts[grade as keyof typeof mashCounts]++;
+          contactRecorded = true;
+          break;
+        }
+      }
+    }
+  }
+  if (!contactRecorded) mashCounts.WHIFF++;
+}
+
+const perfectRate = mashCounts.PERFECT / totalMashTrials;
+console.log(
+  `  - 250ms Clear mash (n=${totalMashTrials}): PERFECT=${(perfectRate * 100).toFixed(1)}%, GOOD=${((mashCounts.GOOD / totalMashTrials) * 100).toFixed(1)}%, EARLY=${((mashCounts.EARLY / totalMashTrials) * 100).toFixed(1)}%, LATE=${((mashCounts.LATE / totalMashTrials) * 100).toFixed(1)}%, MISS=${((mashCounts.WHIFF / totalMashTrials) * 100).toFixed(1)}%`
+);
+assert(perfectRate <= 0.30, `250ms Clear mash PERFECT rate ${(perfectRate * 100).toFixed(1)}% exceeded 30%!`);
+
+const geSource = fs.readFileSync(path.resolve(process.cwd(), 'src/game/GameEngine.ts'), 'utf8');
+assert(
+  geSource.includes("this.tutorialStage = step === 3 ? 'WAIT_ACTION' : 'PREP';") &&
+    geSource.includes('this.tutorialStage === \'WAIT_ACTION\' && this.tutorialStep === 3'),
+  'GameEngine Tutorial Step 3 must run in slow-motion without freezing at optimal contact'
+);
+console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

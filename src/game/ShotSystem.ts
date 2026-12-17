@@ -5,7 +5,7 @@ import { ShuttlePhysics } from '../physics/ShuttlePhysics';
 import { AthleteStats, DEFAULT_PLAYER_STATS, computeDerivedCaps } from './AthleteProfile';
 import { ShotIntent } from './InputController';
 
-export type TimingGrade = 'PERFECT' | 'GOOD' | 'EARLY' | 'STRETCHED';
+export type TimingGrade = 'PERFECT' | 'GOOD' | 'EARLY' | 'LATE' | 'STRETCHED';
 
 export interface ResolvedShot {
   shotType: ShotType;
@@ -21,6 +21,21 @@ export interface ResolvedShot {
 }
 
 export class ShotSystem {
+  /**
+   * Pure time-based timing grade used in Touch Auto-Footwork mode and Timing Tutorial:
+   *   |deltaSec| <= 60ms  -> PERFECT
+   *   |deltaSec| <= 140ms -> GOOD
+   *   deltaSec > +140ms   -> EARLY
+   *   deltaSec < -140ms   -> LATE
+   * Positive deltaSec means pressed BEFORE optimal intercept; negative means AFTER.
+   */
+  public static evaluateAutoTouchTiming(deltaSec: number): TimingGrade {
+    const abs = Math.abs(deltaSec);
+    if (abs <= 0.06) return 'PERFECT';
+    if (abs <= 0.14) return 'GOOD';
+    return deltaSec > 0 ? 'EARLY' : 'LATE';
+  }
+
   /**
    * Resolves authentic stroke selection, biomechanical animation, timing sweet-spot grade,
    * and Cohen-Texier inverse ballistic launch velocity using decoupled landing placement + shared AthleteStats.
@@ -39,6 +54,8 @@ export class ShotSystem {
     stats?: AthleteStats;
     fatigue?: number;
     physics: ShuttlePhysics;
+    /** Optional signed seconds until optimal intercept (+ early, - late) for Touch Auto-Footwork */
+    timingDeltaSec?: number;
   }): ResolvedShot {
     const {
       actor,
@@ -53,6 +70,7 @@ export class ShotSystem {
       stats = DEFAULT_PLAYER_STATS,
       fatigue = 0,
       physics,
+      timingDeltaSec,
     } = params;
 
     const caps = computeDerivedCaps(stats, fatigue);
@@ -73,7 +91,22 @@ export class ShotSystem {
     let powerFactor = 0.96;
     let diagnostic: string | undefined;
 
-    if (effectiveReach <= 0.85 && shuttleHeight >= 0.85) {
+    if (timingDeltaSec !== undefined) {
+      const deltaMs = Math.round(timingDeltaSec * 1000);
+      timingGrade = ShotSystem.evaluateAutoTouchTiming(timingDeltaSec);
+      if (timingGrade === 'PERFECT') {
+        powerFactor = 1.07;
+      } else if (timingGrade === 'GOOD') {
+        powerFactor = 0.97;
+      } else if (timingGrade === 'EARLY') {
+        powerFactor = 0.86;
+        diagnostic = `揮拍過早（提早 ${deltaMs}ms）未踩進甜區`;
+      } else {
+        timingGrade = 'LATE';
+        powerFactor = 0.74;
+        diagnostic = `擊球偏晚（延遲 ${Math.abs(deltaMs)}ms）球速與控制下降`;
+      }
+    } else if (effectiveReach <= 0.85 && shuttleHeight >= 0.85) {
       timingGrade = 'PERFECT';
       powerFactor = 1.07;
     } else if (effectiveReach <= 1.24 && shuttleHeight >= 0.75) {
@@ -308,7 +341,7 @@ export class ShotSystem {
       pitchErrorDeg = isTightNetShot
         ? (Math.random() - 0.66) * (isRearSmash ? 2.8 : 2.2)
         : (Math.random() - 0.55) * 1.0;
-    } else if (timingGrade === 'STRETCHED') {
+    } else if (timingGrade === 'STRETCHED' || timingGrade === 'LATE') {
       if (isTightNetShot) {
         pitchErrorDeg = (Math.random() - 0.74) * 3.8;
       } else if (shuttleHeight < 0.75 || stamina < 25) {

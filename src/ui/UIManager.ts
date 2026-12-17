@@ -1270,7 +1270,7 @@ export class UIManager {
     this.telemetryGradeEl.textContent = ev.timingGrade;
     this.telemetryGradeEl.className = 'grade-tag';
     if (ev.timingGrade === 'EARLY') this.telemetryGradeEl.classList.add('early');
-    if (ev.timingGrade === 'STRETCHED') this.telemetryGradeEl.classList.add('stretched');
+    if (ev.timingGrade === 'STRETCHED' || ev.timingGrade === 'LATE') this.telemetryGradeEl.classList.add('stretched');
 
     if (ev.diagnostic) {
       this.telemetryDiagEl.textContent = ev.diagnostic;

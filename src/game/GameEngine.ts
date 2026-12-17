@@ -105,6 +105,11 @@ export class GameEngine {
 
   private launcherTimer = 0;
   private shotCounter = 0;
+  private trackedIncomingShotId = -1;
+  private incomingFlightElapsed = 0;
+  private incomingOptimalFlightTime: number | null = null;
+  private incomingOptimalPoint: THREE.Vector3 | null = null;
+  private touchSwingCooldown = 0;
   private lastAutoSplitShotId = -1;
   private lastPlayerHitPos = new THREE.Vector3(0, 0, 3.3);
   private lastPlayerShotType: ShotType = 'SERVE_LOW';
@@ -317,12 +322,12 @@ export class GameEngine {
           : '🖱 點擊滑鼠右鍵';
     } else if (this.tutorialStep === 3) {
       highlightTarget = 'any_shot';
-      message = '縮圈已到最佳甜區！現在擊球打出 PERFECT';
+      message = '慢動作來球！等縮圈變綠時按下擊球';
       hint = isTouch
-        ? '✨ 點按右下「高遠」或「殺球」'
+        ? '✨ 綠圈閃亮時點按「高遠」或「殺球」'
         : isKB
-          ? '✨ 立刻按下 K 或 J 鍵'
-          : '✨ 立刻點擊滑鼠左鍵或右鍵';
+          ? '✨ 綠圈閃亮時按 K 或 J 鍵'
+          : '✨ 綠圈閃亮時點擊滑鼠左鍵或右鍵';
     } else {
       highlightTarget = 'smash';
       message = isTouch
@@ -351,6 +356,11 @@ export class GameEngine {
     this.tutorialStep = step;
     this.tutorialRetryNotice = retryNotice;
     this.tutorialTimer = 0;
+    this.trackedIncomingShotId = -1;
+    this.incomingFlightElapsed = 0;
+    this.incomingOptimalFlightTime = null;
+    this.incomingOptimalPoint = null;
+    this.touchSwingCooldown = 0;
     this.input.clearAll();
     this.arena.resetShuttleTrail();
     this.playerAnim.stopShowcaseLoop();
@@ -383,7 +393,7 @@ export class GameEngine {
       this.shuttle.launch(origin, vel, 'ai', 'CLEAR');
       this.shotCounter++;
       this.aiAnim.playAction('OVERHEAD_CLEAR', undefined, origin);
-      this.tutorialStage = 'PREP';
+      this.tutorialStage = step === 3 ? 'WAIT_ACTION' : 'PREP';
       this.tutorialFrozen = false;
     } else {
       this.playerPos.set(0.0, 0, 3.65);
@@ -1018,8 +1028,117 @@ export class GameEngine {
     }
   }
 
+  private syncIncomingOptimalPlan(simDt: number): void {
+    if (!this.shuttle.active || this.shuttle.vel.z <= 0.1) {
+      this.trackedIncomingShotId = -1;
+      this.incomingFlightElapsed = 0;
+      this.incomingOptimalFlightTime = null;
+      this.incomingOptimalPoint = null;
+      return;
+    }
+
+    if (this.trackedIncomingShotId !== this.shotCounter) {
+      this.trackedIncomingShotId = this.shotCounter;
+      this.incomingFlightElapsed = 0;
+      this.incomingOptimalFlightTime = null;
+      this.incomingOptimalPoint = null;
+    } else {
+      this.incomingFlightElapsed += simDt;
+    }
+
+    const shouldRefine =
+      this.incomingOptimalFlightTime === null ||
+      this.incomingOptimalFlightTime - this.incomingFlightElapsed > 0.12;
+    if (shouldRefine) {
+      const pred = this.shuttle.predictTrajectory();
+      const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
+      const plan = InterceptPlanner.planIntercept('player', this.playerPos, caps.maxSpeed, pred);
+      this.incomingOptimalFlightTime = this.incomingFlightElapsed + plan.timeToImpact;
+      this.incomingOptimalPoint = plan.point.clone();
+    }
+  }
+
+  private getSignedTimeToOptimal(pred?: ReturnType<ShuttlePhysics['predictTrajectory']>): number {
+    if (this.incomingOptimalFlightTime !== null && this.trackedIncomingShotId === this.shotCounter) {
+      return this.incomingOptimalFlightTime - this.incomingFlightElapsed;
+    }
+    const p = pred ?? this.shuttle.predictTrajectory();
+    const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
+    return InterceptPlanner.planIntercept('player', this.playerPos, caps.maxSpeed, p).timeToImpact;
+  }
+
   private tryPlayerShot(): void {
     this.updatePlayerCharge();
+
+    if (this.isTouchAutoFootwork()) {
+      if (this.touchSwingCooldown > 0) {
+        this.input.consumeQueuedShot(90);
+        return;
+      }
+      const ev = this.input.consumeQueuedShot(90);
+      if (!ev) return;
+
+      if (!this.shuttle.active || this.shuttle.vel.z <= 0.1 || this.shuttle.pos.z <= 0.25) {
+        this.touchSwingCooldown = 0.42;
+        this.playerAnim.playAction('DRIVE_FH', 0.22, this.shuttle.pos);
+        const diag = this.shuttle.active
+          ? ShotSystem.diagnoseTimingMiss(this.playerPos, this.shuttle.pos, this.shuttle.vel)
+          : '空揮';
+        this.callbacks.onTelemetry?.({
+          hitter: 'player',
+          shotType: 'SAVE',
+          label: '揮空',
+          speedKmh: 0,
+          timingGrade: 'EARLY',
+          diagnostic: diag,
+        });
+        return;
+      }
+
+      const pred = this.shuttle.predictTrajectory();
+      const deltaSec = this.getSignedTimeToOptimal(pred);
+      const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
+      const optTarget = this.incomingOptimalPoint ?? pred.points[pred.points.length - 1];
+      const optDist = Math.hypot(optTarget.x - this.playerPos.x, optTarget.z - this.playerPos.z);
+      const reachAllowance = caps.reachRadius + 0.55 + caps.maxSpeed * Math.max(0, Math.min(0.30, deltaSec));
+
+      if (deltaSec > 0.30 || optDist > reachAllowance || this.shuttle.pos.y < 0.18 || this.shuttle.pos.y > 3.45) {
+        this.touchSwingCooldown = 0.42;
+        const grade: TimingGrade = deltaSec < -0.14 ? 'LATE' : 'EARLY';
+        const diag = ShotSystem.diagnoseTimingMiss(this.playerPos, this.shuttle.pos, this.shuttle.vel);
+        this.playerAnim.playAction('DRIVE_FH', 0.22, this.shuttle.pos);
+        this.callbacks.onTelemetry?.({
+          hitter: 'player',
+          shotType: 'SAVE',
+          label: '揮空',
+          speedKmh: 0,
+          timingGrade: grade,
+          diagnostic: diag,
+        });
+        return;
+      }
+
+      this.touchSwingCooldown = 0.24;
+
+      const resolved = ShotSystem.resolveShot({
+        actor: 'player',
+        actorPos: this.playerPos,
+        shuttlePos: this.shuttle.pos,
+        shuttleVel: this.shuttle.vel,
+        intent: ev.intent,
+        jumpSmashRequested: ev.jumpSmashRequested,
+        aimTargetX: this.input.aimTargetX,
+        aimTargetZ: this.input.aimTargetZ,
+        stamina: this.playerStamina,
+        stats: this.careerData.stats,
+        fatigue: this.careerData.fatigue,
+        physics: this.shuttle,
+        timingDeltaSec: deltaSec,
+      });
+      this.applyShot('player', resolved);
+      return;
+    }
+
     const queued = this.input.peekQueuedShot(320);
     if (!queued) return;
 
@@ -1178,6 +1297,8 @@ export class GameEngine {
         this.shuttle.holdAt(new THREE.Vector3(0.12, 2.25, 2.95), -1);
       } else {
         this.shuttle.update(simDt);
+        this.syncIncomingOptimalPlan(simDt);
+        if (this.touchSwingCooldown > 0) this.touchSwingCooldown = Math.max(0, this.touchSwingCooldown - simDt);
         this.updatePlayerMovement(simDt);
         this.tryPlayerShot();
 
@@ -1274,7 +1395,9 @@ export class GameEngine {
     this.aiAnim.setShuttleLookTarget(this.shuttle.pos);
     const simPoseDt = this.match.mode === 'tutorial' && this.tutorialFrozen
       ? (this.tutorialStep === 4 && this.input.getChargeState() ? rawDt * 0.65 : 0)
-      : simDt;
+      : (this.match.mode === 'tutorial' && this.tutorialStep === 3 && this.tutorialStage === 'WAIT_ACTION'
+          ? (this.shuttle.pos.z >= -0.8 ? rawDt * 0.34 : rawDt * 0.85)
+          : simDt);
     this.playerAnim.update(simPoseDt, this.playerVel);
     this.aiAnim.update(simPoseDt, this.aiVel);
 
@@ -1294,12 +1417,10 @@ export class GameEngine {
     if (this.showLandingAid && this.shuttle.active && this.phase !== 'MENU_DEMO') {
       const pred = this.shuttle.predictTrajectory();
       const onPlayerSide = pred.landingZ > 0 && this.shuttle.vel.z > 0.1;
-      let tti: number | null = null;
       if (onPlayerSide) {
-        const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
-        const plan = InterceptPlanner.planIntercept('player', this.playerPos, caps.maxSpeed, pred);
-        tti = plan.timeToImpact;
-        this.arena.setLandingAid(true, plan.point.x, plan.point.z, true, pred.points, tti);
+        const displayPt = this.incomingOptimalPoint ?? pred.points[pred.points.length - 1];
+        const deltaSec = this.getSignedTimeToOptimal(pred);
+        this.arena.setLandingAid(true, displayPt.x, displayPt.z, true, pred.points, deltaSec);
       } else {
         this.arena.setLandingAid(true, pred.landingX, pred.landingZ, false, pred.points, null);
       }
@@ -1363,6 +1484,7 @@ export class GameEngine {
 
     if (this.tutorialStage === 'PREP') {
       this.shuttle.update(dt);
+      this.syncIncomingOptimalPlan(dt);
       this.ai.updateMovement(dt, this.aiPos, this.aiVel, this.shuttle, 'ai', 100);
       // Keep tutorial player gently centered beneath feed so focus stays cleanly on the lesson
       const targetZ = this.tutorialStep === 4 ? 3.65 : 4.30;
@@ -1381,6 +1503,63 @@ export class GameEngine {
           this.emitTutorialState();
         }
       }
+      return;
+    }
+
+    if (this.tutorialStage === 'WAIT_ACTION' && this.tutorialStep === 3) {
+      // Slow-motion approach without freezing at the optimal point — player times ±60ms themselves
+      const stepDt = this.shuttle.pos.z >= -0.8 ? dt * 0.34 : dt * 0.85;
+      this.shuttle.update(stepDt);
+      this.syncIncomingOptimalPlan(stepDt);
+      this.ai.updateMovement(stepDt, this.aiPos, this.aiVel, this.shuttle, 'ai', 100);
+      this.playerPos.x = THREE.MathUtils.lerp(this.playerPos.x, 0, Math.min(1, stepDt * 6));
+      this.playerPos.z = THREE.MathUtils.lerp(this.playerPos.z, 4.30, Math.min(1, stepDt * 6));
+
+      if (!this.shuttle.active) return;
+
+      const ev = this.input.consumeQueuedShot(90);
+      if (!ev) return;
+
+      const pred = this.shuttle.predictTrajectory();
+      const deltaSec = this.getSignedTimeToOptimal(pred);
+      if (this.shuttle.pos.z <= 0.25 || deltaSec > 0.30) {
+        this.beginTutorialStep(3, '出拍太早了！等縮圈縮到綠色再按！');
+        return;
+      }
+
+      const resolved = ShotSystem.resolveShot({
+        actor: 'player',
+        actorPos: this.playerPos,
+        shuttlePos: this.shuttle.pos,
+        shuttleVel: this.shuttle.vel,
+        intent: ev.intent,
+        jumpSmashRequested: ev.jumpSmashRequested,
+        aimTargetX: this.input.aimTargetX,
+        aimTargetZ: this.input.aimTargetZ,
+        stamina: 100,
+        stats: this.careerData.stats,
+        fatigue: 0,
+        physics: this.shuttle,
+        timingDeltaSec: deltaSec,
+      });
+
+      if (resolved.timingGrade !== 'PERFECT') {
+        const reason =
+          resolved.timingGrade === 'EARLY'
+            ? '太早出手了！等縮圈收到底變綠再按！'
+            : resolved.timingGrade === 'LATE'
+              ? '太晚出手了！綠圈剛亮就要按！'
+              : '差一點點（GOOD），對準綠色 ±60ms 再試一次！';
+        this.beginTutorialStep(3, reason);
+        return;
+      }
+
+      this.tutorialFrozen = false;
+      this.applyShot('player', resolved);
+      this.tutorialRetryNotice = '✅ PERFECT 完美甜區！';
+      this.emitTutorialState();
+      this.tutorialStage = 'AFTER_SHOT';
+      this.tutorialTimer = 0.8;
       return;
     }
 

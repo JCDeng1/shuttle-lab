@@ -1025,6 +1025,10 @@ body,
   display: none !important;
 }
 
+#hud-root.tutorial-active .player-status {
+  display: none !important;
+}
+
 @media (max-width: 680px) {
   #hud-root.touch-active .serve-prompt {
     bottom: max(196px, calc(env(safe-area-inset-bottom) + 188px));

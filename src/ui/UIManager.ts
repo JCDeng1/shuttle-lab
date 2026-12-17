@@ -1243,6 +1243,15 @@ export class UIManager {
 
   public updateScoreboard(): void {
     const m = this.engine.match;
+    this.modeLabelEl.textContent =
+      m.mode === 'training'
+        ? '動作實驗室'
+        : m.mode === 'tutorial'
+          ? '新手教學'
+          : m.mode === 'quick7'
+            ? '7 分快速賽'
+            : '21 分正規賽';
+    this.labToolbarEl.classList.toggle('hidden', m.mode !== 'training' || this.scoreboardEl.classList.contains('hidden'));
     this.pScoreEl.textContent = String(m.playerScore);
     this.aScoreEl.textContent = String(m.aiScore);
     this.pSetsEl.textContent = `${m.playerSets} 局`;
@@ -1354,6 +1363,7 @@ export class UIManager {
     this.touchMinimapEl.classList.remove('tutorial-pulse');
     this.root.querySelectorAll('.touch-shot-btn').forEach((b) => b.classList.remove('tutorial-pulse'));
 
+    this.root.classList.toggle('tutorial-active', Boolean(state));
     if (!state) {
       this.tutorialOverlayEl.classList.add('hidden');
       return;

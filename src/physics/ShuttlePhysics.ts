@@ -422,23 +422,23 @@ export class ShuttlePhysics {
         break;
       case 'SMASH':
         elevDeg = THREE.MathUtils.radToDeg(Math.atan2(0.42 - origin.y, horizDist)) + 3.2;
-        speedMin = 26;
-        speedMax = Math.max(42, 90 * powerFactor);
-        minNetClearance = Math.max(0.02, 0.08 + clearanceBias);
+        speedMin = 42;
+        speedMax = Math.max(58, 90 * powerFactor);
+        minNetClearance = Math.max(0.03, 0.09 + clearanceBias);
         break;
       case 'JUMP_SMASH':
         elevDeg = THREE.MathUtils.radToDeg(Math.atan2(0.35 - origin.y, horizDist)) + 2.4;
-        speedMin = 30;
-        speedMax = Math.max(48, 104 * powerFactor);
-        minNetClearance = Math.max(0.02, 0.06 + clearanceBias);
+        speedMin = 50;
+        speedMax = Math.max(66, 98 * powerFactor);
+        minNetClearance = Math.max(0.02, 0.05 + clearanceBias);
         break;
       case 'DRIVE':
         elevDeg = Math.max(
           2,
           THREE.MathUtils.radToDeg(Math.atan2(1.75 - origin.y, Math.max(1.5, Math.abs(origin.z))))
         );
-        speedMin = 18;
-        speedMax = Math.max(36, 74 * powerFactor);
+        speedMin = 22;
+        speedMax = Math.max(42, 76 * powerFactor);
         minNetClearance = Math.max(0.04, 0.14 + clearanceBias);
         break;
       case 'DROP':
@@ -571,9 +571,60 @@ export class ShuttlePhysics {
     let solvedSpeed = 25;
     let solvedElevRad = THREE.MathUtils.degToRad(elevDeg);
 
-    // For fast flat/downward strokes (SMASH / JUMP_SMASH / DRIVE), solve (speed, elev) jointly
-    // so clearing the net from deep court never causes systematic baseline overshoots.
-    if (shotType === 'SMASH' || shotType === 'JUMP_SMASH' || shotType === 'DRIVE') {
+    // Speed-first ballistic solver for SMASH / JUMP_SMASH:
+    // Preserves full smash velocity whenever steepest net-clearing trajectory lands safely in-bounds;
+    // only reduces speed from deep rear-court so the shuttle stays inside the opponent baseline.
+    if (shotType === 'SMASH' || shotType === 'JUMP_SMASH') {
+      const inBoundsTarget =
+        Math.abs(targetZ) <= COURT.HALF_LENGTH - 0.1 &&
+        Math.abs(targetX) <= COURT.SINGLES_HALF_WIDTH - 0.04;
+      const safeMaxZ = inBoundsTarget
+        ? Math.min(COURT.HALF_LENGTH - 0.18, Math.abs(targetZ) + 1.35)
+        : Math.abs(targetZ);
+      const safeMaxX = inBoundsTarget ? COURT.SINGLES_HALF_WIDTH - 0.12 : Math.abs(targetX);
+      const isWithinEnvelope = (res: { endX: number; endZ: number }) =>
+        Math.abs(res.endZ) <= safeMaxZ && Math.abs(res.endX) <= safeMaxX;
+
+      const minElevAtMax = findMinClearElevDeg(speedMax, -28, 26);
+      const atMax = simShot(speedMax, THREE.MathUtils.degToRad(minElevAtMax));
+
+      if (atMax.traveled <= horizDist) {
+        solvedSpeed = speedMax;
+        let loDeg = minElevAtMax;
+        let hiDeg = 24;
+        for (let iter = 0; iter < 14; iter++) {
+          const mid = 0.5 * (loDeg + hiDeg);
+          const res = simShot(solvedSpeed, THREE.MathUtils.degToRad(mid));
+          if (res.traveled < horizDist) {
+            loDeg = mid;
+          } else {
+            hiDeg = mid;
+          }
+        }
+        solvedElevRad = THREE.MathUtils.degToRad(0.5 * (loDeg + hiDeg));
+      } else if (isWithinEnvelope(atMax)) {
+        // Keep full smash speed and let shuttle land deeper inside bounds rather than slowing down
+        solvedSpeed = speedMax;
+        solvedElevRad = THREE.MathUtils.degToRad(minElevAtMax);
+      } else {
+        // Deep baseline smash: binary-search maximum speed whose steepest clearing path stays in bounds
+        let loSpd = speedMin;
+        let hiSpd = speedMax;
+        for (let iter = 0; iter < 14; iter++) {
+          const mid = 0.5 * (loSpd + hiSpd);
+          const eDeg = findMinClearElevDeg(mid, -28, 26);
+          const res = simShot(mid, THREE.MathUtils.degToRad(eDeg));
+          if (isWithinEnvelope(res)) {
+            loSpd = mid;
+          } else {
+            hiSpd = mid;
+          }
+        }
+        solvedSpeed = loSpd;
+        solvedElevRad = THREE.MathUtils.degToRad(findMinClearElevDeg(solvedSpeed, -28, 26));
+      }
+    } else if (shotType === 'DRIVE') {
+      // Precision 2D (elev, speed) solver for fast flat drives
       const minElevAtMax = findMinClearElevDeg(speedMax, -22, 26);
       const atMax = simShot(speedMax, THREE.MathUtils.degToRad(minElevAtMax));
 

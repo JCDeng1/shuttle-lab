@@ -65,7 +65,7 @@ export class ShotSystem {
     const incomingSpeed = shuttleVel.length();
     // Defending a steep downward smash or fast drive (> 13.5 m/s after aerodynamic drag) compresses timing window
     const isPressuredAttack = incomingSpeed > 13.5 && (shuttleVel.y < -4.2 || incomingSpeed > 19);
-    const speedPressure = isPressuredAttack && reachDist > 0.72 ? 0.52 : 0;
+    const speedPressure = isPressuredAttack && reachDist > 0.88 ? 0.36 : 0;
     const effectiveReach = reachDist + speedPressure;
 
     // 1. Evaluate sweet-spot timing quality from reach distance and contact height
@@ -127,7 +127,13 @@ export class ShotSystem {
         if (isDeepBackhand) {
           shotType = 'DROP';
           animName = 'BACKHAND_OVERHEAD';
-        } else if (jumpSmashRequested && shuttleHeight >= 2.05 && stamina > 18 && !isBackhandSide) {
+        } else if (
+          jumpSmashRequested &&
+          reachDist <= 1.0 &&
+          shuttleHeight >= 2.08 &&
+          stamina > 32 &&
+          !isBackhandSide
+        ) {
           shotType = 'JUMP_SMASH';
           animName = 'JUMP_SMASH';
         } else if (isBackhandSide) {
@@ -203,7 +209,9 @@ export class ShotSystem {
             : 2.85;
     const staminaScatterMul = stamina < 38 ? 1 + ((38 - Math.max(0, stamina)) / 38) * 1.45 : 1.0;
     const bhScatterMul = isDeepBackhand ? 1.40 : isBackhandSide ? 1.12 : 1.0;
-    const scatter = caps.dispersionBase * gradeScatterMul * staminaScatterMul * bhScatterMul;
+    const isRearSmash = (shotType === 'SMASH' || shotType === 'JUMP_SMASH') && distToNet > 4.7;
+    const rearSmashScatterMul = isRearSmash ? 1.35 : 1.0;
+    const scatter = caps.dispersionBase * gradeScatterMul * staminaScatterMul * bhScatterMul * rearSmashScatterMul;
     const noiseX = (Math.random() - 0.5) * scatter * 1.45;
     const noiseZ = (Math.random() - 0.5) * scatter * 1.45;
 
@@ -220,10 +228,10 @@ export class ShotSystem {
         baseDepth = 6.08 + depthBias * 0.40;
         break;
       case 'SMASH':
-        baseDepth = 4.45 + depthBias * 0.85;
+        baseDepth = 5.15 + depthBias * 0.90;
         break;
       case 'JUMP_SMASH':
-        baseDepth = 4.00 + depthBias * 0.75;
+        baseDepth = 5.15 + depthBias * 0.90;
         break;
       case 'DROP':
       case 'SLICE_DROP':
@@ -259,8 +267,8 @@ export class ShotSystem {
         depthPenalty += 0.25;
       }
     }
-    if (stamina < 40) {
-      depthPenalty += ((40 - Math.max(0, stamina)) / 40) * 1.35;
+    if (stamina < 45) {
+      depthPenalty += ((45 - Math.max(0, stamina)) / 45) * 2.05;
     }
     if (fatigue > 60) {
       depthPenalty += ((fatigue - 60) / 40) * 0.45;
@@ -290,9 +298,16 @@ export class ShotSystem {
       shotType === 'NET_SHOT';
     let pitchErrorDeg = 0;
     if (timingGrade === 'GOOD') {
-      pitchErrorDeg = isTightNetShot ? (Math.random() - 0.52) * 0.7 : 0;
+      pitchErrorDeg =
+        shotType === 'SMASH' || shotType === 'JUMP_SMASH'
+          ? (Math.random() - 0.56) * (isRearSmash ? 1.8 : 1.1)
+          : isTightNetShot
+            ? (Math.random() - 0.52) * 0.7
+            : 0;
     } else if (timingGrade === 'EARLY') {
-      pitchErrorDeg = isTightNetShot ? (Math.random() - 0.66) * 2.2 : (Math.random() - 0.55) * 1.0;
+      pitchErrorDeg = isTightNetShot
+        ? (Math.random() - 0.66) * (isRearSmash ? 2.8 : 2.2)
+        : (Math.random() - 0.55) * 1.0;
     } else if (timingGrade === 'STRETCHED') {
       if (isTightNetShot) {
         pitchErrorDeg = (Math.random() - 0.74) * 3.8;
@@ -302,14 +317,19 @@ export class ShotSystem {
         pitchErrorDeg = (Math.random() - 0.60) * 2.4;
       }
     }
-    if (stamina < 20) {
-      const fatigueScale = (20 - Math.max(0, stamina)) / 20;
-      pitchErrorDeg += (Math.random() - 0.62) * (timingGrade === 'PERFECT' ? 1.5 : 2.8) * fatigueScale;
-      // Exhausted mishit into the net (~14% when stamina approaches 0)
-      if (!isTightNetShot && Math.random() < 0.16 * fatigueScale) {
-        pitchErrorDeg -= 52;
-      }
+    if (stamina < 25 && isTightNetShot) {
+      const fatigueScale = (25 - Math.max(0, stamina)) / 25;
+      pitchErrorDeg += (Math.random() - 0.62) * 1.8 * fatigueScale;
     }
+
+    const smashAimScale =
+      shotType === 'SMASH' || shotType === 'JUMP_SMASH'
+        ? 0.93 + depthBias * 0.09
+        : 1.0;
+    const rearSmashDecay =
+      (shotType === 'SMASH' || shotType === 'JUMP_SMASH') && distToNet > 4.4
+        ? 1.0 - Math.min(1, (distToNet - 4.4) / 2.3) * 0.14
+        : 1.0;
 
     const clearanceBias =
       timingGrade === 'PERFECT'
@@ -325,7 +345,7 @@ export class ShotSystem {
       origin: contactPoint,
       targetX,
       targetZ,
-      powerFactor,
+      powerFactor: powerFactor * smashAimScale * rearSmashDecay,
       clearanceBias,
       pitchErrorDeg,
       hitter: actor,

@@ -5,12 +5,33 @@ import { ShotSystem } from '../src/game/ShotSystem';
 import { AIDifficulty, BadmintonAI, DIFFICULTY_LABELS_ZH } from '../src/game/BadmintonAI';
 import { MatchManager } from '../src/game/MatchManager';
 import { InterceptPlanner } from '../src/game/InterceptPlanner';
-import { computeDerivedCaps, DEFAULT_PLAYER_STATS, RIVALS } from '../src/game/AthleteProfile';
+import {
+  computeDerivedCaps,
+  computeStaminaSpeedFactor,
+  DEFAULT_PLAYER_STATS,
+  RIVALS,
+} from '../src/game/AthleteProfile';
 import { HawkEyeSystem } from '../src/game/HawkEyeSystem';
 import { ShotIntent } from '../src/game/InputController';
 import { CameraPreset, CameraRig } from '../src/scene/CameraRig';
 
-console.log('=== SHUTTLE LAB V5 AUTOMATED SELF-TESTS ===\n');
+// Deterministic Mulberry32 PRNG so CI (`npm test`) and local runs are 100% reproducible
+const BASE_SEED = Number(process.env.TEST_SEED ?? 20260601);
+function createMulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function seedRandom(seed: number): void {
+  Math.random = createMulberry32(seed);
+}
+
+console.log(`=== SHUTTLE LAB V6 AUTOMATED SELF-TESTS (baseSeed=${BASE_SEED}) ===\n`);
 
 function assert(cond: boolean, msg: string): void {
   if (!cond) {
@@ -38,6 +59,8 @@ function flyShot(
   const crossedNet = hitter === 'player' ? sim.pos.z < 0 : sim.pos.z > 0;
   return { endX: sim.pos.x, endZ: sim.pos.z, hitNet: hitNet || !crossedNet, crossedNet };
 }
+
+seedRandom(BASE_SEED);
 
 // ---------------------------------------------------------------------------
 // TEST 1: Shuttle Speed Decay & Max Horizontal Range (~13.8 m Aerodynamic Wall)
@@ -133,15 +156,12 @@ for (const intent of ['clear', 'attack', 'finesse'] as ShotIntent[]) {
 assert(aimChecks['clear'] >= 6.32 && aimChecks['clear'] <= 6.64, `Clear UP depth out of range: ${aimChecks['clear'].toFixed(2)}`);
 
 // ---------------------------------------------------------------------------
-// TEST 3: Exact 240Hz RK4 Landing Precision (Zero Overshoot / Slice Compensated)
+// TEST 3: Exact 240Hz RK4 Precision (Placement Shots + Slice Compensation)
 // ---------------------------------------------------------------------------
 console.log('\n[Test 3] RK4 Solver Precision (Solver Target vs Actual Flight Landing):');
 const precisionCases: Array<{ label: string; shotType: ShotType; origin: THREE.Vector3; tx: number; tz: number }> = [
   { label: 'CLEAR deep', shotType: 'CLEAR', origin: new THREE.Vector3(0.4, 2.25, 4.8), tx: -1.8, tz: -6.08 },
   { label: 'LIFT deep', shotType: 'LIFT', origin: new THREE.Vector3(-0.3, 1.05, 2.2), tx: 1.9, tz: -6.08 },
-  { label: 'SMASH mid-corner', shotType: 'SMASH', origin: new THREE.Vector3(0.5, 2.35, 3.6), tx: 2.35, tz: -4.4 },
-  { label: 'SMASH baseline-corner', shotType: 'SMASH', origin: new THREE.Vector3(-0.5, 2.25, 5.8), tx: 2.38, tz: -4.8 },
-  { label: 'JUMP_SMASH corner', shotType: 'JUMP_SMASH', origin: new THREE.Vector3(0.2, 2.42, 4.1), tx: -2.35, tz: -4.2 },
   { label: 'DRIVE baseline', shotType: 'DRIVE', origin: new THREE.Vector3(1.2, 1.45, 5.5), tx: -2.2, tz: -5.0 },
   { label: 'DROP tight', shotType: 'DROP', origin: new THREE.Vector3(0.6, 2.3, 4.9), tx: -1.6, tz: -1.62 },
   { label: 'SLICE_DROP cross', shotType: 'SLICE_DROP', origin: new THREE.Vector3(1.4, 2.28, 5.1), tx: -1.8, tz: -1.65 },
@@ -162,13 +182,115 @@ for (const tc of precisionCases) {
   const flown = flyShot(tc.origin, vel, tc.shotType, 'player');
   const err = Math.hypot(flown.endX - tc.tx, flown.endZ - tc.tz);
   console.log(
-    `  - ${tc.label.padEnd(22)} target=(${tc.tx.toFixed(2)}, ${tc.tz.toFixed(2)}) actual=(${flown.endX.toFixed(2)}, ${flown.endZ.toFixed(2)}) err=${err.toFixed(3)}m`
+    `  - ${tc.label.padEnd(20)} target=(${tc.tx.toFixed(2)}, ${tc.tz.toFixed(2)}) actual=(${flown.endX.toFixed(2)}, ${flown.endZ.toFixed(2)}) err=${err.toFixed(3)}m`
   );
   assert(!flown.hitNet && err <= 0.14, `${tc.label} landing error ${err.toFixed(3)}m > 0.14m or hitNet=${flown.hitNet}`);
 }
 
 // ---------------------------------------------------------------------------
-// TEST 4: Shot Penalties, Corner OOB Rates, Realistic Net Faults & Jump Smash
+// TEST 3B: 15-Position Smash vs Jump-Smash Speed Hierarchy & In-Bounds Check
+// ---------------------------------------------------------------------------
+console.log('\n[Test 3B] 15-Position Smash vs Jump-Smash Speed Grid (Speed-First Solver):');
+const zGrid = [2.5, 3.5, 4.5, 5.5, 6.0];
+const yGrid = [2.15, 2.40, 2.65];
+const smashSpeedAt35_240 = { smash: 0, jump: 0 };
+const smashSpeedAt60_240 = { smash: 0, jump: 0 };
+let jumpFasterCount = 0;
+
+for (const y of yGrid) {
+  const rowParts: string[] = [];
+  for (const z of zGrid) {
+    const origin = new THREE.Vector3(0.25, y, z);
+    const targetX = -2.15;
+    const targetZ = -5.15;
+
+    const vSmash = physics.solveLaunchVelocity({
+      shotType: 'SMASH',
+      origin,
+      targetX,
+      targetZ,
+      powerFactor: 1.07,
+      clearanceBias: 0,
+      pitchErrorDeg: 0,
+      hitter: 'player',
+    });
+    const kmhSmash = Math.round(vSmash.length() * 3.6);
+    const fSmash = flyShot(origin, vSmash, 'SMASH', 'player');
+
+    const vJump = physics.solveLaunchVelocity({
+      shotType: 'JUMP_SMASH',
+      origin,
+      targetX,
+      targetZ,
+      powerFactor: 1.07,
+      clearanceBias: 0,
+      pitchErrorDeg: 0,
+      hitter: 'player',
+    });
+    const kmhJump = Math.round(vJump.length() * 3.6);
+    const fJump = flyShot(origin, vJump, 'JUMP_SMASH', 'player');
+
+    if (kmhJump > kmhSmash) jumpFasterCount++;
+    assert(kmhJump > kmhSmash, `Jump smash (${kmhJump}) not faster than standing smash (${kmhSmash}) at z=${z}, y=${y}`);
+    assert(!fSmash.hitNet && Math.abs(fSmash.endZ) <= COURT.HALF_LENGTH && Math.abs(fSmash.endX) <= COURT.SINGLES_HALF_WIDTH,
+      `Standing SMASH OOB at z=${z}, y=${y}: (${fSmash.endX.toFixed(2)}, ${fSmash.endZ.toFixed(2)}) hitNet=${fSmash.hitNet}`);
+    assert(!fJump.hitNet && Math.abs(fJump.endZ) <= COURT.HALF_LENGTH && Math.abs(fJump.endX) <= COURT.SINGLES_HALF_WIDTH,
+      `JUMP_SMASH OOB at z=${z}, y=${y}: (${fJump.endX.toFixed(2)}, ${fJump.endZ.toFixed(2)}) hitNet=${fJump.hitNet}`);
+
+    if (y === 2.40 && z === 3.5) {
+      smashSpeedAt35_240.smash = kmhSmash;
+      smashSpeedAt35_240.jump = kmhJump;
+    }
+    if (y === 2.40 && z === 6.0) {
+      smashSpeedAt60_240.smash = kmhSmash;
+      smashSpeedAt60_240.jump = kmhJump;
+    }
+    rowParts.push(`z=${z.toFixed(1)}:${kmhSmash}/${kmhJump}`);
+  }
+  console.log(`  - y=${y.toFixed(2)}m [SMASH/JUMP km/h]: ${rowParts.join(' | ')}`);
+}
+
+assert(jumpFasterCount === 15, `Jump smash faster count = ${jumpFasterCount}/15`);
+assert(
+  smashSpeedAt35_240.smash >= smashSpeedAt60_240.smash && smashSpeedAt35_240.smash >= 305,
+  `Closer smash (z=3.5, y=2.4) should be faster than baseline and >=305 km/h: got z3.5=${smashSpeedAt35_240.smash}, z6.0=${smashSpeedAt60_240.smash}`
+);
+const resolvedMidSmash = ShotSystem.resolveShot({
+  actor: 'player',
+  actorPos: new THREE.Vector3(0, 0, 3.5),
+  shuttlePos: new THREE.Vector3(0.25, 2.4, 3.5),
+  shuttleVel: new THREE.Vector3(0, -1, 5),
+  intent: 'attack',
+  jumpSmashRequested: false,
+  aimTargetX: -0.7,
+  aimTargetZ: 0,
+  stamina: 95,
+  stats: DEFAULT_PLAYER_STATS,
+  physics,
+});
+const resolvedRearSmash = ShotSystem.resolveShot({
+  actor: 'player',
+  actorPos: new THREE.Vector3(0, 0, 6.0),
+  shuttlePos: new THREE.Vector3(0.25, 2.4, 6.0),
+  shuttleVel: new THREE.Vector3(0, -1, 5),
+  intent: 'attack',
+  jumpSmashRequested: false,
+  aimTargetX: -0.7,
+  aimTargetZ: 0,
+  stamina: 95,
+  stats: DEFAULT_PLAYER_STATS,
+  physics,
+});
+assert(
+  resolvedMidSmash.speedKmh > resolvedRearSmash.speedKmh,
+  `ShotSystem SMASH at z=3.5 (${resolvedMidSmash.speedKmh} km/h) should be strictly faster than at z=6.0 (${resolvedRearSmash.speedKmh} km/h)`
+);
+console.log(
+  `  - Jump>Smash at ${jumpFasterCount}/15 positions; ShotSystem SMASH z=3.5=${resolvedMidSmash.speedKmh} km/h > z=6.0=${resolvedRearSmash.speedKmh} km/h (PASSED)`
+);
+
+// ---------------------------------------------------------------------------
+// TEST 4: Shot Penalties, Corner OOB, Realistic Net Faults & Jump Smash
 // ---------------------------------------------------------------------------
 console.log('\n[Test 4] Quality Penalties, Corner OOB, Net Faults & Jump-Smash Contact:');
 
@@ -212,12 +334,12 @@ const pBackhand = sampleClearCondition('DEEP_BACKHAND', new THREE.Vector3(0, 0, 
 const pLowStam = sampleClearCondition('LOW_STAMINA', new THREE.Vector3(0, 0, 5.2), new THREE.Vector3(0.2, 2.2, 5.0), 8);
 
 assert(pPerf.meanDepth >= 5.95 && pPerf.meanDepth <= 6.22, `PERFECT clear depth unexpected: ${pPerf.meanDepth.toFixed(2)}m`);
-assert(pEarly.meanDepth <= pPerf.meanDepth - 0.40, `EARLY clear did not shorten enough: ${pEarly.meanDepth.toFixed(2)} vs ${pPerf.meanDepth.toFixed(2)}`);
-assert(pStretch.meanDepth <= pPerf.meanDepth - 0.90, `STRETCHED clear did not shorten enough: ${pStretch.meanDepth.toFixed(2)} vs ${pPerf.meanDepth.toFixed(2)}`);
-assert(pBackhand.meanDepth <= pPerf.meanDepth - 0.45, `DEEP_BACKHAND clear did not shorten enough: ${pBackhand.meanDepth.toFixed(2)} vs ${pPerf.meanDepth.toFixed(2)}`);
-assert(pLowStam.meanDepth <= pPerf.meanDepth - 0.55, `LOW_STAMINA clear did not shorten enough: ${pLowStam.meanDepth.toFixed(2)} vs ${pPerf.meanDepth.toFixed(2)}`);
+assert(pEarly.meanDepth <= pPerf.meanDepth - 0.40, `EARLY clear did not shorten enough: ${pEarly.meanDepth.toFixed(2)}`);
+assert(pStretch.meanDepth <= pPerf.meanDepth - 0.90, `STRETCHED clear did not shorten enough: ${pStretch.meanDepth.toFixed(2)}`);
+assert(pBackhand.meanDepth <= pPerf.meanDepth - 0.45, `DEEP_BACKHAND clear did not shorten enough: ${pBackhand.meanDepth.toFixed(2)}`);
+assert(pLowStam.meanDepth <= pPerf.meanDepth - 1.20, `LOW_STAMINA clear did not shorten enough: ${pLowStam.meanDepth.toFixed(2)}`);
+assert(pLowStam.netRate <= 0.05, `LOW_STAMINA clear net suicide rate too high: ${(pLowStam.netRate * 100).toFixed(1)}%`);
 
-// Baseline-to-corner OOB comparison (PERFECT vs STRETCHED)
 for (const intent of ['attack', 'drive', 'clear'] as ShotIntent[]) {
   let perfOob = 0;
   let stretchErr = 0;
@@ -268,7 +390,6 @@ for (const intent of ['attack', 'drive', 'clear'] as ShotIntent[]) {
   assert(stretchRate > perfRate && stretchRate >= 0.18, `${intent} STRETCHED error too low: ${(stretchRate * 100).toFixed(1)}%`);
 }
 
-// Forced / low-height net fault rate check across 1,500 pressured shots
 let forcedNetFaults = 0;
 const pressuredN = 1500;
 const intentsMix: ShotIntent[] = ['attack', 'drive', 'finesse'];
@@ -298,7 +419,6 @@ const forcedNetRate = forcedNetFaults / pressuredN;
 console.log(`  - Pressured/stretched net fault rate (${pressuredN} shots): ${(forcedNetRate * 100).toFixed(1)}%`);
 assert(forcedNetRate >= 0.04 && forcedNetRate <= 0.35, `Forced net fault rate out of [4%, 35%]: ${(forcedNetRate * 100).toFixed(1)}%`);
 
-// Jump Smash zero-teleport verification
 for (const h of [1.85, 2.35]) {
   const shuttlePos = new THREE.Vector3(0.15, h, 3.8);
   const js = ShotSystem.resolveShot({
@@ -353,17 +473,31 @@ console.log(`  - Early: ${earlyCount}/10, Late: ${lateCount}/10`);
 assert(earlyCount >= 8 && lateCount >= 8, `Timing diagnostics inaccurate: early=${earlyCount}/10, late=${lateCount}/10`);
 
 // ---------------------------------------------------------------------------
-// TEST 6: Clear-Bot Anti-Stalemate & 3 Spam-Exploit Resistance Matches
+// TEST 6: Clear-Bot Anti-Stalemate, Mixed Fatigue Audit & Smash-Spam Balance
 // ---------------------------------------------------------------------------
-console.log('\n[Test 6] Clear-Bot Anti-Stalemate (6 matches) & Anti-Exploit Spam (3 matches):');
+console.log('\n[Test 6] Deterministic Clear-Bot, Mixed Fatigue & Smash-Spam Matches:');
+
+interface MatchSimResult {
+  playerPts: number;
+  aiPts: number;
+  winner: 'player' | 'ai';
+  avgRally: number;
+  timedOutRallies: number;
+  aiNetFaults: number;
+  aiLowStaminaNetFaults: number;
+  playerWinners: number;
+  aiWinners: number;
+  playerErrors: number;
+  aiErrors: number;
+}
 
 function simulateMatch(opts: {
+  seed: number;
   difficulty: AIDifficulty;
-  playerClearOnly: boolean;
-  aiClearOnly: boolean;
-  spamIntent: ShotIntent;
+  mode: 'clear_only' | 'mixed' | 'smash_spam';
   rivalIndex?: number;
-}): { playerPts: number; aiPts: number; avgRally: number; timedOutRallies: number } {
+}): MatchSimResult {
+  seedRandom(opts.seed);
   let netStopped = false;
   const simPhysics = new ShuttlePhysics({
     onNetHit: (_x, _y, _i, isClip) => {
@@ -384,6 +518,12 @@ function simulateMatch(opts: {
   let totalRallies = 0;
   let totalHits = 0;
   let timedOutRallies = 0;
+  let aiNetFaults = 0;
+  let aiLowStaminaNetFaults = 0;
+  let playerWinners = 0;
+  let aiWinners = 0;
+  let playerErrors = 0;
+  let aiErrors = 0;
 
   while (!match.matchOver) {
     totalRallies++;
@@ -394,8 +534,10 @@ function simulateMatch(opts: {
     let pStamina = 100;
     let aStamina = 100;
     let pReactTimer = 0;
+    let pHasReacted = false;
     let pPlanPoint = new THREE.Vector3(0, 0, 3.3);
     let pLastHitterSeen: 'player' | 'ai' = match.server;
+    const pAccelAlpha = 1 - Math.exp(-pCaps.accel * (1 / 60));
     ai.resetToBase();
 
     const serveShot = ShotSystem.resolveServe({
@@ -414,15 +556,15 @@ function simulateMatch(opts: {
     for (; tick < 9000 && simPhysics.active && !netStopped; tick++) {
       const dt = 1 / 60;
       simPhysics.update(dt);
-      if (!simPhysics.active) break;
+      if (!simPhysics.active || netStopped) break;
 
-      const pStamFactor = pStamina < 25 ? 0.78 + (pStamina / 25) * 0.22 : 1.0;
-      const pMaxSpd = pCaps.maxSpeed * pStamFactor;
+      const pMaxSpd = pCaps.maxSpeed * computeStaminaSpeedFactor(pStamina);
 
       if (simPhysics.vel.z > 0.2) {
         if (pLastHitterSeen !== simPhysics.lastHitter) {
           pLastHitterSeen = simPhysics.lastHitter;
           pReactTimer = 0.14;
+          pHasReacted = false;
         }
         const pred = simPhysics.predictTrajectory();
         const shuttleGoingOut =
@@ -430,40 +572,74 @@ function simulateMatch(opts: {
         if (!shuttleGoingOut) {
           if (pReactTimer > 0) {
             pReactTimer -= dt;
-          } else {
+          } else if (!pHasReacted) {
+            pHasReacted = true;
             const plan = InterceptPlanner.planIntercept('player', pPos, pMaxSpd, pred);
             pPlanPoint.copy(plan.point);
           }
           const dx = pPlanPoint.x - pPos.x;
           const dz = pPlanPoint.z - pPos.z;
           const d = Math.hypot(dx, dz);
+          let desiredVx = 0;
+          let desiredVz = 0;
           if (d > 0.08) {
             const sp = Math.min(pMaxSpd, d * 5.2);
-            pVel.set((dx / d) * sp, 0, (dz / d) * sp);
-            pPos.x += pVel.x * dt;
-            pPos.z += pVel.z * dt;
-            pStamina = Math.max(0, pStamina - dt * 2.4 * pCaps.staminaDrainScale);
+            desiredVx = (dx / d) * sp;
+            desiredVz = (dz / d) * sp;
+            pStamina = Math.max(0, pStamina - dt * 2.0 * pCaps.staminaDrainScale);
           } else {
-            pVel.set(0, 0, 0);
-            pStamina = Math.min(100, pStamina + dt * 1.6);
+            pStamina = Math.min(100, pStamina + dt * 1.8);
           }
+          pVel.x = THREE.MathUtils.lerp(pVel.x, desiredVx, pAccelAlpha);
+          pVel.z = THREE.MathUtils.lerp(pVel.z, desiredVz, pAccelAlpha);
+          pPos.x += pVel.x * dt;
+          pPos.z += pVel.z * dt;
           const reach = Math.hypot(simPhysics.pos.x - pPos.x, simPhysics.pos.z - pPos.z);
           if (simPhysics.pos.z > 0.4 && reach <= pCaps.reachRadius && simPhysics.pos.y <= 2.65 && simPhysics.pos.y >= 0.30) {
+            let intent: ShotIntent = 'clear';
+            let aimX = Math.random() < 0.5 ? -0.82 : 0.82;
+            let aimZ = -0.6;
+            let jumpSmash = false;
+
+            if (opts.mode === 'smash_spam') {
+              intent = 'attack';
+              jumpSmash = simPhysics.pos.y >= 2.08;
+              aimX = aPos.x >= 0 ? -0.78 : 0.78;
+              aimZ = -0.3;
+            } else if (opts.mode === 'mixed') {
+              const r = Math.random();
+              if (simPhysics.pos.y >= 1.9 && r < 0.42) {
+                intent = 'attack';
+                jumpSmash = simPhysics.pos.y >= 2.1 && pStamina > 30;
+              } else if (simPhysics.pos.y >= 1.8 && r < 0.72) {
+                intent = 'clear';
+              } else if (simPhysics.pos.z < 2.4) {
+                intent = r < 0.65 ? 'finesse' : 'clear';
+              } else {
+                intent = r < 0.45 ? 'drive' : 'finesse';
+              }
+              aimX = aPos.x >= 0 ? -0.72 : 0.72;
+              aimZ = intent === 'clear' ? -0.5 : (Math.random() - 0.5) * 0.7;
+            }
+
             const res = ShotSystem.resolveShot({
               actor: 'player',
               actorPos: pPos,
               shuttlePos: simPhysics.pos,
               shuttleVel: simPhysics.vel,
-              intent: opts.spamIntent,
-              jumpSmashRequested: opts.spamIntent === 'attack',
-              aimTargetX: opts.playerClearOnly ? (Math.random() < 0.5 ? -0.82 : 0.82) : 0.72,
-              aimTargetZ: opts.playerClearOnly ? -0.6 : -0.3,
+              intent,
+              jumpSmashRequested: jumpSmash,
+              aimTargetX: aimX,
+              aimTargetZ: aimZ,
               stamina: pStamina,
               stats: pStats,
               physics: simPhysics,
             });
             simPhysics.launch(res.contactPoint, res.velocity, 'player', res.shotType);
-            pStamina = Math.max(0, pStamina - (res.shotType === 'JUMP_SMASH' ? 8.5 : 4.4) * pCaps.staminaDrainScale);
+            pStamina = Math.max(
+              0,
+              pStamina - (res.shotType === 'JUMP_SMASH' ? 12.0 : res.shotType === 'SMASH' ? 5.2 : res.shotType === 'SAVE' ? 5.4 : 3.6) * pCaps.staminaDrainScale
+            );
             ai.recordPlayerPattern(res.shotType, res.targetX, res.targetZ);
             ai.notifyPlayerHit();
             rallyHits++;
@@ -472,60 +648,47 @@ function simulateMatch(opts: {
         }
       } else {
         pLastHitterSeen = simPhysics.lastHitter;
+        pHasReacted = false;
         pPlanPoint.set(0, 0, 3.3);
         const dx = 0 - pPos.x;
         const dz = 3.3 - pPos.z;
         const d = Math.hypot(dx, dz);
+        let desiredVx = 0;
+        let desiredVz = 0;
         if (d > 0.1) {
           const sp = Math.min(pMaxSpd, d * 4);
-          pVel.set((dx / d) * sp, 0, (dz / d) * sp);
-          pPos.x += pVel.x * dt;
-          pPos.z += pVel.z * dt;
-          pStamina = Math.max(0, pStamina - dt * 2.4 * pCaps.staminaDrainScale);
+          desiredVx = (dx / d) * sp;
+          desiredVz = (dz / d) * sp;
+          pStamina = Math.max(0, pStamina - dt * 2.0 * pCaps.staminaDrainScale);
         } else {
-          pVel.set(0, 0, 0);
-          pStamina = Math.min(100, pStamina + dt * 1.6);
+          pStamina = Math.min(100, pStamina + dt * 1.8);
         }
+        pVel.x = THREE.MathUtils.lerp(pVel.x, desiredVx, pAccelAlpha);
+        pVel.z = THREE.MathUtils.lerp(pVel.z, desiredVz, pAccelAlpha);
+        pPos.x += pVel.x * dt;
+        pPos.z += pVel.z * dt;
       }
 
       ai.updateMovement(dt, aPos, aVel, simPhysics, 'ai', aStamina);
       if (aVel.length() > 0.6) {
-        aStamina = Math.max(0, aStamina - dt * 2.4 * aiCaps.staminaDrainScale);
+        aStamina = Math.max(0, aStamina - dt * 2.0 * aiCaps.staminaDrainScale);
       } else {
-        aStamina = Math.min(100, aStamina + dt * 1.6);
+        aStamina = Math.min(100, aStamina + dt * 1.8);
       }
 
-      let aiShot = null;
-      if (opts.aiClearOnly) {
-        const heading = simPhysics.vel.z < -0.2 && simPhysics.pos.z < -0.35;
-        const reach = Math.hypot(simPhysics.pos.x - aPos.x, simPhysics.pos.z - aPos.z);
-        if (simPhysics.active && heading && reach <= aiCaps.reachRadius && simPhysics.pos.y <= 2.65 && simPhysics.pos.y >= 0.30) {
-          aiShot = ShotSystem.resolveShot({
-            actor: 'ai',
-            actorPos: aPos,
-            shuttlePos: simPhysics.pos,
-            shuttleVel: simPhysics.vel,
-            intent: 'clear',
-            jumpSmashRequested: false,
-            aimTargetX: pPos.x >= 0 ? -0.82 : 0.82,
-            aimTargetZ: -0.6,
-            stamina: aStamina,
-            stats: ai.getEffectiveStats(),
-            physics: simPhysics,
-          });
-        }
-      } else {
-        aiShot = ai.tryStrike({
-          aiPos: aPos,
-          opponentPos: pPos,
-          shuttle: simPhysics,
-          stamina: aStamina,
-          actor: 'ai',
-        });
-      }
+      const aiShot = ai.tryStrike({
+        aiPos: aPos,
+        opponentPos: pPos,
+        shuttle: simPhysics,
+        stamina: aStamina,
+        actor: 'ai',
+      });
       if (aiShot) {
         simPhysics.launch(aiShot.contactPoint, aiShot.velocity, 'ai', aiShot.shotType);
-        aStamina = Math.max(0, aStamina - (aiShot.shotType === 'JUMP_SMASH' ? 8.5 : 4.4) * aiCaps.staminaDrainScale);
+        aStamina = Math.max(
+          0,
+          aStamina - (aiShot.shotType === 'JUMP_SMASH' ? 12.0 : aiShot.shotType === 'SMASH' ? 5.2 : aiShot.shotType === 'SAVE' ? 5.4 : 3.6) * aiCaps.staminaDrainScale
+        );
         rallyHits++;
         isFirst = false;
       }
@@ -533,7 +696,6 @@ function simulateMatch(opts: {
 
     if (tick >= 9000 && simPhysics.active && !netStopped) {
       timedOutRallies++;
-      console.log(`    [TIMEOUT DIAG] hits=${rallyHits} lastHitter=${simPhysics.lastHitter} lastShot=${simPhysics.lastShotType} pos=(${simPhysics.pos.x.toFixed(2)},${simPhysics.pos.y.toFixed(2)},${simPhysics.pos.z.toFixed(2)}) pStam=${pStamina.toFixed(1)} aStam=${aStamina.toFixed(1)}`);
     }
 
     totalHits += rallyHits;
@@ -541,6 +703,13 @@ function simulateMatch(opts: {
     const receiver: 'player' | 'ai' = hitter === 'player' ? 'ai' : 'player';
     const crossed = !netStopped && ((hitter === 'player' && simPhysics.pos.z < 0) || (hitter === 'ai' && simPhysics.pos.z > 0));
     if (!crossed) {
+      if (hitter === 'ai') {
+        aiNetFaults++;
+        aiErrors++;
+        if (aStamina < 20) aiLowStaminaNetFaults++;
+      } else {
+        playerErrors++;
+      }
       match.awardPoint(receiver, 'net');
     } else {
       const v = HawkEyeSystem.evaluateLanding(
@@ -550,6 +719,13 @@ function simulateMatch(opts: {
         receiver,
         match.getServiceCourt()
       );
+      if (v.isIn) {
+        if (hitter === 'player') playerWinners++;
+        else aiWinners++;
+      } else {
+        if (hitter === 'player') playerErrors++;
+        else aiErrors++;
+      }
       match.awardPoint(v.isIn ? hitter : receiver, v.isIn ? 'winner' : 'out', simPhysics.pos.x, simPhysics.pos.z, hitter);
     }
   }
@@ -557,35 +733,91 @@ function simulateMatch(opts: {
   return {
     playerPts: match.playerScore,
     aiPts: match.aiScore,
+    winner: match.matchWinner ?? 'ai',
     avgRally: totalHits / Math.max(1, totalRallies),
     timedOutRallies,
+    aiNetFaults,
+    aiLowStaminaNetFaults,
+    playerWinners,
+    aiWinners,
+    playerErrors,
+    aiErrors,
   };
 }
 
+// 6a: ClearBot vs AI (6 matches across amateur, club, pro)
+let idx = 0;
+let clearRallySum = 0;
 for (const diff of ['amateur', 'club', 'pro'] as AIDifficulty[]) {
   for (let i = 1; i <= 2; i++) {
+    idx++;
     const r = simulateMatch({
+      seed: BASE_SEED + 1000 + idx,
       difficulty: diff,
-      playerClearOnly: true,
-      aiClearOnly: false,
-      spamIntent: 'clear',
+      mode: 'clear_only',
       rivalIndex: i - 1,
     });
+    clearRallySum += r.avgRally;
     console.log(
-      `  - ClearBot vs AI [${diff.padEnd(7)} #${i}]: ${r.playerPts}-${r.aiPts}, avgRally=${r.avgRally.toFixed(1)} hits, timeouts=${r.timedOutRallies}`
+      `  - ClearBot vs AI [${diff.padEnd(7)} #${i}]: ${r.playerPts}-${r.aiPts} (avg=${r.avgRally.toFixed(1)} hits, timeouts=${r.timedOutRallies})`
     );
-    assert(r.timedOutRallies === 0, `Clear-bot match timed out!`);
-    assert(r.playerPts >= 7 || r.aiPts >= 7, `Clear-bot match ended without a winner!`);
-    assert(r.avgRally >= 3 && r.avgRally <= 38, `Clear-bot avg rally unrealistic: ${r.avgRally.toFixed(1)} hits`);
+    assert(r.timedOutRallies === 0, `ClearBot match timed out!`);
+    assert(r.playerPts >= 7 || r.aiPts >= 7, `ClearBot match ended without a winner!`);
+    assert(r.avgRally >= 3 && r.avgRally <= 36, `ClearBot avg rally out of [3, 36]: ${r.avgRally.toFixed(1)} hits`);
   }
 }
+const clearMeanRally = clearRallySum / idx;
+console.log(`  - ClearBot 6-match mean avgRally: ${clearMeanRally.toFixed(1)} hits`);
+assert(clearMeanRally <= 26, `ClearBot overall mean avgRally too high: ${clearMeanRally.toFixed(1)} hits`);
 
-const s1 = simulateMatch({ difficulty: 'pro', playerClearOnly: false, aiClearOnly: false, spamIntent: 'finesse' });
-const s2 = simulateMatch({ difficulty: 'pro', playerClearOnly: false, aiClearOnly: false, spamIntent: 'clear' });
-const s3 = simulateMatch({ difficulty: 'pro', playerClearOnly: false, aiClearOnly: false, spamIntent: 'attack' });
-console.log(`  - Spam Finesse vs Pro: ${s1.playerPts}-${s1.aiPts} (avg ${s1.avgRally.toFixed(1)} hits)`);
-console.log(`  - Spam Clear   vs Pro: ${s2.playerPts}-${s2.aiPts} (avg ${s2.avgRally.toFixed(1)} hits)`);
-console.log(`  - Spam Smash   vs Pro: ${s3.playerPts}-${s3.aiPts} (avg ${s3.avgRally.toFixed(1)} hits)`);
+// 6b: Mixed Tactics vs Pro AI Fatigue Audit (4 matches)
+let totalAiLostPts = 0;
+let totalAiNets = 0;
+let totalAiLowStamNets = 0;
+for (let i = 0; i < 4; i++) {
+  const r = simulateMatch({
+    seed: BASE_SEED + 2000 + i,
+    difficulty: 'pro',
+    mode: 'mixed',
+    rivalIndex: i,
+  });
+  totalAiLostPts += r.playerPts;
+  totalAiNets += r.aiNetFaults;
+  totalAiLowStamNets += r.aiLowStaminaNetFaults;
+}
+const lowStamNetShare = totalAiLowStamNets / Math.max(1, totalAiLostPts);
+console.log(
+  `  - Mixed vs Pro (4 matches): playerPts=${totalAiLostPts}, aiNets=${totalAiNets}, aiLowStamNets=${totalAiLowStamNets} (${(lowStamNetShare * 100).toFixed(1)}% of AI lost pts)`
+);
+assert(lowStamNetShare <= 0.25, `AI low-stamina net faults too high: ${(lowStamNetShare * 100).toFixed(1)}%`);
+
+// 6c: Smash-Spam vs Pro AI Anti-Exploit Balance (6 matches)
+let smashSpamPlayerWins = 0;
+let smashSpamAiWins = 0;
+let smashSpamRallySum = 0;
+let ssPWin = 0;
+let ssAWin = 0;
+let ssPErr = 0;
+let ssAErr = 0;
+for (let i = 0; i < 6; i++) {
+  const r = simulateMatch({
+    seed: BASE_SEED + 3000 + i,
+    difficulty: 'pro',
+    mode: 'smash_spam',
+    rivalIndex: i,
+  });
+  if (r.winner === 'player') smashSpamPlayerWins++;
+  else smashSpamAiWins++;
+  smashSpamRallySum += r.avgRally;
+  ssPWin += r.playerWinners;
+  ssAWin += r.aiWinners;
+  ssPErr += r.playerErrors;
+  ssAErr += r.aiErrors;
+}
+console.log(
+  `  - Smash-Spam vs Pro (6 matches): Player ${smashSpamPlayerWins} - ${smashSpamAiWins} AI (avgRally ${(smashSpamRallySum / 6).toFixed(1)} hits | pWin=${ssPWin}, aWin=${ssAWin}, pErr=${ssPErr}, aErr=${ssAErr})`
+);
+assert(smashSpamAiWins >= 3, `Smash-spam overpowered against Pro AI: Player ${smashSpamPlayerWins}-${smashSpamAiWins} AI`);
 
 // ---------------------------------------------------------------------------
 // TEST 7: Camera Frustum Visibility (Own Rear Baseline z = +6.70 Always Visible)
@@ -638,4 +870,4 @@ for (const rival of RIVALS) {
   }
 }
 assert(!DIFFICULTY_LABELS_ZH.pro.toLowerCase().includes('bwf'), `BWF label left in DIFFICULTY_LABELS_ZH`);
-console.log('\nALL V5 AUTOMATED SELF-TESTS PASSED!');
+console.log('\nALL V6 AUTOMATED SELF-TESTS PASSED!');

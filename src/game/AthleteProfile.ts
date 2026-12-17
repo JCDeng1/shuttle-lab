@@ -30,6 +30,10 @@ export const DEFAULT_PLAYER_STATS: AthleteStats = {
   stamina: 80,
 };
 
+export function computeStaminaSpeedFactor(stamina: number): number {
+  return stamina < 38 ? 0.66 + (Math.max(0, stamina) / 38) * 0.34 : 1.0;
+}
+
 /**
  * Shared physics cap formula used identically by BOTH Player and AI.
  * Guarantees AI can never outrun or overpower a player with equal stats.

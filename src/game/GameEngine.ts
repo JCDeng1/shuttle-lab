@@ -11,7 +11,7 @@ import { InputController } from './InputController';
 import { InterceptPlanner } from './InterceptPlanner';
 import { ShotSystem, ResolvedShot, TimingGrade } from './ShotSystem';
 import { BadmintonAI, AIDifficulty } from './BadmintonAI';
-import { RIVALS, computeDerivedCaps } from './AthleteProfile';
+import { RIVALS, computeDerivedCaps, computeStaminaSpeedFactor } from './AthleteProfile';
 import { HitAuthorityArbiter } from '../network/SyncProtocol';
 import { CareerSaveData, SaveManager } from '../storage/SaveManager';
 import { HawkEyeSystem, HawkEyeVerdict } from './HawkEyeSystem';
@@ -417,7 +417,14 @@ export class GameEngine {
 
     if (actor === 'player') {
       const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
-      const baseCost = resolved.shotType === 'JUMP_SMASH' ? 8.5 : resolved.shotType === 'SAVE' ? 6.2 : 4.4;
+      const baseCost =
+        resolved.shotType === 'JUMP_SMASH'
+          ? 12.0
+          : resolved.shotType === 'SMASH'
+            ? 5.2
+            : resolved.shotType === 'SAVE'
+              ? 5.4
+              : 3.6;
       const drain = baseCost * caps.staminaDrainScale;
       this.playerStamina = Math.max(0, this.playerStamina - drain);
       this.ai.recordPlayerPattern(resolved.shotType, resolved.targetX, resolved.targetZ);
@@ -425,7 +432,14 @@ export class GameEngine {
       this.match.recordPlayerShot(resolved.shotType, resolved.speedKmh, resolved.timingGrade === 'PERFECT');
     } else {
       const aiCaps = computeDerivedCaps(this.ai.getEffectiveStats(), 0);
-      const baseCost = resolved.shotType === 'JUMP_SMASH' ? 8.5 : resolved.shotType === 'SAVE' ? 6.2 : 4.4;
+      const baseCost =
+        resolved.shotType === 'JUMP_SMASH'
+          ? 12.0
+          : resolved.shotType === 'SMASH'
+            ? 5.2
+            : resolved.shotType === 'SAVE'
+              ? 5.4
+              : 3.6;
       this.aiStamina = Math.max(0, this.aiStamina - baseCost * aiCaps.staminaDrainScale);
     }
 
@@ -580,21 +594,21 @@ export class GameEngine {
     if (moving && this.input.sprint && this.playerStamina > 5) {
       this.playerStamina = Math.max(0, this.playerStamina - dt * 14 * caps.staminaDrainScale);
     } else if (moving) {
-      this.playerStamina = Math.max(0, this.playerStamina - dt * 2.4 * caps.staminaDrainScale);
+      this.playerStamina = Math.max(0, this.playerStamina - dt * 2.0 * caps.staminaDrainScale);
     } else {
-      this.playerStamina = Math.min(100, this.playerStamina + dt * 1.6);
+      this.playerStamina = Math.min(100, this.playerStamina + dt * 1.8);
     }
 
     // Symmetrical AI movement stamina drain/recovery during active rally
     const aiMoving = this.aiVel.length() > 0.6;
     const aiCaps = computeDerivedCaps(this.ai.getEffectiveStats(), 0);
     if (aiMoving) {
-      this.aiStamina = Math.max(0, this.aiStamina - dt * 2.4 * aiCaps.staminaDrainScale);
+      this.aiStamina = Math.max(0, this.aiStamina - dt * 2.0 * aiCaps.staminaDrainScale);
     } else {
-      this.aiStamina = Math.min(100, this.aiStamina + dt * 1.6);
+      this.aiStamina = Math.min(100, this.aiStamina + dt * 1.8);
     }
 
-    const staminaFactor = this.playerStamina < 25 ? 0.78 + (this.playerStamina / 25) * 0.22 : 1.0;
+    const staminaFactor = computeStaminaSpeedFactor(this.playerStamina);
     const burstBoost = this.splitStepBurstTimer > 0 ? 1.24 : 1.0;
     const sprintBoost = this.input.sprint && this.playerStamina > 5 ? 1.20 : 1.0;
     const maxSpeed = caps.maxSpeed * staminaFactor * burstBoost * sprintBoost;

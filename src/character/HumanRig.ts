@@ -16,6 +16,27 @@ export { PLAYER_PALETTE as PLAYER_THEME, AI_PALETTE as AI_THEME };
 
 const TRAIL_SEGMENTS = 14;
 
+let sharedContactShadowTex: THREE.CanvasTexture | null = null;
+
+function getContactShadowTexture(): THREE.CanvasTexture {
+  if (sharedContactShadowTex) return sharedContactShadowTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  grad.addColorStop(0.0, 'rgba(4, 10, 20, 0.82)');
+  grad.addColorStop(0.35, 'rgba(4, 10, 20, 0.48)');
+  grad.addColorStop(0.7, 'rgba(4, 10, 20, 0.14)');
+  grad.addColorStop(1.0, 'rgba(4, 10, 20, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  sharedContactShadowTex = tex;
+  return tex;
+}
+
 /**
  * High-craft SkinnedMesh 3D Badminton Athlete Rig (~1.78m).
  * Local space convention:
@@ -75,17 +96,20 @@ export class HumanRig {
   public readonly shadowMesh: THREE.Mesh;
 
   constructor(palette: AthletePalette) {
-    // 1. Soft court ground shadow
-    const shadowGeo = new THREE.CircleGeometry(0.42, 24);
+    // 1. Soft radial contact shadow under feet (subtle grounding without competing with directional shadow)
+    const shadowGeo = new THREE.PlaneGeometry(0.86, 0.78);
     shadowGeo.rotateX(-Math.PI / 2);
     const shadowMat = new THREE.MeshBasicMaterial({
-      color: 0x040a14,
+      map: getContactShadowTexture(),
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.22,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
     this.shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
-    this.shadowMesh.position.y = 0.004;
+    this.shadowMesh.position.y = 0.003;
     this.root.add(this.shadowMesh);
 
     // 2. Assemble bind-pose Bone Hierarchy (root-space heights match AthleticMeshBuilder rings)

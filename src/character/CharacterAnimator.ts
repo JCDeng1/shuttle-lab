@@ -232,9 +232,12 @@ export class CharacterAnimator {
     this.rig.pelvis.rotation.copy(pose.pelvisRot);
 
     const airLift = Math.max(0, pose.pelvisOffset.y);
-    const shadowScale = Math.max(0.55, 1 - airLift * 0.65);
-    this.rig.shadowMesh.scale.setScalar(shadowScale);
-    (this.rig.shadowMesh.material as THREE.MeshBasicMaterial).opacity = 0.36 * shadowScale;
+    const shadowScale = Math.max(0.54, 1 - airLift * 0.55);
+    this.rig.shadowMesh.scale.set(shadowScale, 1, shadowScale);
+    (this.rig.shadowMesh.material as THREE.MeshBasicMaterial).opacity = Math.max(
+      0.06,
+      0.22 * (1 - airLift * 0.92)
+    );
 
     this.rig.spine.rotation.copy(pose.spineRot);
     this.rig.chest.rotation.copy(pose.chestRot);

@@ -20,3 +20,4 @@ const engine = new GameEngine(canvas, {
 });
 
 ui = new UIManager(hudRoot, engine);
+engine.refreshTutorialPrompt();

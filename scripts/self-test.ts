@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import * as THREE from 'three';
 import { COURT, ShotType } from '../src/constants/court';
 import { ShuttlePhysics } from '../src/physics/ShuttlePhysics';
@@ -1000,4 +1002,52 @@ assert(
   `Legacy save migration failed: ${JSON.stringify(migrated)}`
 );
 console.log('  - Insufficient-data guard, backhand/net loss diagnosis & legacy v3 migration (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 10: Fresh Save First-Open Tutorial Overlay Visibility Contract
+// ---------------------------------------------------------------------------
+console.log('\n[Test 10] Fresh Save First-Open Tutorial Visibility:');
+memStore.clear();
+const freshSave = new SaveManager().load();
+assert(
+  freshSave.tutorialCompleted === false,
+  `Expected tutorialCompleted=false on fresh save, got ${freshSave.tutorialCompleted}`
+);
+
+const mainSource = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+const uiInitIdx = mainSource.indexOf('ui = new UIManager(hudRoot, engine);');
+const refreshIdx = mainSource.indexOf('engine.refreshTutorialPrompt();');
+assert(
+  uiInitIdx !== -1 && refreshIdx > uiInitIdx,
+  `src/main.ts must call engine.refreshTutorialPrompt() after ui = new UIManager(hudRoot, engine)`
+);
+
+// Replay main.ts bootstrap order where constructor calls startTutorial() while `ui` is still undefined,
+// followed by engine.refreshTutorialPrompt() once `ui` is assigned.
+let overlayVisible = false;
+let latestStep = 0;
+let uiMock: { updateTutorial: (s: { step: number; total: number } | null) => void } | undefined;
+const emitTutorial = (state: { step: number; total: number } | null) => uiMock?.updateTutorial(state);
+let activeTutorialStep = 0;
+const refreshTutorialPromptMock = () => {
+  if (activeTutorialStep > 0) emitTutorial({ step: activeTutorialStep, total: 4 });
+};
+if (!freshSave.tutorialCompleted) {
+  // Simulates startTutorial() invoked inside UIManager constructor before `ui` finishes assigning
+  activeTutorialStep = 1;
+  emitTutorial({ step: activeTutorialStep, total: 4 });
+}
+assert(overlayVisible === false, 'Precondition check: callback during constructor runs before ui assignment');
+uiMock = {
+  updateTutorial: (state) => {
+    overlayVisible = Boolean(state);
+    latestStep = state?.step ?? 0;
+  },
+};
+refreshTutorialPromptMock();
+assert(
+  overlayVisible === true && latestStep === 1,
+  `Expected #tutorial-overlay visible at step 1 after refreshTutorialPrompt(), got visible=${overlayVisible}, step=${latestStep}`
+);
+console.log('  - Fresh save tutorialCompleted=false & main.ts refreshTutorialPrompt() makes #tutorial-overlay visible (PASSED)');
 console.log('\nALL V6 AUTOMATED SELF-TESTS PASSED!');

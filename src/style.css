@@ -242,22 +242,23 @@ body,
 
 .serve-prompt {
   position: absolute;
-  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 15;
+  bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px));
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(8, 16, 30, 0.84);
+  background: rgba(8, 16, 30, 0.88);
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(250, 204, 21, 0.45);
+  border: 1px solid rgba(250, 204, 21, 0.5);
   border-radius: 999px;
-  padding: 7px 18px;
-  font-size: 12.5px;
+  padding: 7px 16px;
+  font-size: 12px;
   font-weight: 600;
   color: #fef08a;
   white-space: nowrap;
   max-width: calc(100vw - 32px);
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   opacity: 1;
   transition: opacity 0.35s ease;
 }
@@ -651,6 +652,55 @@ body,
   gap: 6px;
 }
 
+.menu-modal-card {
+  display: flex;
+  flex-direction: column;
+  max-height: min(92vh, calc(100vh - 24px));
+}
+
+.menu-scroll-area {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.menu-footer-bar {
+  flex-shrink: 0;
+}
+
+.settings-modal-card {
+  max-width: 420px;
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  max-height: 62vh;
+  overflow-y: auto;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--glass-border);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mini-btn.off {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(148, 163, 184, 0.4);
+  color: #cbd5e1;
+}
+
 /* Mobile & Tablet Ergonomic Touch Controls */
 .touch-controls {
   position: absolute;
@@ -658,10 +708,32 @@ body,
   pointer-events: none;
 }
 
+.touch-minimap {
+  position: absolute;
+  bottom: max(18px, calc(env(safe-area-inset-bottom) + 10px));
+  left: max(16px, calc(env(safe-area-inset-left) + 10px));
+  border-radius: 14px;
+  padding: 3px;
+  background: rgba(10, 19, 34, 0.82);
+  backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+#minimap-canvas {
+  display: block;
+  width: 136px;
+  height: 156px;
+  border-radius: 10px;
+  touch-action: none;
+}
+
 .touch-joystick {
   position: absolute;
-  bottom: max(22px, env(safe-area-inset-bottom));
-  left: max(22px, env(safe-area-inset-left));
+  bottom: max(22px, calc(env(safe-area-inset-bottom) + 10px));
+  left: max(20px, calc(env(safe-area-inset-left) + 10px));
   width: 132px;
   height: 132px;
   border-radius: 50%;
@@ -686,12 +758,14 @@ body,
 
 .touch-split-btn {
   position: absolute;
-  bottom: max(168px, calc(env(safe-area-inset-bottom) + 146px));
-  left: max(30px, env(safe-area-inset-left));
+  bottom: max(168px, calc(env(safe-area-inset-bottom) + 152px));
+  left: max(26px, calc(env(safe-area-inset-left) + 12px));
+  min-width: 56px;
+  min-height: 40px;
   padding: 9px 15px;
   border-radius: 999px;
   border: 1px solid rgba(56, 189, 248, 0.55);
-  background: rgba(10, 22, 40, 0.72);
+  background: rgba(10, 22, 40, 0.78);
   color: #7dd3fc;
   font-size: 12px;
   font-weight: 800;
@@ -701,84 +775,157 @@ body,
 
 .touch-arc-pad {
   position: absolute;
-  bottom: max(18px, env(safe-area-inset-bottom));
-  right: max(18px, env(safe-area-inset-right));
-  width: 218px;
-  height: 196px;
+  bottom: max(18px, calc(env(safe-area-inset-bottom) + 10px));
+  right: max(16px, calc(env(safe-area-inset-right) + 10px));
+  width: 176px;
+  height: 164px;
   pointer-events: none;
 }
 
 .touch-shot-btn {
   position: absolute;
-  width: 68px;
-  height: 68px;
+  min-width: 58px;
+  min-height: 58px;
+  width: 64px;
+  height: 64px;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.28);
-  background: rgba(10, 20, 36, 0.78);
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  background: rgba(10, 20, 36, 0.82);
   backdrop-filter: blur(8px);
   color: #f8fafc;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 800;
-  line-height: 1.2;
+  line-height: 1.15;
   pointer-events: auto;
   touch-action: none;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.44);
+  transition: transform 0.08s ease;
+}
+
+.touch-shot-btn small {
+  font-size: 9.5px;
+  font-weight: 600;
+  opacity: 0.88;
+}
+
+.touch-shot-btn.pressed {
+  transform: scale(0.92);
+  filter: brightness(1.18);
 }
 
 .touch-shot-btn.attack {
-  right: 6px;
-  bottom: 6px;
-  width: 78px;
-  height: 78px;
-  font-size: 13px;
-  border-color: rgba(248, 113, 113, 0.75);
-  background: radial-gradient(circle at 35% 35%, rgba(220, 38, 38, 0.85), rgba(127, 29, 29, 0.85));
+  right: 4px;
+  bottom: 4px;
+  width: 76px;
+  height: 76px;
+  font-size: 13.5px;
+  border-color: rgba(248, 113, 113, 0.82);
+  background: radial-gradient(circle at 35% 35%, rgba(220, 38, 38, 0.88), rgba(127, 29, 29, 0.9));
 }
 
 .touch-shot-btn.clear {
-  right: 96px;
-  bottom: 14px;
-  border-color: rgba(56, 189, 248, 0.6);
+  right: 90px;
+  bottom: 10px;
+  border-color: rgba(56, 189, 248, 0.65);
 }
 
 .touch-shot-btn.finesse {
   right: 84px;
-  bottom: 94px;
-  border-color: rgba(16, 185, 129, 0.65);
+  bottom: 84px;
+  border-color: rgba(16, 185, 129, 0.68);
 }
 
 .touch-shot-btn.drive {
   right: 8px;
-  bottom: 98px;
-  border-color: rgba(250, 204, 21, 0.6);
+  bottom: 88px;
+  border-color: rgba(250, 204, 21, 0.65);
 }
 
-.touch-aim-hint {
-  position: absolute;
-  bottom: max(206px, calc(env(safe-area-inset-bottom) + 190px));
-  right: max(18px, env(safe-area-inset-right));
-  font-size: 11px;
-  color: rgba(248, 250, 252, 0.72);
-  background: rgba(7, 16, 30, 0.56);
-  padding: 4px 10px;
-  border-radius: 999px;
-}
-
-/* Touch-mode HUD safety across ALL viewport widths (prevents joystick/pad overlap on desktop preview) */
+/* Touch-mode HUD safety across ALL viewport widths */
 #hud-root.touch-active .player-status {
   bottom: auto;
-  top: 122px;
+  top: max(124px, calc(env(safe-area-inset-top) + 114px));
 }
 
 #hud-root.touch-active .controls-card {
   display: none !important;
 }
 
+@media (max-width: 680px) {
+  #hud-root.touch-active .serve-prompt {
+    bottom: max(196px, calc(env(safe-area-inset-bottom) + 188px));
+  }
+}
+
 @media (max-width: 1080px) {
   .lab-toolbar {
-    top: 118px;
+    top: max(118px, calc(env(safe-area-inset-top) + 108px));
     max-width: calc(100vw - 28px);
     justify-content: center;
+  }
+}
+
+@media (max-height: 500px) {
+  .menu-modal-card {
+    max-width: 720px;
+    padding: 12px 18px;
+  }
+  .menu-modal-card .modal-title {
+    font-size: 20px;
+  }
+  .menu-modal-card .menu-tabs {
+    margin-top: 8px;
+  }
+  .menu-modal-card .option-group {
+    margin-top: 10px;
+  }
+  .menu-modal-card .primary-btn {
+    margin-top: 10px;
+    padding: 10px 14px;
+    font-size: 15px;
+  }
+  .touch-minimap {
+    bottom: max(12px, calc(env(safe-area-inset-bottom) + 6px));
+    left: max(14px, calc(env(safe-area-inset-left) + 8px));
+  }
+  #minimap-canvas {
+    width: 112px;
+    height: 128px;
+  }
+  .touch-arc-pad {
+    bottom: max(10px, calc(env(safe-area-inset-bottom) + 6px));
+    right: max(14px, calc(env(safe-area-inset-right) + 8px));
+    width: 156px;
+    height: 146px;
+  }
+  .touch-shot-btn {
+    min-width: 56px;
+    min-height: 56px;
+    width: 58px;
+    height: 58px;
+    font-size: 11.5px;
+  }
+  .touch-shot-btn.attack {
+    width: 68px;
+    height: 68px;
+    right: 2px;
+    bottom: 2px;
+  }
+  .touch-shot-btn.clear {
+    right: 78px;
+    bottom: 6px;
+  }
+  .touch-shot-btn.finesse {
+    right: 74px;
+    bottom: 72px;
+  }
+  .touch-shot-btn.drive {
+    right: 6px;
+    bottom: 76px;
+  }
+  .serve-prompt {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    max-width: calc(100vw - 340px);
   }
 }
 
@@ -788,7 +935,7 @@ body,
   }
   .scoreboard {
     padding: 7px 11px;
-    min-width: 210px;
+    min-width: 204px;
   }
   .score-row {
     padding: 2px 0;
@@ -798,14 +945,17 @@ body,
     font-size: 17px;
   }
   .modal-card {
-    padding: 18px;
+    padding: 16px;
     max-height: 92vh;
     overflow-y: auto;
   }
+  .menu-modal-card {
+    overflow: hidden;
+  }
   .player-status {
     bottom: auto;
-    top: 114px;
-    width: 172px;
+    top: max(114px, calc(env(safe-area-inset-top) + 104px));
+    width: 168px;
     gap: 5px;
   }
   .status-card {

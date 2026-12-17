@@ -53,12 +53,20 @@ export class UIManager {
   private touchControlsEl!: HTMLElement;
 
   private camBtnEl!: HTMLButtonElement;
-  private assistBtnEl!: HTMLButtonElement;
-  private touchBtnEl!: HTMLButtonElement;
-  private aidBtnEl!: HTMLButtonElement;
-  private soundBtnEl!: HTMLButtonElement;
+  private settingsModalEl!: HTMLElement;
+  private settingCamBtnEl!: HTMLButtonElement;
+  private settingTouchBtnEl!: HTMLButtonElement;
+  private settingJoystickBtnEl!: HTMLButtonElement;
+  private settingAssistBtnEl!: HTMLButtonElement;
+  private settingAidBtnEl!: HTMLButtonElement;
+  private settingSoundBtnEl!: HTMLButtonElement;
+  private menuAssistBtnEl!: HTMLButtonElement;
   private orbitBtnEl!: HTMLButtonElement;
   private slowMoSelectEl!: HTMLSelectElement;
+  private touchMinimapEl!: HTMLElement;
+  private minimapCanvasEl!: HTMLCanvasElement;
+  private touchJoystickEl!: HTMLElement;
+  private touchSplitBtnEl!: HTMLElement;
 
   private bannerTimeout: number | null = null;
   private telemetryTimeout: number | null = null;
@@ -66,6 +74,7 @@ export class UIManager {
   constructor(root: HTMLElement, engine: GameEngine) {
     this.root = root;
     this.engine = engine;
+    this.selectedDiff = engine.careerData.defaultDifficulty ?? 'amateur';
     this.selectedScheme = engine.careerData.settings.controlScheme;
     this.selectedAssist = engine.careerData.settings.assistFootwork;
     this.renderShell();
@@ -128,14 +137,10 @@ export class UIManager {
         <button id="btn-orbit" class="icon-btn">🎥 360° 環繞觀察</button>
       </div>
 
-      <!-- Top-Right Quick Actions & Shot Telemetry -->
+      <!-- Top-Right Settings Entry & Pause + Shot Telemetry -->
       <div class="telemetry-stack interactive">
         <div class="quick-actions">
-          <button id="btn-cam" class="icon-btn" title="切換視角 (V)">📷 ${camLabel}</button>
-          <button id="btn-touch" class="icon-btn ${touchActive ? 'active' : ''}" title="切換手機平板觸控操作">📱 觸控介面</button>
-          <button id="btn-assist" class="icon-btn ${this.selectedAssist ? 'active' : ''}" title="智慧跑位輔助">🦶 輔助步法</button>
-          <button id="btn-aid" class="icon-btn ${this.engine.showLandingAid ? 'active' : ''}" title="落點與高度線 (H)">🎯 落點線</button>
-          <button id="btn-sound" class="icon-btn active" title="音效開關">🔊 音效</button>
+          <button id="btn-settings" class="icon-btn" title="設定">⚙ 設定</button>
           <button id="btn-pause" class="icon-btn hidden" title="暫停 (P)">⏸</button>
         </div>
         <div id="telemetry-pill" class="telemetry-pill hidden" style="flex-direction:column;align-items:flex-end;gap:3px;">
@@ -178,81 +183,131 @@ export class UIManager {
       <!-- Bottom-Right Controls Legend -->
       <div id="controls-card" class="controls-card hidden"></div>
 
-      <!-- Mobile / Tablet Ergonomic Touch Controls (Arc Pad + Drag-to-Aim) -->
+      <!-- Mobile / Tablet Ergonomic Touch Controls (Minimap Aim + Auto-Footwork default; Optional Joystick) -->
       <div id="touch-controls" class="touch-controls hidden">
-        <button id="touch-split-btn" class="touch-split-btn">⚡ 啟動步</button>
-        <div id="touch-joystick" class="touch-joystick">
+        <div id="touch-minimap" class="touch-minimap">
+          <canvas id="minimap-canvas" width="136" height="156"></canvas>
+        </div>
+        <button id="touch-split-btn" class="touch-split-btn hidden">⚡ 啟動步</button>
+        <div id="touch-joystick" class="touch-joystick hidden">
           <div id="touch-knob" class="touch-knob"></div>
         </div>
-        <div class="touch-aim-hint">按住拖曳球路按鈕可微調落點</div>
         <div class="touch-arc-pad">
           <button class="touch-shot-btn attack" data-intent="attack">殺球<br/><small>長按跳殺</small></button>
-          <button class="touch-shot-btn clear" data-intent="clear">高遠<br/>挑球</button>
-          <button class="touch-shot-btn finesse" data-intent="finesse">劈吊<br/>搓網</button>
-          <button class="touch-shot-btn drive" data-intent="drive">平抽<br/>變線</button>
+          <button class="touch-shot-btn clear" data-intent="clear">高遠<br/><small>挑球</small></button>
+          <button class="touch-shot-btn finesse" data-intent="finesse">劈吊<br/><small>搓網</small></button>
+          <button class="touch-shot-btn drive" data-intent="drive">平抽<br/><small>變線</small></button>
         </div>
       </div>
 
       <!-- Start Menu Modal over Live 3D Badminton Arena -->
       <div id="menu-modal" class="modal-backdrop interactive">
-        <div class="modal-card">
-          <div class="brand-eyebrow">SHUTTLE LAB • 3D BADMINTON</div>
-          <h1 class="modal-title">真實羽毛球競技場</h1>
-          <p class="modal-sub">
-            室內木地板場館與寬廣轉播視角、k=0.22 真實氣動急墜、手機平板觸控優先設計，並確保與 AI 共享同等物理上限。
-          </p>
+        <div class="modal-card menu-modal-card">
+          <div class="menu-header-bar">
+            <div>
+              <div class="brand-eyebrow">SHUTTLE LAB • 3D BADMINTON</div>
+              <h1 class="modal-title">真實羽毛球競技場</h1>
+            </div>
+          </div>
 
           <div class="menu-tabs">
             <button id="tab-play-btn" class="tab-btn active">🏸 對戰 & 動作實驗室</button>
             <button id="tab-career-btn" class="tab-btn">🏆 生涯 & 宿敵球風</button>
           </div>
 
-          <!-- Tab 1: Match & Controls -->
-          <div id="tab-play-panel">
-            <div class="option-group">
-              <span class="option-label">選擇模式</span>
-              <div class="segmented" id="mode-seg">
-                <button class="seg-btn selected" data-mode="quick7">7 分快速局</button>
-                <button class="seg-btn" data-mode="pro21">21 分正規賽</button>
-                <button class="seg-btn" data-mode="training">動作實驗室</button>
+          <div class="menu-scroll-area">
+            <p class="modal-sub">
+              左指小地圖選落點、右指選球種即可自動跑位；電腦支援滑鼠瞄準＋鍵盤移動。
+            </p>
+
+            <!-- Tab 1: Match & Controls -->
+            <div id="tab-play-panel">
+              <div class="option-group">
+                <span class="option-label">選擇模式</span>
+                <div class="segmented" id="mode-seg">
+                  <button class="seg-btn selected" data-mode="quick7">7 分快速局</button>
+                  <button class="seg-btn" data-mode="pro21">21 分正規賽</button>
+                  <button class="seg-btn" data-mode="training">動作實驗室</button>
+                </div>
+              </div>
+
+              <div class="option-group" id="diff-group">
+                <span class="option-label">AI 反應強度（與玩家相同移速與反手物理上限）</span>
+                <div class="segmented" id="diff-seg">
+                  <button class="seg-btn ${this.selectedDiff === 'amateur' ? 'selected' : ''}" data-diff="amateur">業餘新手</button>
+                  <button class="seg-btn ${this.selectedDiff === 'club' ? 'selected' : ''}" data-diff="club">球館進階</button>
+                  <button class="seg-btn ${this.selectedDiff === 'pro' ? 'selected' : ''}" data-diff="pro">職業聯賽</button>
+                </div>
+              </div>
+
+              <div class="option-group hidden" id="drill-group">
+                <span class="option-label">訓練與慢動作示範項目</span>
+                <div class="segmented" id="drill-seg" style="grid-template-columns:repeat(2,1fr);">
+                  <button class="seg-btn selected" data-drill="mixed">實戰：全場四點拉吊</button>
+                  <button class="seg-btn" data-drill="clear_smash">實戰：高遠 / 跳殺</button>
+                  <button class="seg-btn" data-drill="showcase_jump_smash">示範：剪刀腳跳殺</button>
+                  <button class="seg-btn" data-drill="showcase_net_lunge">示範：網前跨步配重</button>
+                </div>
+              </div>
+
+              <div class="option-group">
+                <span class="option-label">電腦鍵鼠操作配置</span>
+                <div class="segmented" id="scheme-seg" style="grid-template-columns:1fr 1fr 1fr;">
+                  <button class="seg-btn ${this.selectedScheme === 'mouse_wasd' ? 'selected' : ''}" data-scheme="mouse_wasd">滑鼠瞄準 + WASD</button>
+                  <button class="seg-btn ${this.selectedScheme === 'keyboard_compact' ? 'selected' : ''}" data-scheme="keyboard_compact">純鍵盤 分離瞄準</button>
+                  <button id="menu-assist-btn" class="seg-btn ${this.selectedAssist ? 'selected' : ''}" type="button">🦶 輔助步法：${this.selectedAssist ? '開' : '關'}</button>
+                </div>
               </div>
             </div>
 
-            <div class="option-group" id="diff-group">
-              <span class="option-label">AI 反應強度（使用與玩家相同移速/反手物理上限）</span>
-              <div class="segmented" id="diff-seg">
-                <button class="seg-btn" data-diff="amateur">業餘新手</button>
-                <button class="seg-btn selected" data-diff="club">球館進階</button>
-                <button class="seg-btn" data-diff="pro">職業聯賽</button>
-              </div>
-            </div>
-
-            <div class="option-group hidden" id="drill-group">
-              <span class="option-label">訓練與慢動作示範項目</span>
-              <div class="segmented" id="drill-seg" style="grid-template-columns:repeat(2,1fr);">
-                <button class="seg-btn selected" data-drill="mixed">實戰：全場四點拉吊</button>
-                <button class="seg-btn" data-drill="clear_smash">實戰：高遠 / 跳殺</button>
-                <button class="seg-btn" data-drill="showcase_jump_smash">示範：剪刀腳跳殺</button>
-                <button class="seg-btn" data-drill="showcase_net_lunge">示範：網前跨步配重</button>
-              </div>
-            </div>
-
-            <div class="option-group">
-              <span class="option-label">操作配置（移動與落點瞄準完全分離）</span>
-              <div class="segmented" id="scheme-seg" style="grid-template-columns:1fr 1fr 1fr;">
-                <button class="seg-btn ${this.selectedScheme === 'mouse_wasd' ? 'selected' : ''}" data-scheme="mouse_wasd">滑鼠瞄準 + WASD</button>
-                <button class="seg-btn ${this.selectedScheme === 'keyboard_compact' ? 'selected' : ''}" data-scheme="keyboard_compact">純鍵盤 分離瞄準</button>
-                <button id="menu-assist-btn" class="seg-btn ${this.selectedAssist ? 'selected' : ''}" type="button">🦶 輔助步法：${this.selectedAssist ? '開' : '關'}</button>
-              </div>
-            </div>
+            <!-- Tab 2: Career, Rivals, Fatigue & 3-Slot Save -->
+            <div id="tab-career-panel" class="career-panel hidden"></div>
           </div>
 
-          <!-- Tab 2: Career, Rivals, Fatigue & 3-Slot Save -->
-          <div id="tab-career-panel" class="career-panel hidden"></div>
+          <div class="menu-footer-bar">
+            <button id="btn-start" class="primary-btn">踏上場館開戰</button>
+            <div class="status-footnote">
+              <span id="save-status-badge">💾 存檔：3 重自動備份正常</span>
+            </div>
+          </div>
+        </div>
+      </div>
 
-          <button id="btn-start" class="primary-btn">踏上場館開戰</button>
-          <div class="status-footnote">
-            <span id="save-status-badge">💾 存檔：3 重自動備份正常</span>
+      <!-- Unified Settings Modal -->
+      <div id="settings-modal" class="modal-backdrop interactive hidden">
+        <div class="modal-card settings-modal-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <div class="brand-eyebrow">SETTINGS</div>
+              <h2 class="modal-title" style="font-size:22px;">遊戲設定</h2>
+            </div>
+            <button id="btn-close-settings" class="icon-btn" style="padding:8px 14px;font-size:13px;">✕ 完成</button>
+          </div>
+          <div class="settings-list">
+            <div class="setting-row">
+              <span>📷 視角預設 (V)</span>
+              <button id="setting-cam-btn" class="mini-btn">${camLabel}</button>
+            </div>
+            <div class="setting-row">
+              <span>📱 觸控介面顯示</span>
+              <button id="setting-touch-btn" class="mini-btn">${touchActive ? '開啟' : '關閉'}</button>
+            </div>
+            <div class="setting-row">
+              <span>🕹 進階：搖桿移動</span>
+              <button id="setting-joystick-btn" class="mini-btn">${this.engine.careerData.settings.joystickMove ? '開啟' : '關閉'}</button>
+            </div>
+            <div class="setting-row">
+              <span>🎯 落點與高度線 (H)</span>
+              <button id="setting-aid-btn" class="mini-btn">${this.engine.showLandingAid ? '開啟' : '關閉'}</button>
+            </div>
+            <div class="setting-row">
+              <span>🦶 輔助步法（鍵鼠 / 搖桿）</span>
+              <button id="setting-assist-btn" class="mini-btn">${this.selectedAssist ? '開啟' : '關閉'}</button>
+            </div>
+            <div class="setting-row">
+              <span>🔊 音效開關</span>
+              <button id="setting-sound-btn" class="mini-btn">${this.engine.sound.muted ? '靜音' : '開啟'}</button>
+            </div>
           </div>
         </div>
       </div>
@@ -329,17 +384,25 @@ export class UIManager {
     this.menuModalEl = this.root.querySelector('#menu-modal')!;
     this.pauseModalEl = this.root.querySelector('#pause-modal')!;
     this.analyticsModalEl = this.root.querySelector('#analytics-modal')!;
+    this.settingsModalEl = this.root.querySelector('#settings-modal')!;
     this.labToolbarEl = this.root.querySelector('#lab-toolbar')!;
     this.controlsCardEl = this.root.querySelector('#controls-card')!;
     this.touchControlsEl = this.root.querySelector('#touch-controls')!;
 
-    this.camBtnEl = this.root.querySelector('#btn-cam')!;
-    this.touchBtnEl = this.root.querySelector('#btn-touch')!;
-    this.assistBtnEl = this.root.querySelector('#btn-assist')!;
-    this.aidBtnEl = this.root.querySelector('#btn-aid')!;
-    this.soundBtnEl = this.root.querySelector('#btn-sound')!;
+    this.camBtnEl = this.root.querySelector('#setting-cam-btn')!;
+    this.settingCamBtnEl = this.root.querySelector('#setting-cam-btn')!;
+    this.settingTouchBtnEl = this.root.querySelector('#setting-touch-btn')!;
+    this.settingJoystickBtnEl = this.root.querySelector('#setting-joystick-btn')!;
+    this.settingAssistBtnEl = this.root.querySelector('#setting-assist-btn')!;
+    this.settingAidBtnEl = this.root.querySelector('#setting-aid-btn')!;
+    this.settingSoundBtnEl = this.root.querySelector('#setting-sound-btn')!;
+    this.menuAssistBtnEl = this.root.querySelector('#menu-assist-btn')!;
     this.orbitBtnEl = this.root.querySelector('#btn-orbit')!;
     this.slowMoSelectEl = this.root.querySelector('#lab-slowmo')!;
+    this.touchMinimapEl = this.root.querySelector('#touch-minimap')!;
+    this.minimapCanvasEl = this.root.querySelector('#minimap-canvas')!;
+    this.touchJoystickEl = this.root.querySelector('#touch-joystick')!;
+    this.touchSplitBtnEl = this.root.querySelector('#touch-split-btn')!;
   }
 
   private renderCareerPanel(): void {
@@ -522,20 +585,19 @@ export class UIManager {
       });
     });
 
-    const menuAssistBtn = this.root.querySelector('#menu-assist-btn')!;
+    const menuAssistBtn = this.menuAssistBtnEl;
     menuAssistBtn.addEventListener('click', () => {
       this.selectedAssist = !this.selectedAssist;
       this.engine.assistFootwork = this.selectedAssist;
       this.engine.careerData.settings.assistFootwork = this.selectedAssist;
       this.engine.saveManager.save(this.engine.careerData);
-      menuAssistBtn.classList.toggle('selected', this.selectedAssist);
-      menuAssistBtn.textContent = this.selectedAssist ? '🦶 輔助步法：開' : '🦶 輔助步法：關';
-      this.assistBtnEl.classList.toggle('active', this.selectedAssist);
+      this.syncSettingsUI();
     });
 
     this.root.querySelector('#btn-start')!.addEventListener('click', () => {
       this.menuModalEl.classList.add('hidden');
       this.analyticsModalEl.classList.add('hidden');
+      this.settingsModalEl.classList.add('hidden');
       this.engine.input.scheme = this.selectedScheme;
       this.engine.assistFootwork = this.selectedAssist;
       this.renderControlsLegend();
@@ -570,44 +632,70 @@ export class UIManager {
       this.engine.returnToMenu();
     });
 
-    this.camBtnEl.addEventListener('click', () => {
-      this.engine.input.onToggleCamera?.();
+    // Settings Drawer Entry & Options
+    this.root.querySelector('#btn-settings')!.addEventListener('click', () => {
+      if (this.engine.phase === 'RALLY' || this.engine.phase === 'SERVING') {
+        this.engine.input.onTogglePause?.();
+        this.pauseModalEl.classList.add('hidden');
+      }
+      this.syncSettingsUI();
+      this.settingsModalEl.classList.remove('hidden');
     });
 
-    this.touchBtnEl.addEventListener('click', () => {
+    const closeSettings = () => {
+      this.settingsModalEl.classList.add('hidden');
+      if (this.engine.phase === 'PAUSED') {
+        this.engine.input.onTogglePause?.();
+      }
+    };
+    this.root.querySelector('#btn-close-settings')!.addEventListener('click', closeSettings);
+    this.settingsModalEl.addEventListener('click', (e) => {
+      if (e.target === this.settingsModalEl) closeSettings();
+    });
+
+    this.settingCamBtnEl.addEventListener('click', () => {
+      this.engine.input.onToggleCamera?.();
+      this.syncSettingsUI();
+    });
+
+    this.settingTouchBtnEl.addEventListener('click', () => {
       this.engine.input.touchPreview = !this.engine.input.touchPreview;
+      if (!this.engine.input.shouldShowTouchUI()) {
+        this.engine.input.releaseTouchAimLock();
+      }
       this.engine.careerData.settings.touchPreview = this.engine.input.touchPreview;
       this.engine.saveManager.save(this.engine.careerData);
-      this.touchBtnEl.classList.toggle('active', this.engine.input.shouldShowTouchUI());
+      this.syncSettingsUI();
       this.renderControlsLegend();
       const playing = !this.scoreboardEl.classList.contains('hidden');
-      const isTouch = this.engine.input.shouldShowTouchUI();
-      this.root.classList.toggle('touch-active', playing && isTouch);
-      this.touchControlsEl.classList.toggle('hidden', !playing || !isTouch);
-      this.controlsCardEl.classList.toggle('hidden', !playing || isTouch);
+      this.syncTouchLayout(playing);
     });
 
-    this.assistBtnEl.addEventListener('click', () => {
+    this.settingJoystickBtnEl.addEventListener('click', () => {
+      const next = !(this.engine.careerData.settings.joystickMove ?? false);
+      this.engine.setTouchJoystickMode(next);
+      this.syncSettingsUI();
+      this.syncTouchLayout(!this.scoreboardEl.classList.contains('hidden'));
+    });
+
+    this.settingAssistBtnEl.addEventListener('click', () => {
       this.selectedAssist = !this.engine.assistFootwork;
       this.engine.assistFootwork = this.selectedAssist;
       this.engine.careerData.settings.assistFootwork = this.selectedAssist;
       this.engine.saveManager.save(this.engine.careerData);
-      this.assistBtnEl.classList.toggle('active', this.selectedAssist);
-      menuAssistBtn.classList.toggle('selected', this.selectedAssist);
-      menuAssistBtn.textContent = this.selectedAssist ? '🦶 輔助步法：開' : '🦶 輔助步法：關';
+      this.syncSettingsUI();
     });
 
-    this.aidBtnEl.addEventListener('click', () => {
+    this.settingAidBtnEl.addEventListener('click', () => {
       this.engine.showLandingAid = !this.engine.showLandingAid;
       this.engine.careerData.settings.showLandingAid = this.engine.showLandingAid;
       this.engine.saveManager.save(this.engine.careerData);
-      this.aidBtnEl.classList.toggle('active', this.engine.showLandingAid);
+      this.syncSettingsUI();
     });
 
-    this.soundBtnEl.addEventListener('click', () => {
+    this.settingSoundBtnEl.addEventListener('click', () => {
       this.engine.sound.muted = !this.engine.sound.muted;
-      this.soundBtnEl.classList.toggle('active', !this.engine.sound.muted);
-      this.soundBtnEl.textContent = this.engine.sound.muted ? '🔇 靜音' : '🔊 音效';
+      this.syncSettingsUI();
     });
 
     this.root.querySelector('#btn-pause')!.addEventListener('click', () => {
@@ -632,12 +720,110 @@ export class UIManager {
     });
 
     this.setupTouchControls();
+    this.syncSettingsUI();
+  }
+
+  private syncSettingsUI(): void {
+    const camLabel = CAMERA_PRESET_LABELS[this.engine.cameraRig.preset];
+    const isTouch = this.engine.input.shouldShowTouchUI();
+    const joyOn = Boolean(this.engine.careerData.settings.joystickMove);
+    this.settingCamBtnEl.textContent = camLabel;
+    this.settingTouchBtnEl.textContent = isTouch ? '開啟' : '關閉';
+    this.settingTouchBtnEl.classList.toggle('off', !isTouch);
+    this.settingJoystickBtnEl.textContent = joyOn ? '開啟' : '關閉';
+    this.settingJoystickBtnEl.classList.toggle('off', !joyOn);
+    this.settingAssistBtnEl.textContent = this.selectedAssist ? '開啟' : '關閉';
+    this.settingAssistBtnEl.classList.toggle('off', !this.selectedAssist);
+    this.settingAidBtnEl.textContent = this.engine.showLandingAid ? '開啟' : '關閉';
+    this.settingAidBtnEl.classList.toggle('off', !this.engine.showLandingAid);
+    this.settingSoundBtnEl.textContent = this.engine.sound.muted ? '靜音' : '開啟';
+    this.settingSoundBtnEl.classList.toggle('off', this.engine.sound.muted);
+
+    this.menuAssistBtnEl.classList.toggle('selected', this.selectedAssist);
+    this.menuAssistBtnEl.textContent = this.selectedAssist ? '🦶 輔助步法：開' : '🦶 輔助步法：關';
+  }
+
+  private syncTouchLayout(playing: boolean): void {
+    const isTouch = this.engine.input.shouldShowTouchUI();
+    const joyOn = Boolean(this.engine.careerData.settings.joystickMove);
+    this.root.classList.toggle('touch-active', playing && isTouch);
+    this.touchControlsEl.classList.toggle('hidden', !playing || !isTouch);
+    this.controlsCardEl.classList.toggle('hidden', !playing || isTouch);
+    this.touchMinimapEl.classList.toggle('hidden', joyOn);
+    this.touchJoystickEl.classList.toggle('hidden', !joyOn);
+    this.touchSplitBtnEl.classList.toggle('hidden', !joyOn);
+    if (playing && isTouch && !joyOn) {
+      this.drawMinimap();
+    }
   }
 
   private setupTouchControls(): void {
-    const joy = this.root.querySelector('#touch-joystick') as HTMLElement;
+    // 1. Bottom-Left Opponent Half-Court Minimap Aiming (retains aim on release, multi-touch safe)
+    const minimapEl = this.touchMinimapEl;
+    const minimapCanvas = this.minimapCanvasEl;
+    let minimapTouchId: number | null = null;
+    let minimapMouseDown = false;
+
+    const updateMinimapFromPoint = (clientX: number, clientY: number) => {
+      const rect = minimapCanvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const padX = (12 / minimapCanvas.width) * rect.width;
+      const padTop = (16 / minimapCanvas.height) * rect.height;
+      const padBot = (16 / minimapCanvas.height) * rect.height;
+      const cw = Math.max(1, rect.width - padX * 2);
+      const ch = Math.max(1, rect.height - padTop - padBot);
+
+      const u = Math.max(0, Math.min(1, (clientX - rect.left - padX) / cw));
+      const v = Math.max(0, Math.min(1, (clientY - rect.top - padTop) / ch));
+      // Top = Baseline (-1), Bottom = Net (+1); Left = -1, Right = +1
+      this.engine.input.setMinimapAim(u * 2 - 1, v * 2 - 1);
+      this.drawMinimap();
+    };
+
+    minimapEl.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      this.engine.sound.unlock();
+      const t = e.changedTouches[0];
+      if (!t) return;
+      minimapTouchId = t.identifier;
+      updateMinimapFromPoint(t.clientX, t.clientY);
+    }, { passive: false });
+
+    minimapEl.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier === minimapTouchId) {
+          updateMinimapFromPoint(t.clientX, t.clientY);
+        }
+      }
+    }, { passive: false });
+
+    const endMinimapTouch = (e: TouchEvent) => {
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier === minimapTouchId) {
+          minimapTouchId = null;
+        }
+      }
+      // Note: aimTargetX/Z intentionally retained when finger lifts!
+    };
+    minimapEl.addEventListener('touchend', endMinimapTouch);
+    minimapEl.addEventListener('touchcancel', endMinimapTouch);
+
+    minimapEl.addEventListener('mousedown', (e) => {
+      minimapMouseDown = true;
+      updateMinimapFromPoint(e.clientX, e.clientY);
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (minimapMouseDown) updateMinimapFromPoint(e.clientX, e.clientY);
+    });
+    window.addEventListener('mouseup', () => {
+      minimapMouseDown = false;
+    });
+
+    // 2. Optional Advanced Joystick Movement
+    const joy = this.touchJoystickEl;
     const knob = this.root.querySelector('#touch-knob') as HTMLElement;
-    let activeTouchId: number | null = null;
+    let activeJoyTouchId: number | null = null;
 
     const updateJoy = (clientX: number, clientY: number) => {
       const rect = joy.getBoundingClientRect();
@@ -659,100 +845,196 @@ export class UIManager {
 
     joy.addEventListener('touchstart', (e) => {
       e.preventDefault();
+      this.engine.sound.unlock();
       const t = e.changedTouches[0];
-      activeTouchId = t.identifier;
+      activeJoyTouchId = t.identifier;
       updateJoy(t.clientX, t.clientY);
-    });
+    }, { passive: false });
 
     joy.addEventListener('touchmove', (e) => {
       e.preventDefault();
       for (const t of Array.from(e.changedTouches)) {
-        if (t.identifier === activeTouchId) updateJoy(t.clientX, t.clientY);
+        if (t.identifier === activeJoyTouchId) updateJoy(t.clientX, t.clientY);
       }
-    });
+    }, { passive: false });
 
-    const endJoy = () => {
-      activeTouchId = null;
-      knob.style.transform = 'translate(0px, 0px)';
-      this.engine.input.touchMoveX = 0;
-      this.engine.input.touchMoveZ = 0;
-      this.engine.input.touchSprint = false;
+    const endJoy = (e: TouchEvent) => {
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier === activeJoyTouchId) {
+          activeJoyTouchId = null;
+          knob.style.transform = 'translate(0px, 0px)';
+          this.engine.input.touchMoveX = 0;
+          this.engine.input.touchMoveZ = 0;
+          this.engine.input.touchSprint = false;
+        }
+      }
     };
     joy.addEventListener('touchend', endJoy);
     joy.addEventListener('touchcancel', endJoy);
 
-    // Split step quick thumb button
-    this.root.querySelector('#touch-split-btn')?.addEventListener('touchstart', (e) => {
+    // Split step quick thumb button (joystick mode)
+    this.touchSplitBtnEl.addEventListener('touchstart', (e) => {
       e.preventDefault();
       this.engine.input.triggerTouchSplitStep();
-    });
-    this.root.querySelector('#touch-split-btn')?.addEventListener('click', () => {
+    }, { passive: false });
+    this.touchSplitBtnEl.addEventListener('click', () => {
       this.engine.input.triggerTouchSplitStep();
     });
 
-    // Arc Shot Buttons with Drag-to-Aim + Long-Press Jump Smash!
+    // 3. Right-Side 4 Shot Buttons (NO drag-to-aim; Smash retains long-press jump smash; multi-touch safe)
     this.root.querySelectorAll('.touch-shot-btn').forEach((btn) => {
       const el = btn as HTMLElement;
       const intent = el.dataset.intent as ShotIntent;
       let downTime = 0;
-      let startX = 0;
-      let startY = 0;
-      let pointerActive = false;
+      let activeTouchId: number | null = null;
+      let mouseActive = false;
 
-      const onStart = (cx: number, cy: number) => {
-        pointerActive = true;
+      const onStart = () => {
         downTime = performance.now();
-        startX = cx;
-        startY = cy;
+        el.classList.add('pressed');
         if (intent === 'attack') {
           this.engine.input.setTouchChargeActive(true);
         }
       };
 
-      const onMove = (cx: number, cy: number) => {
-        if (!pointerActive) return;
-        const dx = (cx - startX) / 48;
-        const dy = (cy - startY) / 48;
-        this.engine.input.setTouchDragAim(true, dx, dy);
-      };
-
       const onEnd = () => {
-        if (!pointerActive) return;
-        pointerActive = false;
+        el.classList.remove('pressed');
         const heldMs = performance.now() - downTime;
         const jump = intent === 'attack' && heldMs >= 130;
-        this.engine.input.setTouchChargeActive(false);
+        if (intent === 'attack') {
+          this.engine.input.setTouchChargeActive(false);
+        }
         this.engine.input.triggerTouchShot(intent, jump);
-        this.engine.input.setTouchDragAim(false);
       };
 
       el.addEventListener('touchstart', (e) => {
         e.preventDefault();
+        this.engine.sound.unlock();
+        if (activeTouchId !== null) return;
         const t = e.changedTouches[0];
-        onStart(t.clientX, t.clientY);
-      });
-      el.addEventListener('touchmove', (e) => {
-        e.preventDefault();
-        const t = e.changedTouches[0];
-        onMove(t.clientX, t.clientY);
-      });
-      el.addEventListener('touchend', (e) => {
-        e.preventDefault();
-        onEnd();
-      });
+        if (!t) return;
+        activeTouchId = t.identifier;
+        onStart();
+      }, { passive: false });
 
-      // Also support mouse click testing when Previewing Touch UI on desktop!
-      el.addEventListener('mousedown', (e) => onStart(e.clientX, e.clientY));
-      el.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
-      el.addEventListener('mouseup', onEnd);
+      const finishTouch = (e: TouchEvent) => {
+        e.preventDefault();
+        for (const t of Array.from(e.changedTouches)) {
+          if (t.identifier === activeTouchId) {
+            activeTouchId = null;
+            onEnd();
+          }
+        }
+      };
+      el.addEventListener('touchend', finishTouch, { passive: false });
+      el.addEventListener('touchcancel', finishTouch, { passive: false });
+
+      el.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        mouseActive = true;
+        onStart();
+      });
+      window.addEventListener('mouseup', () => {
+        if (mouseActive) {
+          mouseActive = false;
+          onEnd();
+        }
+      });
     });
+  }
+
+  private drawMinimap(): void {
+    const canvas = this.minimapCanvasEl;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    const padX = 12;
+    const padTop = 16;
+    const padBot = 16;
+    const cw = w - padX * 2;
+    const ch = h - padTop - padBot;
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(7, 17, 30, 0.9)';
+    ctx.fillRect(0, 0, w, h);
+
+    // Opponent half-court surface
+    ctx.fillStyle = '#156b4c';
+    ctx.fillRect(padX, padTop, cw, ch);
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = 1.3;
+    ctx.strokeRect(padX, padTop, cw, ch);
+
+    // Singles sidelines & service lines
+    const singlesInset = cw * ((COURT.DOUBLES_HALF_WIDTH - COURT.SINGLES_HALF_WIDTH) / COURT.DOUBLES_WIDTH);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    // Left & right singles lines
+    ctx.moveTo(padX + singlesInset, padTop);
+    ctx.lineTo(padX + singlesInset, padTop + ch);
+    ctx.moveTo(padX + cw - singlesInset, padTop);
+    ctx.lineTo(padX + cw - singlesInset, padTop + ch);
+    // Short service line (z = -1.98 out of -6.70 -> ~70.4% down from top)
+    const shortY = padTop + ch * (1 - COURT.SHORT_SERVICE_LINE / COURT.HALF_LENGTH);
+    ctx.moveTo(padX, shortY);
+    ctx.lineTo(padX + cw, shortY);
+    // Center line (between short service line and baseline)
+    ctx.moveTo(padX + cw / 2, padTop);
+    ctx.lineTo(padX + cw / 2, shortY);
+    ctx.stroke();
+
+    // Net bar at bottom
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(padX - 3, padTop + ch);
+    ctx.lineTo(padX + cw + 3, padTop + ch);
+    ctx.stroke();
+
+    // Orientation labels
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.78)';
+    ctx.font = '700 9px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('底線', w / 2, 11);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText('球網', w / 2, h - 4);
+
+    // Live Opponent AI position dot (aiPos.z in [-6.7, 0])
+    const aiU = Math.max(0.05, Math.min(0.95, (this.engine.aiPos.x + COURT.DOUBLES_HALF_WIDTH) / COURT.DOUBLES_WIDTH));
+    const aiV = Math.max(0.05, Math.min(0.95, (this.engine.aiPos.z + COURT.HALF_LENGTH) / COURT.HALF_LENGTH));
+    const ax = padX + aiU * cw;
+    const ay = padTop + aiV * ch;
+    ctx.beginPath();
+    ctx.arc(ax, ay, 5.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#ef4444';
+    ctx.fill();
+    ctx.strokeStyle = '#fef2f2';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Retained Aim Target Crosshair (top=-1 baseline, bottom=+1 net)
+    const tx = padX + ((this.engine.input.aimTargetX + 1) * 0.5) * cw;
+    const ty = padTop + ((this.engine.input.aimTargetZ + 1) * 0.5) * ch;
+    ctx.beginPath();
+    ctx.arc(tx, ty, 8, 0, Math.PI * 2);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(tx, ty, 3, 0, Math.PI * 2);
+    ctx.fillStyle = '#fef08a';
+    ctx.fill();
   }
 
   private renderControlsLegend(): void {
     const isTouch = this.engine.input.shouldShowTouchUI();
     if (isTouch) {
       this.servePromptEl.innerHTML =
-        '發球準備中：點按右下 <b>殺球</b> 發貼網短球，或 <b>高遠挑球</b> 發後場球';
+        '發球：按「<b>殺球</b>」短發，或「<b>高遠</b>」長發';
     } else if (this.selectedScheme === 'mouse_wasd') {
       this.servePromptEl.innerHTML =
         '發球準備中：按 <b>滑鼠左鍵</b> 發貼網短球，或 <b>右鍵</b> 發後場高遠球';
@@ -778,14 +1060,11 @@ export class UIManager {
   }
 
   private syncHUDVisibility(playing: boolean): void {
-    const isTouch = this.engine.input.shouldShowTouchUI();
-    this.root.classList.toggle('touch-active', playing && isTouch);
     this.scoreboardEl.classList.toggle('hidden', !playing);
     this.root.querySelector('#player-status')!.classList.toggle('hidden', !playing);
-    this.controlsCardEl.classList.toggle('hidden', !playing || isTouch);
     this.root.querySelector('#btn-pause')!.classList.toggle('hidden', !playing);
     this.labToolbarEl.classList.toggle('hidden', !playing || this.engine.match.mode !== 'training');
-    this.touchControlsEl.classList.toggle('hidden', !playing || !isTouch);
+    this.syncTouchLayout(playing);
 
     if (playing) {
       const m = this.engine.match;
@@ -866,12 +1145,21 @@ export class UIManager {
     this.staminaFillEl.style.width = `${pct}%`;
     this.staminaFillEl.classList.toggle('low', pct < 26);
 
-    this.splitStatusEl.textContent = splitReady ? '啟動步就緒' : '重心恢復中';
+    this.splitStatusEl.textContent = this.engine.isTouchAutoFootwork()
+      ? '自動跑位中'
+      : splitReady
+        ? '啟動步就緒'
+        : '重心恢復中';
     this.splitStatusEl.style.color = splitReady ? '#38bdf8' : '#94a3b8';
+
+    if (!this.touchControlsEl.classList.contains('hidden') && !this.touchMinimapEl.classList.contains('hidden')) {
+      this.drawMinimap();
+    }
   }
 
   public updateCameraLabel(label: string): void {
-    this.camBtnEl.textContent = `📷 ${label}`;
+    this.camBtnEl.textContent = label;
+    this.settingCamBtnEl.textContent = label;
   }
 
   private showAnalyticsModal(): void {

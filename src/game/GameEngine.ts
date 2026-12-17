@@ -93,6 +93,8 @@ export class GameEngine {
   } | null = null;
 
   private launcherTimer = 0;
+  private shotCounter = 0;
+  private lastAutoSplitShotId = -1;
 
   constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks = {}) {
     this.callbacks = callbacks;
@@ -103,6 +105,7 @@ export class GameEngine {
     this.input = new InputController(canvas);
     this.input.scheme = this.careerData.settings.controlScheme;
     this.input.touchPreview = this.careerData.settings.touchPreview;
+    this.input.minimapActive = !(this.careerData.settings.joystickMove ?? false);
     this.assistFootwork = this.careerData.settings.assistFootwork;
     this.showLandingAid = this.careerData.settings.showLandingAid;
     const savedRival = RIVALS.find((r) => r.id === this.careerData.selectedRivalId) ?? RIVALS[0];
@@ -183,6 +186,23 @@ export class GameEngine {
     this.cameraRig.resize(w / h);
   };
 
+  public isTouchAutoFootwork(): boolean {
+    return (
+      this.input.shouldShowTouchUI() &&
+      !(this.careerData.settings.joystickMove ?? false) &&
+      !this.isShowcaseDrill()
+    );
+  }
+
+  public setTouchJoystickMode(enabled: boolean): void {
+    this.careerData.settings.joystickMove = enabled;
+    this.input.minimapActive = !enabled;
+    if (!enabled && !this.input.shouldShowTouchUI()) {
+      this.input.releaseTouchAimLock();
+    }
+    this.saveManager.save(this.careerData);
+  }
+
   public setTimeScale(scale: number): void {
     this.timeScale = THREE.MathUtils.clamp(scale, 0.2, 1.0);
   }
@@ -253,6 +273,7 @@ export class GameEngine {
 
     this.match.rallyHits = 0;
     this.match.isFirstShotOfRally = true;
+    this.lastAutoSplitShotId = -1;
     this.setPhase('SERVING');
     this.phaseTimer = this.match.server === 'ai' ? 0.9 : 999;
 
@@ -340,6 +361,7 @@ export class GameEngine {
 
     const vel = this.shuttle.solveLaunchVelocity({ shotType, origin, targetX: tx, targetZ: tz });
     this.shuttle.launch(origin, vel, 'ai', shotType);
+    this.shotCounter++;
     this.aiAnim.playAction(shotType === 'NET_SHOT' ? 'NET_LUNGE_FH' : 'OVERHEAD_CLEAR', undefined, origin);
     this.sound.playRacketHit(shotType, 0.9, true);
     this.match.isFirstShotOfRally = false;
@@ -356,6 +378,7 @@ export class GameEngine {
     });
 
     this.shuttle.launch(resolved.contactPoint, resolved.velocity, server, resolved.shotType);
+    this.shotCounter++;
     const anim = server === 'player' ? this.playerAnim : this.aiAnim;
     anim.playAction(resolved.animName, undefined, resolved.contactPoint);
     this.sound.playRacketHit(resolved.shotType, 0.85, true);
@@ -378,6 +401,7 @@ export class GameEngine {
       resolved.shotType,
       resolved.shotType === 'NET_SHOT' ? 0.8 : 0
     );
+    this.shotCounter++;
 
     const anim = actor === 'player' ? this.playerAnim : this.aiAnim;
     // Start from early kinetic coil (0.20, or 0.14 for jump smash) rather than skipping straight to contact!
@@ -580,6 +604,87 @@ export class GameEngine {
   private updatePlayerMovement(dt: number): void {
     this.input.update(dt);
 
+    const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
+    const staminaFactor = computeStaminaSpeedFactor(this.playerStamina);
+
+    if (this.isTouchAutoFootwork()) {
+      // Touch Auto-Footwork: auto split-step + full-speed intercept within physical speed/accel/stamina caps
+      if (
+        this.shuttle.active &&
+        this.shuttle.lastHitter === 'ai' &&
+        this.shuttle.vel.z > 0.35 &&
+        this.lastAutoSplitShotId !== this.shotCounter &&
+        this.splitStepCooldown <= 0 &&
+        !this.playerAnim.isPlayingAction()
+      ) {
+        this.lastAutoSplitShotId = this.shotCounter;
+        this.playerAnim.playAction('SPLIT_STEP', 0.22);
+        this.splitStepBurstTimer = 0.45;
+        this.splitStepCooldown = 0.75;
+      }
+
+      if (this.splitStepCooldown > 0) this.splitStepCooldown -= dt;
+      if (this.splitStepBurstTimer > 0) this.splitStepBurstTimer -= dt;
+
+      const burstBoost = this.splitStepBurstTimer > 0 ? 1.24 : 1.0;
+      const maxSpeed = caps.maxSpeed * staminaFactor * burstBoost;
+
+      const incoming = this.shuttle.active && this.shuttle.vel.z > 0.25;
+      let targetX = 0;
+      let targetZ = 3.35;
+      if (incoming) {
+        const pred = this.shuttle.predictTrajectory();
+        const plan = InterceptPlanner.planIntercept('player', this.playerPos, maxSpeed, pred);
+        targetX = plan.point.x;
+        targetZ = plan.point.z;
+      }
+
+      const dx = targetX - this.playerPos.x;
+      const dz = targetZ - this.playerPos.z;
+      const dist = Math.hypot(dx, dz);
+      const deadzone = incoming ? 0.14 : 0.22;
+      let desiredVx = 0;
+      let desiredVz = 0;
+      if (dist > deadzone) {
+        const speedRatio = incoming ? 1.0 : 0.88;
+        const speed = Math.min(maxSpeed * speedRatio, dist * 6.0);
+        desiredVx = (dx / dist) * speed;
+        desiredVz = (dz / dist) * speed;
+      }
+
+      const autoMoving = Math.hypot(desiredVx, desiredVz) > 0.35;
+      if (autoMoving) {
+        this.playerStamina = Math.max(0, this.playerStamina - dt * 2.0 * caps.staminaDrainScale);
+      } else {
+        this.playerStamina = Math.min(100, this.playerStamina + dt * 1.8);
+      }
+
+      const aiMoving = this.aiVel.length() > 0.6;
+      const aiCaps = computeDerivedCaps(this.ai.getEffectiveStats(), 0);
+      if (aiMoving) {
+        this.aiStamina = Math.max(0, this.aiStamina - dt * 2.0 * aiCaps.staminaDrainScale);
+      } else {
+        this.aiStamina = Math.min(100, this.aiStamina + dt * 1.8);
+      }
+
+      const accel = autoMoving ? caps.accel + 4 : caps.accel;
+      const alpha = 1 - Math.exp(-accel * dt);
+      this.playerVel.x = THREE.MathUtils.lerp(this.playerVel.x, desiredVx, alpha);
+      this.playerVel.z = THREE.MathUtils.lerp(this.playerVel.z, desiredVz, alpha);
+
+      this.playerPos.x = THREE.MathUtils.clamp(
+        this.playerPos.x + this.playerVel.x * dt,
+        -COURT.DOUBLES_HALF_WIDTH - 0.5,
+        COURT.DOUBLES_HALF_WIDTH + 0.5
+      );
+      this.playerPos.z = THREE.MathUtils.clamp(
+        this.playerPos.z + this.playerVel.z * dt,
+        0.52,
+        COURT.HALF_LENGTH + 0.95
+      );
+      return;
+    }
+
     if (this.input.consumeSplitStep() && this.splitStepCooldown <= 0 && !this.playerAnim.isPlayingAction()) {
       this.playerAnim.playAction('SPLIT_STEP', 0.22);
       this.splitStepBurstTimer = 0.45;
@@ -589,7 +694,6 @@ export class GameEngine {
     if (this.splitStepCooldown > 0) this.splitStepCooldown -= dt;
     if (this.splitStepBurstTimer > 0) this.splitStepBurstTimer -= dt;
 
-    const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
     const moving = Math.hypot(this.input.moveX, this.input.moveZ) > 0.1;
     if (moving && this.input.sprint && this.playerStamina > 5) {
       this.playerStamina = Math.max(0, this.playerStamina - dt * 14 * caps.staminaDrainScale);
@@ -608,7 +712,6 @@ export class GameEngine {
       this.aiStamina = Math.min(100, this.aiStamina + dt * 1.8);
     }
 
-    const staminaFactor = computeStaminaSpeedFactor(this.playerStamina);
     const burstBoost = this.splitStepBurstTimer > 0 ? 1.24 : 1.0;
     const sprintBoost = this.input.sprint && this.playerStamina > 5 ? 1.20 : 1.0;
     const maxSpeed = caps.maxSpeed * staminaFactor * burstBoost * sprintBoost;

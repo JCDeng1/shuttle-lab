@@ -28,6 +28,7 @@ export class InputController {
   public aimTargetX = 0;
   public aimTargetZ = 0;
   private touchAimActive = false;
+  public minimapActive = true;
 
   private queuedShot: ShotInputEvent | null = null;
   private attackHoldStart: number | null = null;
@@ -47,6 +48,7 @@ export class InputController {
   public onToggleSlowMo?: () => void;
   public onTogglePause?: () => void;
   public onAnyInteraction?: () => void;
+  public onAimChanged?: () => void;
 
   // Mouse drag orbit in Training Lab
   private isDraggingOrbit = false;
@@ -83,16 +85,18 @@ export class InputController {
   private handleCanvasTouch = (e: TouchEvent): void => {
     this.onAnyInteraction?.();
     if (this.orbitModeActive) return;
+    if (this.shouldShowTouchUI() && this.minimapActive) return;
     if (e.touches.length === 0) return;
     const t = e.touches[0];
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    // Allow touching upper opponent half of screen to set shot aim target directly
+    // Allow touching upper opponent half of screen in joystick mode to set shot aim target directly
     const ny = (t.clientY - rect.top) / rect.height;
     if (ny < 0.62) {
       const nx = ((t.clientX - rect.left) / rect.width) * 2 - 1;
       this.aimTargetX = Math.max(-1, Math.min(1, nx * 1.45));
       this.aimTargetZ = Math.max(-1, Math.min(1, (ny / 0.62) * 2 - 1));
+      this.onAimChanged?.();
     }
   };
 
@@ -202,7 +206,7 @@ export class InputController {
       return;
     }
 
-    if (this.touchAimActive) return;
+    if (this.touchAimActive || (this.shouldShowTouchUI() && this.minimapActive)) return;
 
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
@@ -210,6 +214,7 @@ export class InputController {
       const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
       this.aimTargetX = Math.max(-1, Math.min(1, nx * 1.4));
       this.aimTargetZ = Math.max(-1, Math.min(1, ny));
+      this.onAimChanged?.();
     }
   };
 
@@ -219,11 +224,23 @@ export class InputController {
     }
   };
 
+  public setMinimapAim(normX: number, normZ: number): void {
+    this.touchAimActive = true;
+    this.aimTargetX = Math.max(-1, Math.min(1, normX));
+    this.aimTargetZ = Math.max(-1, Math.min(1, normZ));
+    this.onAimChanged?.();
+  }
+
+  public releaseTouchAimLock(): void {
+    this.touchAimActive = false;
+  }
+
   public setTouchDragAim(active: boolean, normX = 0, normZ = 0): void {
     this.touchAimActive = active;
     if (active) {
       this.aimTargetX = Math.max(-1, Math.min(1, normX));
       this.aimTargetZ = Math.max(-1, Math.min(1, normZ));
+      this.onAimChanged?.();
     }
   }
 
@@ -276,10 +293,12 @@ export class InputController {
       if (this.keys.has('ArrowDown')) z += 1;
     } else if (this.scheme === 'keyboard_compact') {
       const aimRate = 2.6 * dt;
-      if (this.keys.has('ArrowLeft')) this.aimTargetX = Math.max(-1, this.aimTargetX - aimRate);
-      if (this.keys.has('ArrowRight')) this.aimTargetX = Math.min(1, this.aimTargetX + aimRate);
-      if (this.keys.has('ArrowUp')) this.aimTargetZ = Math.max(-1, this.aimTargetZ - aimRate);
-      if (this.keys.has('ArrowDown')) this.aimTargetZ = Math.min(1, this.aimTargetZ + aimRate);
+      let changed = false;
+      if (this.keys.has('ArrowLeft')) { this.aimTargetX = Math.max(-1, this.aimTargetX - aimRate); changed = true; }
+      if (this.keys.has('ArrowRight')) { this.aimTargetX = Math.min(1, this.aimTargetX + aimRate); changed = true; }
+      if (this.keys.has('ArrowUp')) { this.aimTargetZ = Math.max(-1, this.aimTargetZ - aimRate); changed = true; }
+      if (this.keys.has('ArrowDown')) { this.aimTargetZ = Math.min(1, this.aimTargetZ + aimRate); changed = true; }
+      if (changed) this.onAimChanged?.();
     }
 
     if (Math.hypot(this.touchMoveX, this.touchMoveZ) > 0.08) {

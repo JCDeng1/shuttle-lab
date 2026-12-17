@@ -8,6 +8,10 @@ export interface SaveSettings {
   assistFootwork: boolean;
   showLandingAid: boolean;
   touchPreview: boolean;
+  joystickMove?: boolean;
+  hapticsEnabled?: boolean;
+  masterVolume?: number;
+  crowdVolume?: number;
 }
 
 export interface CareerSaveData {
@@ -22,6 +26,8 @@ export interface CareerSaveData {
   rivalWins: Record<string, number>;
   settings: SaveSettings;
   savedAtIso: string;
+  tutorialCompleted?: boolean;
+  defaultDifficulty?: 'amateur' | 'club' | 'pro';
 }
 
 interface WrappedSave {
@@ -52,8 +58,14 @@ export function createDefaultSave(): CareerSaveData {
       assistFootwork: true,
       showLandingAid: true,
       touchPreview: false,
+      joystickMove: false,
+      hapticsEnabled: true,
+      masterVolume: 0.85,
+      crowdVolume: 0.70,
     },
     savedAtIso: new Date().toISOString(),
+    tutorialCompleted: false,
+    defaultDifficulty: 'amateur',
   };
 }
 
@@ -108,6 +120,23 @@ export class SaveManager {
         migratedWins[nk] = (migratedWins[nk] ?? 0) + (typeof v === 'number' ? v : 0);
       }
       newest.rivalWins = migratedWins;
+      newest.settings = {
+        cameraPreset: newest.settings?.cameraPreset ?? 'pure_wide',
+        controlScheme: newest.settings?.controlScheme ?? 'mouse_wasd',
+        assistFootwork: newest.settings?.assistFootwork ?? true,
+        showLandingAid: newest.settings?.showLandingAid ?? true,
+        touchPreview: newest.settings?.touchPreview ?? false,
+        joystickMove: newest.settings?.joystickMove ?? false,
+        hapticsEnabled: newest.settings?.hapticsEnabled ?? true,
+        masterVolume: typeof newest.settings?.masterVolume === 'number' ? newest.settings.masterVolume : 0.85,
+        crowdVolume: typeof newest.settings?.crowdVolume === 'number' ? newest.settings.crowdVolume : 0.70,
+      };
+      if (typeof newest.tutorialCompleted !== 'boolean') {
+        newest.tutorialCompleted = (newest.wins + newest.losses) > 0;
+      }
+      if (!newest.defaultDifficulty) {
+        newest.defaultDifficulty = (newest.wins + newest.losses) > 0 ? 'club' : 'amateur';
+      }
       return newest;
     }
 

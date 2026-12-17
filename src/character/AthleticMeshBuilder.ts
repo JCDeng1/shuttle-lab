@@ -359,20 +359,24 @@ export function buildTorsoSkinnedMesh(
     // Shorts hip/crotch base
     { y: 0.84, rx: 0.145, rz: 0.125, weights: [bPelvis, 1.0], matIndex: 0 },
     { y: 0.90, rx: 0.165, rz: 0.135, weights: [bPelvis, 1.0], matIndex: 0 },
-    { y: 0.96, rx: 0.158, rz: 0.128, weights: [bPelvis, 0.75, bSpine, 0.25], matIndex: 0 },
-    // Jersey hem & athletic waist
-    { y: 0.985, rx: 0.154, rz: 0.122, weights: [bPelvis, 0.45, bSpine, 0.55], matIndex: 1 },
-    { y: 1.04, rx: 0.146, rz: 0.116, weights: [bSpine, 0.85, bPelvis, 0.15], matIndex: 1 },
-    { y: 1.11, rx: 0.156, rz: 0.122, weights: [bSpine, 0.6, bChest, 0.4], matIndex: 1, shape: (t, x, z) => torsoShape(t, x, z, 0.4) },
+    { y: 0.958, rx: 0.156, rz: 0.126, weights: [bPelvis, 0.72, bSpine, 0.28], matIndex: 0 },
+    // Crisp layered jersey hem thickness step (shared pelvis/spine weights prevent twist clipping)
+    { y: 0.972, rx: 0.150, rz: 0.120, weights: [bPelvis, 0.55, bSpine, 0.45], matIndex: 1 },
+    { y: 0.977, rx: 0.163, rz: 0.131, weights: [bPelvis, 0.55, bSpine, 0.45], matIndex: 1 },
+    { y: 1.005, rx: 0.154, rz: 0.123, weights: [bSpine, 0.65, bPelvis, 0.35], matIndex: 1 },
+    { y: 1.055, rx: 0.147, rz: 0.117, weights: [bSpine, 0.88, bPelvis, 0.12], matIndex: 1 },
+    { y: 1.115, rx: 0.157, rz: 0.123, weights: [bSpine, 0.58, bChest, 0.42], matIndex: 1, shape: (t, x, z) => torsoShape(t, x, z, 0.45) },
     // Ribcage / Lats / Chest V-taper
-    { y: 1.18, rx: 0.176, rz: 0.134, weights: [bChest, 0.75, bSpine, 0.25], matIndex: 1, shape: (t, x, z) => torsoShape(t, x, z, 0.8) },
+    { y: 1.185, rx: 0.177, rz: 0.134, weights: [bChest, 0.78, bSpine, 0.22], matIndex: 1, shape: (t, x, z) => torsoShape(t, x, z, 0.82) },
     { y: 1.27, rx: 0.194, rz: 0.142, weights: [bChest, 1.0], matIndex: 1, shape: (t, x, z) => torsoShape(t, x, z, 1.0) },
     { y: 1.35, rx: 0.205, rz: 0.138, weights: [bChest, 1.0], matIndex: 1, shape: (t, x, z) => torsoShape(t, x, z, 1.0) },
-    // Trapezius shoulder slope into collar
-    { y: 1.41, rx: 0.175, rz: 0.118, weights: [bChest, 0.85, bNeck, 0.15], matIndex: 1 },
-    { y: 1.44, rx: 0.085, rz: 0.078, weights: [bChest, 0.5, bNeck, 0.5], matIndex: 2 },
+    // Smooth shoulder trapezius into fitted crew-neck collar transition
+    { y: 1.404, rx: 0.168, rz: 0.114, weights: [bChest, 0.88, bNeck, 0.12], matIndex: 1 },
+    { y: 1.422, rx: 0.096, rz: 0.084, weights: [bChest, 0.62, bNeck, 0.38], matIndex: 1 },
+    { y: 1.434, rx: 0.068, rz: 0.066, weights: [bChest, 0.45, bNeck, 0.55], matIndex: 2 },
     // Sculpted neck
-    { y: 1.48, rx: 0.056, rz: 0.056, weights: [bNeck, 0.85, bChest, 0.15], matIndex: 2 },
+    { y: 1.464, rx: 0.058, rz: 0.058, weights: [bNeck, 0.78, bChest, 0.22], matIndex: 2 },
+    { y: 1.50, rx: 0.055, rz: 0.055, weights: [bNeck, 0.92, bChest, 0.08], matIndex: 2 },
     { y: 1.54, rx: 0.052, rz: 0.054, weights: [bNeck, 1.0], matIndex: 2 },
   ];
 
@@ -406,19 +410,25 @@ export function buildArmSkinnedMesh(
     { y: 0.935, rx: 0.031, rz: 0.032, offsetX: cx, weights: [bForearm, 0.9, bWrist, 0.1], matIndex: 2 },
     // Forearm flexor/extensor contour
     { y: 0.99, rx: 0.034, rz: 0.036, offsetX: cx, weights: [bForearm, 1.0], matIndex: 0 },
-    { y: 1.06, rx: 0.041, rz: 0.042, offsetX: cx, weights: [bForearm, 1.0], matIndex: 0 },
-    // Smooth Elbow blend
-    { y: 1.11, rx: 0.039, rz: 0.040, offsetX: cx, weights: [bForearm, 0.72, bUpper, 0.28], matIndex: 0 },
-    { y: 1.13, rx: 0.039, rz: 0.039, offsetX: cx, weights: [bForearm, 0.5, bUpper, 0.5], matIndex: 0 },
-    { y: 1.155, rx: 0.040, rz: 0.041, offsetX: cx, weights: [bUpper, 0.75, bForearm, 0.25], matIndex: 0 },
+    { y: 1.055, rx: 0.041, rz: 0.042, offsetX: cx, weights: [bForearm, 1.0], matIndex: 0 },
+    // Smooth 5-ring Elbow cubic blend (y = 1.13)
+    { y: 1.09, rx: 0.040, rz: 0.041, offsetX: cx, weights: [bForearm, 0.88, bUpper, 0.12], matIndex: 0 },
+    { y: 1.11, rx: 0.039, rz: 0.040, offsetX: cx, weights: [bForearm, 0.70, bUpper, 0.30], matIndex: 0 },
+    { y: 1.13, rx: 0.039, rz: 0.039, offsetX: cx, weights: [bForearm, 0.50, bUpper, 0.50], matIndex: 0 },
+    { y: 1.15, rx: 0.040, rz: 0.041, offsetX: cx, weights: [bUpper, 0.70, bForearm, 0.30], matIndex: 0 },
+    { y: 1.17, rx: 0.042, rz: 0.044, offsetX: cx, weights: [bUpper, 0.88, bForearm, 0.12], matIndex: 0 },
     // Bicep/Tricep contour
-    { y: 1.22, rx: 0.045, rz: 0.048, offsetX: cx, weights: [bUpper, 1.0], matIndex: 0 },
-    { y: 1.29, rx: 0.048, rz: 0.051, offsetX: cx, weights: [bUpper, 1.0], matIndex: 0 },
-    // Short jersey sleeve & rounded Deltoid cap
-    { y: 1.305, rx: 0.053, rz: 0.055, offsetX: cx, weights: [bUpper, 1.0], matIndex: 1 },
-    { y: 1.36, rx: 0.057, rz: 0.058, offsetX: cx - sSign * 0.005, weights: [bUpper, 0.9, boneMap.chest, 0.1], matIndex: 1 },
-    { y: 1.41, rx: 0.054, rz: 0.055, offsetX: cx - sSign * 0.02, weights: [bUpper, 0.6, boneMap.chest, 0.4], matIndex: 1 },
-    { y: 1.435, rx: 0.025, rz: 0.028, offsetX: cx - sSign * 0.045, weights: [boneMap.chest, 0.7, bUpper, 0.3], matIndex: 1 },
+    { y: 1.23, rx: 0.046, rz: 0.049, offsetX: cx, weights: [bUpper, 1.0], matIndex: 0 },
+    // Sleeve cuff thickness lip (identical bUpper weights prevent skin-sleeve clipping)
+    { y: 1.294, rx: 0.047, rz: 0.050, offsetX: cx, weights: [bUpper, 1.0], matIndex: 0 },
+    { y: 1.299, rx: 0.048, rz: 0.051, offsetX: cx, weights: [bUpper, 1.0], matIndex: 1 },
+    { y: 1.304, rx: 0.056, rz: 0.058, offsetX: cx, weights: [bUpper, 1.0], matIndex: 1 },
+    // Smooth 5-ring Deltoid & shoulder blend into torso
+    { y: 1.335, rx: 0.058, rz: 0.059, offsetX: cx - sSign * 0.002, weights: [bUpper, 0.94, boneMap.chest, 0.06], matIndex: 1 },
+    { y: 1.365, rx: 0.058, rz: 0.059, offsetX: cx - sSign * 0.007, weights: [bUpper, 0.82, boneMap.chest, 0.18], matIndex: 1 },
+    { y: 1.395, rx: 0.055, rz: 0.056, offsetX: cx - sSign * 0.015, weights: [bUpper, 0.62, boneMap.chest, 0.38], matIndex: 1 },
+    { y: 1.420, rx: 0.045, rz: 0.047, offsetX: cx - sSign * 0.028, weights: [boneMap.chest, 0.62, bUpper, 0.38], matIndex: 1 },
+    { y: 1.442, rx: 0.024, rz: 0.027, offsetX: cx - sSign * 0.048, weights: [boneMap.chest, 0.86, bUpper, 0.14], matIndex: 1 },
   ];
 
   const armMesh = buildSkinnedLoft(rings, 14, [matSkin, matJersey, matBand], skeleton);
@@ -542,16 +552,19 @@ export function buildLegSkinnedMesh(
     // Achilles taper -> sculpted calf gastrocnemius
     { y: 0.22, rx: 0.043, rz: 0.047, offsetX: cx, offsetZ: 0.006, weights: [bShin, 1.0], matIndex: 0 },
     { y: 0.31, rx: 0.054, rz: 0.060, offsetX: cx, offsetZ: 0.012, weights: [bShin, 1.0], matIndex: 0 },
-    { y: 0.39, rx: 0.053, rz: 0.056, offsetX: cx, offsetZ: 0.005, weights: [bShin, 0.95, bThigh, 0.05], matIndex: 0 },
-    // Smooth Knee joint blend (y = 0.47)
-    { y: 0.45, rx: 0.052, rz: 0.054, offsetX: cx, weights: [bShin, 0.72, bThigh, 0.28], matIndex: 0 },
-    { y: 0.47, rx: 0.053, rz: 0.055, offsetX: cx, weights: [bShin, 0.5, bThigh, 0.5], matIndex: 0 },
-    { y: 0.495, rx: 0.055, rz: 0.057, offsetX: cx, weights: [bThigh, 0.75, bShin, 0.25], matIndex: 0 },
+    { y: 0.39, rx: 0.053, rz: 0.056, offsetX: cx, offsetZ: 0.005, weights: [bShin, 0.96, bThigh, 0.04], matIndex: 0 },
+    // Smooth 5-ring Knee cubic blend (y = 0.47)
+    { y: 0.43, rx: 0.052, rz: 0.054, offsetX: cx, weights: [bShin, 0.88, bThigh, 0.12], matIndex: 0 },
+    { y: 0.45, rx: 0.052, rz: 0.054, offsetX: cx, weights: [bShin, 0.70, bThigh, 0.30], matIndex: 0 },
+    { y: 0.47, rx: 0.053, rz: 0.055, offsetX: cx, weights: [bShin, 0.50, bThigh, 0.50], matIndex: 0 },
+    { y: 0.49, rx: 0.055, rz: 0.057, offsetX: cx, weights: [bThigh, 0.70, bShin, 0.30], matIndex: 0 },
+    { y: 0.515, rx: 0.058, rz: 0.061, offsetX: cx, weights: [bThigh, 0.88, bShin, 0.12], matIndex: 0 },
     // Sculpted Quadriceps / Hamstring
     { y: 0.59, rx: 0.067, rz: 0.072, offsetX: cx, offsetZ: -0.004, weights: [bThigh, 1.0], matIndex: 0 },
-    { y: 0.67, rx: 0.074, rz: 0.080, offsetX: cx, offsetZ: -0.003, weights: [bThigh, 1.0], matIndex: 0 },
-    // Athletic shorts hem & upper thigh
-    { y: 0.69, rx: 0.084, rz: 0.088, offsetX: cx, weights: [bThigh, 1.0], matIndex: 1 },
+    // Athletic shorts cuff thickness step (identical bThigh weights prevent skin clipping)
+    { y: 0.672, rx: 0.074, rz: 0.080, offsetX: cx, offsetZ: -0.003, weights: [bThigh, 1.0], matIndex: 0 },
+    { y: 0.676, rx: 0.075, rz: 0.081, offsetX: cx, offsetZ: -0.003, weights: [bThigh, 1.0], matIndex: 1 },
+    { y: 0.682, rx: 0.087, rz: 0.091, offsetX: cx, weights: [bThigh, 1.0], matIndex: 1 },
     { y: 0.79, rx: 0.090, rz: 0.096, offsetX: cx, weights: [bThigh, 0.9, bHip, 0.1], matIndex: 1 },
     { y: 0.88, rx: 0.094, rz: 0.102, offsetX: cx * 0.85, weights: [bHip, 0.5, bThigh, 0.5], matIndex: 1 },
     { y: 0.92, rx: 0.078, rz: 0.085, offsetX: cx * 0.6, weights: [boneMap.pelvis, 0.75, bThigh, 0.25], matIndex: 1 },
@@ -595,7 +608,7 @@ export function buildCourtSneaker(palette: AthletePalette): THREE.Group {
   sole.position.set(0, -0.046, -0.058);
   shoeGroup.add(sole);
 
-  // Side support wave claw (characteristic Yonex/Victor lateral stability claw)
+  // Side support lateral stability claw
   const claw = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.022, 0.075), matAccent);
   claw.position.set(0, -0.032, -0.065);
   shoeGroup.add(claw);
@@ -636,19 +649,25 @@ function addHairStrand(
   tipR = 0.0025,
   flattenScale = 0.62
 ): void {
-  const pushSeg = (a: THREE.Vector3, b: THREE.Vector3, rA: number, rB: number) => {
+  const pushSeg = (a: THREE.Vector3, b: THREE.Vector3, rA: number, rB: number, capRoot: boolean) => {
     const dir = b.clone().sub(a);
     const len = dir.length();
     if (len < 1e-4) return;
     const midPt = a.clone().add(b).multiplyScalar(0.5);
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-    const seg = new THREE.CylinderGeometry(rB, rA, len, 6, 1);
+    const seg = new THREE.CylinderGeometry(rB, rA, len, 7, 1);
     seg.scale(1, 1, flattenScale);
     seg.applyMatrix4(new THREE.Matrix4().compose(midPt, q, new THREE.Vector3(1, 1, 1)));
     parts.push(normalizeStaticGeo(seg));
+    if (capRoot) {
+      const cap = new THREE.SphereGeometry(rA, 7, 5);
+      cap.scale(1, 1, flattenScale);
+      cap.applyMatrix4(new THREE.Matrix4().compose(a, q, new THREE.Vector3(1, 1, 1)));
+      parts.push(normalizeStaticGeo(cap));
+    }
   };
-  pushSeg(start, mid, baseR, midR);
-  pushSeg(mid, tip, midR, tipR);
+  pushSeg(start, mid, baseR, midR, true);
+  pushSeg(mid, tip, midR, tipR, false);
 }
 
 /**
@@ -783,17 +802,17 @@ export function buildAthleticHead(palette: AthletePalette, matSkin: THREE.Materi
       addHairStrand(hairParts, a, m, t, r, r * 0.72, 0.004, 0.65);
     }
 
-    // Layered back & nape strands visible cleanly from behind
+    // Layered back & nape strands visible cleanly from behind (flush curved roots)
     const backLayers: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3, number]> = [
-      [v3(0.0, 0.198, 0.028), v3(0.0, 0.165, 0.098), v3(0.0, 0.088, 0.112), 0.038],
-      [v3(-0.042, 0.190, 0.024), v3(-0.054, 0.154, 0.088), v3(-0.046, 0.074, 0.098), 0.034],
-      [v3(0.042, 0.190, 0.024), v3(0.054, 0.154, 0.088), v3(0.046, 0.074, 0.098), 0.034],
-      [v3(-0.074, 0.172, 0.018), v3(-0.088, 0.134, 0.068), v3(-0.076, 0.066, 0.074), 0.028],
-      [v3(0.074, 0.172, 0.018), v3(0.088, 0.134, 0.068), v3(0.076, 0.066, 0.074), 0.028],
+      [v3(0.0, 0.194, 0.022), v3(0.0, 0.158, 0.095), v3(0.0, 0.082, 0.104), 0.030],
+      [v3(-0.040, 0.186, 0.018), v3(-0.052, 0.148, 0.084), v3(-0.044, 0.070, 0.092), 0.027],
+      [v3(0.040, 0.186, 0.018), v3(0.052, 0.148, 0.084), v3(0.044, 0.070, 0.092), 0.027],
+      [v3(-0.070, 0.168, 0.014), v3(-0.084, 0.130, 0.064), v3(-0.072, 0.064, 0.070), 0.024],
+      [v3(0.070, 0.168, 0.014), v3(0.084, 0.130, 0.064), v3(0.072, 0.064, 0.070), 0.024],
       // Tapered lower nape wisps
-      [v3(-0.024, 0.115, 0.094), v3(-0.028, 0.072, 0.104), v3(-0.020, 0.030, 0.094), 0.024],
-      [v3(0.024, 0.115, 0.094), v3(0.028, 0.072, 0.104), v3(0.020, 0.030, 0.094), 0.024],
-      [v3(0.0, 0.120, 0.098), v3(0.0, 0.074, 0.108), v3(0.0, 0.026, 0.098), 0.026],
+      [v3(-0.024, 0.112, 0.090), v3(-0.026, 0.070, 0.098), v3(-0.018, 0.030, 0.090), 0.021],
+      [v3(0.024, 0.112, 0.090), v3(0.026, 0.070, 0.098), v3(0.018, 0.030, 0.090), 0.021],
+      [v3(0.0, 0.116, 0.094), v3(0.0, 0.072, 0.102), v3(0.0, 0.026, 0.094), 0.022],
     ];
     for (const [a, m, t, r] of backLayers) {
       addHairStrand(hairParts, a, m, t, r, r * 0.72, 0.003, 0.60);
@@ -927,7 +946,7 @@ export function buildProBadmintonRacket(palette: AthletePalette): {
     sctx.lineTo(128, i);
     sctx.stroke();
   }
-  // Subtle Yonex-style stencil logo on strings
+  // Subtle geometric center stencil emblem on strings
   sctx.fillStyle = 'rgba(239, 68, 68, 0.55)';
   sctx.beginPath();
   sctx.arc(64, 64, 10, 0, Math.PI * 2);

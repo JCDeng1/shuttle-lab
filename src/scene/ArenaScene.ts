@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COURT, netHeightAt } from '../constants/court';
 
 export class ArenaScene {
@@ -388,34 +389,169 @@ export class ArenaScene {
       this.scene.add(stripe);
     }
 
-    // Umpire chair on -X sideline
+    const normalizeGeo = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+      if (g.attributes.tangent) g.deleteAttribute('tangent');
+      return g.index ? g.toNonIndexed() : g;
+    };
+    const pushGeom = (
+      bucket: THREE.BufferGeometry[],
+      geo: THREE.BufferGeometry,
+      px: number,
+      py: number,
+      pz: number,
+      rx = 0,
+      ry = 0,
+      rz = 0
+    ) => {
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz));
+      geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(px, py, pz), q, new THREE.Vector3(1, 1, 1)));
+      bucket.push(normalizeGeo(geo));
+    };
+    const pushStrut = (
+      bucket: THREE.BufferGeometry[],
+      ax: number,
+      ay: number,
+      az: number,
+      bx: number,
+      by: number,
+      bz: number,
+      rBottom: number,
+      rTop: number,
+      segs = 7
+    ) => {
+      const a = new THREE.Vector3(ax, ay, az);
+      const b = new THREE.Vector3(bx, by, bz);
+      const dir = b.clone().sub(a);
+      const len = dir.length();
+      if (len < 1e-4) return;
+      const mid = a.clone().add(b).multiplyScalar(0.5);
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      const geo = new THREE.CylinderGeometry(rTop, rBottom, len, segs, 1);
+      geo.applyMatrix4(new THREE.Matrix4().compose(mid, q, new THREE.Vector3(1, 1, 1)));
+      bucket.push(normalizeGeo(geo));
+    };
+
+    // Realistic low-poly tournament Umpire High-Chair on -X sideline (facing +X net)
     const umpireGroup = new THREE.Group();
     umpireGroup.position.set(-4.15, 0, 0);
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.4 });
-    const seatMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.6 });
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.55, 0.55), frameMat);
-    tower.position.y = 0.78;
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.48), seatMat);
-    seat.position.set(0.05, 1.62, 0);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.48), seatMat);
-    back.position.set(-0.18, 1.84, 0);
-    umpireGroup.add(tower, seat, back);
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.55, roughness: 0.36 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.58 });
+    const darkRubberMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.78 });
+    const sheetMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65 });
+
+    const uFrameParts: THREE.BufferGeometry[] = [];
+    const uSeatParts: THREE.BufferGeometry[] = [];
+    const uDarkParts: THREE.BufferGeometry[] = [];
+    const uSheetParts: THREE.BufferGeometry[] = [];
+
+    for (const sz of [-1, 1]) {
+      const zBot = sz * 0.27;
+      const zTop = sz * 0.23;
+      // Front & rear A-frame legs
+      pushStrut(uFrameParts, 0.27, 0.02, zBot, 0.17, 1.54, zTop, 0.024, 0.020);
+      pushStrut(uFrameParts, -0.48, 0.02, zBot, -0.22, 1.54, zTop, 0.024, 0.020);
+      // Lower & mid side brace bars
+      pushStrut(uFrameParts, 0.24, 0.42, sz * 0.26, -0.41, 0.42, sz * 0.26, 0.015, 0.015, 6);
+      pushStrut(uFrameParts, 0.21, 0.96, sz * 0.24, -0.32, 0.96, sz * 0.24, 0.015, 0.015, 6);
+      // Upper side safety rail + seat support rail
+      pushStrut(uFrameParts, 0.17, 1.54, zTop, -0.22, 1.54, zTop, 0.016, 0.016, 6);
+      pushStrut(uFrameParts, -0.22, 1.54, zTop, -0.22, 1.98, zTop, 0.016, 0.016, 6);
+      pushStrut(uFrameParts, 0.16, 1.78, zTop, -0.22, 1.78, zTop, 0.015, 0.015, 6);
+      pushStrut(uFrameParts, 0.16, 1.54, zTop, 0.16, 1.78, zTop, 0.015, 0.015, 6);
+      // Rubber floor feet
+      pushGeom(uDarkParts, new THREE.CylinderGeometry(0.032, 0.036, 0.04, 8), 0.27, 0.02, zBot);
+      pushGeom(uDarkParts, new THREE.CylinderGeometry(0.032, 0.036, 0.04, 8), -0.48, 0.02, zBot);
+    }
+    // Cross-braces & 4 climbing ladder steps on rear -X rail
+    pushStrut(uFrameParts, 0.24, 0.42, -0.25, 0.24, 0.42, 0.25, 0.015, 0.015, 6);
+    pushStrut(uFrameParts, 0.17, 1.52, -0.23, 0.17, 1.52, 0.23, 0.016, 0.016, 6);
+    for (let step = 0; step < 4; step++) {
+      const t = 0.22 + step * 0.22;
+      const sx = THREE.MathUtils.lerp(-0.48, -0.22, t);
+      const sy = THREE.MathUtils.lerp(0.02, 1.54, t);
+      pushStrut(uFrameParts, sx, sy, -0.25, sx, sy, 0.25, 0.014, 0.014, 6);
+      pushGeom(uDarkParts, new THREE.BoxGeometry(0.11, 0.026, 0.48), sx + 0.02, sy + 0.012, 0);
+    }
+    // Front desk arm & small scoreboard shelf
+    pushStrut(uFrameParts, 0.17, 1.54, 0, 0.29, 1.77, 0, 0.014, 0.014, 6);
+    pushGeom(uDarkParts, new THREE.BoxGeometry(0.22, 0.024, 0.34), 0.31, 1.79, 0, 0, 0, -0.18);
+    pushGeom(uSheetParts, new THREE.BoxGeometry(0.16, 0.008, 0.22), 0.31, 1.805, 0, 0, 0, -0.18);
+    // Tiny gooseneck mic near umpire desk
+    pushStrut(uDarkParts, 0.28, 1.80, 0.14, 0.20, 1.98, 0.10, 0.006, 0.006, 5);
+
+    // Molded seat cushion + front rounded roll + ergonomic backrest + armrests
+    pushGeom(uSeatParts, new THREE.BoxGeometry(0.38, 0.075, 0.44), -0.01, 1.575, 0);
+    pushGeom(uSeatParts, new THREE.CylinderGeometry(0.038, 0.038, 0.44, 8), 0.18, 1.575, 0, Math.PI / 2, 0, 0);
+    pushGeom(uSeatParts, new THREE.BoxGeometry(0.075, 0.42, 0.42), -0.21, 1.82, 0, 0, 0, 0.10);
+    pushGeom(uSeatParts, new THREE.BoxGeometry(0.30, 0.038, 0.055), -0.02, 1.795, 0.23);
+    pushGeom(uSeatParts, new THREE.BoxGeometry(0.30, 0.038, 0.055), -0.02, 1.795, -0.23);
+
+    const uFrameMesh = new THREE.Mesh(mergeGeometries(uFrameParts, false), frameMat);
+    uFrameMesh.castShadow = true;
+    const uSeatMesh = new THREE.Mesh(mergeGeometries(uSeatParts, false), seatMat);
+    uSeatMesh.castShadow = true;
+    const uDarkMesh = new THREE.Mesh(mergeGeometries(uDarkParts, false), darkRubberMat);
+    const uSheetMesh = new THREE.Mesh(mergeGeometries(uSheetParts, false), sheetMat);
+    umpireGroup.add(uFrameMesh, uSeatMesh, uDarkMesh, uSheetMesh);
     this.scene.add(umpireGroup);
 
-    // Court-side player gear boxes & shuttle tubes on +X sideline
-    const boxMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65 });
-    const boxAccent = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.5 });
-    const tubeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+    // Low-poly Courtside Caddy Stations, Bottles, Towels & Shuttle Tubes on +X sideline
+    const caddyFrameMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.68 });
+    const caddyAccentMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.48 });
+    const tubeBodyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.44 });
+    const bottleMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.32, metalness: 0.1 });
+    const towelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.9 });
+
+    const cDarkParts: THREE.BufferGeometry[] = [];
+    const cAccentParts: THREE.BufferGeometry[] = [];
+    const cTubeParts: THREE.BufferGeometry[] = [];
+    const cBottleParts: THREE.BufferGeometry[] = [];
+    const cTowelParts: THREE.BufferGeometry[] = [];
+
     for (const zBox of [-2.4, 2.4]) {
-      const gearBox = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.34, 0.72), boxMat);
-      gearBox.position.set(4.15, 0.17, zBox);
-      gearBox.castShadow = true;
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.05, 0.74), boxAccent);
-      trim.position.set(4.15, 0.32, zBox);
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.38, 12), tubeMat);
-      tube.position.set(4.15, 0.52, zBox - 0.16);
-      this.scene.add(gearBox, trim, tube);
+      const cx = 4.15;
+      // Open caddy tray base + 4 legs + side rails + racket bag leaning outside
+      pushGeom(cDarkParts, new THREE.BoxGeometry(0.42, 0.04, 0.72), cx, 0.18, zBox);
+      pushGeom(cDarkParts, new THREE.BoxGeometry(0.42, 0.04, 0.72), cx, 0.03, zBox);
+      for (const lx of [-0.18, 0.18]) {
+        for (const lz of [-0.33, 0.33]) {
+          pushGeom(cDarkParts, new THREE.BoxGeometry(0.04, 0.32, 0.04), cx + lx, 0.16, zBox + lz);
+        }
+      }
+      // Tray rim & emerald top accent bar
+      pushGeom(cDarkParts, new THREE.BoxGeometry(0.03, 0.11, 0.72), cx - 0.195, 0.255, zBox);
+      pushGeom(cDarkParts, new THREE.BoxGeometry(0.03, 0.11, 0.72), cx + 0.195, 0.255, zBox);
+      pushGeom(cDarkParts, new THREE.BoxGeometry(0.42, 0.11, 0.03), cx, 0.255, zBox - 0.345);
+      pushGeom(cDarkParts, new THREE.BoxGeometry(0.42, 0.11, 0.03), cx, 0.255, zBox + 0.345);
+      pushGeom(cAccentParts, new THREE.BoxGeometry(0.036, 0.026, 0.74), cx - 0.195, 0.315, zBox);
+      pushGeom(cAccentParts, new THREE.BoxGeometry(0.036, 0.026, 0.74), cx + 0.195, 0.315, zBox);
+
+      // Leaning thermo tournament racket bag beside caddy (+X side)
+      pushGeom(cDarkParts, new THREE.BoxGeometry(0.14, 0.30, 0.68), cx + 0.29, 0.16, zBox, 0, 0, 0.16);
+      pushGeom(cAccentParts, new THREE.BoxGeometry(0.03, 0.18, 0.56), cx + 0.35, 0.18, zBox, 0, 0, 0.16);
+
+      // Banded shuttlecock tube standing upright in caddy
+      pushGeom(cTubeParts, new THREE.CylinderGeometry(0.034, 0.034, 0.36, 10), cx - 0.05, 0.38, zBox - 0.20);
+      pushGeom(cDarkParts, new THREE.CylinderGeometry(0.036, 0.036, 0.03, 10), cx - 0.05, 0.57, zBox - 0.20);
+      pushGeom(cAccentParts, new THREE.CylinderGeometry(0.035, 0.035, 0.06, 10), cx - 0.05, 0.44, zBox - 0.20);
+
+      // Insulated sports water bottle (body + tapered shoulder + nozzle cap)
+      pushGeom(cBottleParts, new THREE.CylinderGeometry(0.036, 0.035, 0.18, 10), cx + 0.06, 0.29, zBox - 0.02);
+      pushGeom(cDarkParts, new THREE.CylinderGeometry(0.022, 0.035, 0.04, 10), cx + 0.06, 0.40, zBox - 0.02);
+      pushGeom(cDarkParts, new THREE.CylinderGeometry(0.011, 0.013, 0.025, 8), cx + 0.06, 0.43, zBox - 0.02);
+
+      // Folded courtside towel inside tray
+      pushGeom(cTowelParts, new THREE.BoxGeometry(0.24, 0.055, 0.22), cx - 0.02, 0.23, zBox + 0.18);
+      pushGeom(cTowelParts, new THREE.BoxGeometry(0.22, 0.04, 0.09), cx - 0.02, 0.275, zBox + 0.14);
     }
+
+    const cDarkMesh = new THREE.Mesh(mergeGeometries(cDarkParts, false), caddyFrameMat);
+    cDarkMesh.castShadow = true;
+    const cAccentMesh = new THREE.Mesh(mergeGeometries(cAccentParts, false), caddyAccentMat);
+    const cTubeMesh = new THREE.Mesh(mergeGeometries(cTubeParts, false), tubeBodyMat);
+    const cBottleMesh = new THREE.Mesh(mergeGeometries(cBottleParts, false), bottleMat);
+    const cTowelMesh = new THREE.Mesh(mergeGeometries(cTowelParts, false), towelMat);
+    this.scene.add(cDarkMesh, cAccentMesh, cTubeMesh, cBottleMesh, cTowelMesh);
 
     // Overhead stadium truss & glowing LED light bars
     const trussMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 });

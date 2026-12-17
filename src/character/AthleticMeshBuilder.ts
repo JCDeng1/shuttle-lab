@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
+export type HairStyle = 'swept_crop' | 'high_ponytail';
+
 export interface AthletePalette {
   jerseyMain: string;
   jerseyAccent: string;
@@ -8,6 +10,7 @@ export interface AthletePalette {
   shortsColor: string;
   skinHex: number;
   hairHex: number;
+  hairStyle: HairStyle;
   headbandHex: number;
   shoeMainHex: number;
   shoeAccentHex: number;
@@ -26,6 +29,7 @@ export const PLAYER_PALETTE: AthletePalette = {
   shortsColor: '#0f172a',
   skinHex: 0xdba984,
   hairHex: 0x1a1921,
+  hairStyle: 'swept_crop',
   headbandHex: 0x2563eb,
   shoeMainHex: 0xf8fafc,
   shoeAccentHex: 0x2563eb,
@@ -44,6 +48,7 @@ export const AI_PALETTE: AthletePalette = {
   shortsColor: '#111827',
   skinHex: 0xd59f79,
   hairHex: 0x18181b,
+  hairStyle: 'high_ponytail',
   headbandHex: 0xfacc15,
   shoeMainHex: 0x1e293b,
   shoeAccentHex: 0xef4444,
@@ -619,39 +624,69 @@ export function buildCourtSneaker(palette: AthletePalette): THREE.Group {
 }
 
 /**
+ * Appends a 2-segment curved, tapered, ribbon-like hair strand lock (zero external textures needed).
+ */
+function addHairStrand(
+  parts: THREE.BufferGeometry[],
+  start: THREE.Vector3,
+  mid: THREE.Vector3,
+  tip: THREE.Vector3,
+  baseR: number,
+  midR: number,
+  tipR = 0.0025,
+  flattenScale = 0.62
+): void {
+  const pushSeg = (a: THREE.Vector3, b: THREE.Vector3, rA: number, rB: number) => {
+    const dir = b.clone().sub(a);
+    const len = dir.length();
+    if (len < 1e-4) return;
+    const midPt = a.clone().add(b).multiplyScalar(0.5);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    const seg = new THREE.CylinderGeometry(rB, rA, len, 6, 1);
+    seg.scale(1, 1, flattenScale);
+    seg.applyMatrix4(new THREE.Matrix4().compose(midPt, q, new THREE.Vector3(1, 1, 1)));
+    parts.push(normalizeStaticGeo(seg));
+  };
+  pushSeg(start, mid, baseR, midR);
+  pushSeg(mid, tip, midR, tipR);
+}
+
+/**
  * Builds sculpted stylized athletic head + jawline + nose + layered dynamic sports hair + headband.
  * Attached to `headBone` (origin at base of skull/jaw, facing -Z).
  */
 export function buildAthleticHead(palette: AthletePalette, matSkin: THREE.Material): THREE.Group {
   const group = new THREE.Group();
-  const matHair = new THREE.MeshStandardMaterial({ color: palette.hairHex, roughness: 0.72 });
+  const matHair = new THREE.MeshStandardMaterial({ color: palette.hairHex, roughness: 0.68 });
   const matBand = new THREE.MeshStandardMaterial({ color: palette.headbandHex, roughness: 0.45 });
   const matEye = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25 });
 
-  // Cranium & sculpted jawline (tapered ellipsoid)
-  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.106, 20, 16), matSkin);
-  cranium.scale.set(0.90, 1.06, 0.98);
-  cranium.position.set(0, 0.095, 0);
-  group.add(cranium);
+  // Merge cranium, jaw, ears & nose into one draw call
+  const skinParts: THREE.BufferGeometry[] = [];
 
-  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.072, 16, 12), matSkin);
-  jaw.scale.set(0.84, 0.95, 0.96);
-  jaw.position.set(0, 0.045, -0.015);
-  group.add(jaw);
+  const craniumGeo = new THREE.SphereGeometry(0.106, 20, 16);
+  craniumGeo.scale(0.90, 1.06, 0.98);
+  craniumGeo.translate(0, 0.095, 0);
+  skinParts.push(normalizeStaticGeo(craniumGeo));
 
-  // Ears
+  const jawGeo = new THREE.SphereGeometry(0.072, 16, 12);
+  jawGeo.scale(0.84, 0.95, 0.96);
+  jawGeo.translate(0, 0.045, -0.015);
+  skinParts.push(normalizeStaticGeo(jawGeo));
+
   for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.021, 10, 8), matSkin);
-    ear.scale.set(0.45, 1.15, 0.75);
-    ear.position.set(s * 0.094, 0.088, 0.008);
-    group.add(ear);
+    const earGeo = new THREE.SphereGeometry(0.021, 10, 8);
+    earGeo.scale(0.45, 1.15, 0.75);
+    earGeo.translate(s * 0.094, 0.088, 0.008);
+    skinParts.push(normalizeStaticGeo(earGeo));
   }
 
-  // Sculpted nose bridge & brows
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.036, 8), matSkin);
-  nose.rotation.x = -Math.PI * 0.36;
-  nose.position.set(0, 0.084, -0.103);
-  group.add(nose);
+  const noseGeo = new THREE.ConeGeometry(0.014, 0.036, 8);
+  noseGeo.rotateX(-Math.PI * 0.36);
+  noseGeo.translate(0, 0.084, -0.103);
+  skinParts.push(normalizeStaticGeo(noseGeo));
+
+  group.add(new THREE.Mesh(mergeGeometries(skinParts, false), matSkin));
 
   for (const s of [-1, 1]) {
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 6), matEye);
@@ -666,37 +701,108 @@ export function buildAthleticHead(palette: AthletePalette, matSkin: THREE.Materi
 
   // Sports headband
   const band = new THREE.Mesh(
-    new THREE.TorusGeometry(0.098, 0.014, 8, 24),
+    new THREE.TorusGeometry(0.096, 0.013, 8, 24),
     matBand
   );
   band.rotation.x = Math.PI / 2 + 0.14;
-  band.scale.set(0.96, 1.05, 1.25);
+  band.scale.set(0.95, 1.03, 1.18);
   band.position.set(0, 0.135, 0.004);
   group.add(band);
 
-  // Layered dynamic athletic hair (crown + swept side/top locks + back nape)
-  const hairCrown = new THREE.Mesh(
-    new THREE.SphereGeometry(0.111, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
-    matHair
-  );
-  hairCrown.scale.set(0.93, 1.05, 1.02);
-  hairCrown.position.set(0, 0.106, 0.014);
-  hairCrown.rotation.x = 0.28;
-  group.add(hairCrown);
+  // Fitted inner hair base + overlapping sculpted layered strands (never helmet/cap-like)
+  const hairParts: THREE.BufferGeometry[] = [];
+  const innerScalp = new THREE.SphereGeometry(0.102, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58);
+  innerScalp.scale(0.92, 1.04, 1.00);
+  innerScalp.rotateX(0.30);
+  innerScalp.translate(0, 0.103, 0.010);
+  hairParts.push(normalizeStaticGeo(innerScalp));
 
-  // Swept sporty hair spikes / locks above headband
-  const lockOffsets: Array<[number, number, number, number, number]> = [
-    [-0.035, 0.185, -0.045, -0.3, 0.2],
-    [0.0, 0.195, -0.052, -0.35, 0.0],
-    [0.038, 0.184, -0.042, -0.28, -0.22],
-    [0.0, 0.185, 0.025, 0.2, 0.0],
-  ];
-  for (const [lx, ly, lz, rx, rz] of lockOffsets) {
-    const lock = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.075, 8), matHair);
-    lock.position.set(lx, ly, lz);
-    lock.rotation.set(rx, 0, rz);
-    group.add(lock);
+  const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+  // Temple sideburn strands on both styles
+  for (const s of [-1, 1]) {
+    addHairStrand(
+      hairParts,
+      v3(s * 0.088, 0.148, -0.012),
+      v3(s * 0.095, 0.118, -0.025),
+      v3(s * 0.086, 0.082, -0.034),
+      0.018,
+      0.012,
+      0.003,
+      0.55
+    );
   }
+
+  if (palette.hairStyle === 'swept_crop') {
+    // Player Style: dynamic layered swept crown locks + spiky bangs + textured V-cut nape strands
+    const frontCrown: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3, number]> = [
+      [v3(0.0, 0.205, -0.015), v3(-0.006, 0.214, -0.068), v3(-0.012, 0.168, -0.112), 0.032],
+      [v3(-0.035, 0.200, -0.012), v3(-0.056, 0.205, -0.060), v3(-0.068, 0.156, -0.100), 0.028],
+      [v3(0.036, 0.200, -0.012), v3(0.058, 0.206, -0.058), v3(0.070, 0.158, -0.098), 0.028],
+      [v3(-0.062, 0.186, -0.005), v3(-0.088, 0.182, -0.045), v3(-0.094, 0.138, -0.078), 0.024],
+      [v3(0.062, 0.186, -0.005), v3(0.088, 0.182, -0.045), v3(0.094, 0.138, -0.078), 0.024],
+      [v3(0.0, 0.206, 0.015), v3(0.012, 0.222, -0.025), v3(0.022, 0.198, -0.085), 0.030],
+    ];
+    for (const [a, m, t, r] of frontCrown) {
+      addHairStrand(hairParts, a, m, t, r, r * 0.72, 0.004, 0.65);
+    }
+
+    // Layered back & nape strands visible cleanly from behind
+    const backLayers: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3, number]> = [
+      [v3(0.0, 0.198, 0.028), v3(0.0, 0.165, 0.098), v3(0.0, 0.088, 0.112), 0.038],
+      [v3(-0.042, 0.190, 0.024), v3(-0.054, 0.154, 0.088), v3(-0.046, 0.074, 0.098), 0.034],
+      [v3(0.042, 0.190, 0.024), v3(0.054, 0.154, 0.088), v3(0.046, 0.074, 0.098), 0.034],
+      [v3(-0.074, 0.172, 0.018), v3(-0.088, 0.134, 0.068), v3(-0.076, 0.066, 0.074), 0.028],
+      [v3(0.074, 0.172, 0.018), v3(0.088, 0.134, 0.068), v3(0.076, 0.066, 0.074), 0.028],
+      // Tapered lower nape wisps
+      [v3(-0.024, 0.115, 0.094), v3(-0.028, 0.072, 0.104), v3(-0.020, 0.030, 0.094), 0.024],
+      [v3(0.024, 0.115, 0.094), v3(0.028, 0.072, 0.104), v3(0.020, 0.030, 0.094), 0.024],
+      [v3(0.0, 0.120, 0.098), v3(0.0, 0.074, 0.108), v3(0.0, 0.026, 0.098), 0.026],
+    ];
+    for (const [a, m, t, r] of backLayers) {
+      addHairStrand(hairParts, a, m, t, r, r * 0.72, 0.003, 0.60);
+    }
+  } else {
+    // AI Style: sleek swept-back athletic updo + hair tie + cascading high ponytail (distinct from rear)
+    const tieAnchor = v3(0, 0.148, 0.106);
+
+    // Swept-back crown strands converging into the ponytail tie
+    const sweptUp: Array<[THREE.Vector3, THREE.Vector3, number]> = [
+      [v3(0.0, 0.196, -0.048), v3(0.0, 0.212, 0.036), 0.034],
+      [v3(-0.046, 0.186, -0.042), v3(-0.048, 0.198, 0.034), 0.030],
+      [v3(0.046, 0.186, -0.042), v3(0.048, 0.198, 0.034), 0.030],
+      [v3(-0.078, 0.162, -0.022), v3(-0.082, 0.166, 0.045), 0.025],
+      [v3(0.078, 0.162, -0.022), v3(0.082, 0.166, 0.045), 0.025],
+      // Upward nape pull-up strands
+      [v3(-0.038, 0.058, 0.082), v3(-0.030, 0.105, 0.102), 0.026],
+      [v3(0.038, 0.058, 0.082), v3(0.030, 0.105, 0.102), 0.026],
+      [v3(0.0, 0.052, 0.088), v3(0.0, 0.102, 0.106), 0.030],
+    ];
+    for (const [start, mid, r] of sweptUp) {
+      addHairStrand(hairParts, start, mid, tieAnchor, r, r * 0.78, 0.014, 0.72);
+    }
+
+    // Accent hair tie torus gripping the ponytail base
+    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0085, 8, 16), matBand);
+    tie.position.set(0, 0.148, 0.108);
+    tie.rotation.x = 0.55;
+    group.add(tie);
+
+    // Multi-strand cascading high ponytail fanning outward & downward
+    const tailStrands: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3, number]> = [
+      [tieAnchor, v3(0.0, 0.166, 0.166), v3(0.0, 0.012, 0.188), 0.030],
+      [tieAnchor, v3(-0.026, 0.158, 0.162), v3(-0.046, 0.028, 0.174), 0.025],
+      [tieAnchor, v3(0.026, 0.158, 0.162), v3(0.046, 0.028, 0.174), 0.025],
+      [tieAnchor, v3(0.0, 0.186, 0.156), v3(0.008, 0.058, 0.212), 0.024],
+      [tieAnchor, v3(-0.014, 0.142, 0.152), v3(-0.022, -0.012, 0.166), 0.022],
+      [tieAnchor, v3(0.014, 0.142, 0.152), v3(0.022, -0.012, 0.166), 0.022],
+    ];
+    for (const [a, m, t, r] of tailStrands) {
+      addHairStrand(hairParts, a, m, t, r, r * 0.85, 0.004, 0.78);
+    }
+  }
+
+  group.add(new THREE.Mesh(mergeGeometries(hairParts, false), matHair));
 
   group.traverse((c) => {
     if (c instanceof THREE.Mesh) {

@@ -109,6 +109,53 @@ assert(maxRange75 >= 12.5 && maxRange75 <= 14.5, `75m/s range out of bounds: ${m
 assert(maxRange100 <= 15.6, `100m/s range too far: ${maxRange100.toFixed(2)}m`);
 
 // ---------------------------------------------------------------------------
+// TEST 1B: Under-Net Faults (Both Sides) & Net-Cord Clip Preservation
+// ---------------------------------------------------------------------------
+console.log('\n[Test 1B] Under-Net Fault Check (Both Sides) & Net Clip Preservation:');
+for (const side of ['player', 'ai'] as const) {
+  let faultCount = 0;
+  let clipCount = 0;
+  const underSim = new ShuttlePhysics({
+    onNetHit: (_x, _y, _intensity, isClip) => {
+      if (isClip) clipCount++;
+      else {
+        faultCount++;
+        underSim.active = false;
+      }
+    },
+  });
+  const startZ = side === 'player' ? 1.5 : -1.5;
+  const vz = side === 'player' ? -18 : 18;
+  underSim.launch(new THREE.Vector3(0, 0.40, startZ), new THREE.Vector3(0, 0.25, vz), side, 'DRIVE');
+  for (let i = 0; i < 240 && underSim.active; i++) {
+    underSim.update(1 / 60);
+  }
+  const stayedOnOwnSide = side === 'player' ? underSim.pos.z >= 0 : underSim.pos.z <= 0;
+  assert(faultCount === 1 && clipCount === 0 && stayedOnOwnSide,
+    `Under-net shot by ${side} did NOT fault cleanly! fault=${faultCount}, clip=${clipCount}, z=${underSim.pos.z.toFixed(3)}`);
+}
+{
+  let clipCount = 0;
+  let faultCount = 0;
+  const clipSim = new ShuttlePhysics({
+    onNetHit: (_x, _y, _intensity, isClip) => {
+      if (isClip) clipCount++;
+      else {
+        faultCount++;
+        clipSim.active = false;
+      }
+    },
+  });
+  clipSim.launch(new THREE.Vector3(0, 1.545, 0.45), new THREE.Vector3(0, -0.35, -18), 'player', 'DRIVE');
+  for (let i = 0; i < 240 && clipSim.active; i++) {
+    clipSim.update(1 / 60);
+  }
+  assert(clipCount === 1 && faultCount === 0 && clipSim.pos.z < 0,
+    `Net-cord clip check failed! clip=${clipCount}, fault=${faultCount}, endZ=${clipSim.pos.z.toFixed(2)}`);
+}
+console.log('  - Player & AI under-net fault = 100%, net-cord clip preserved (PASSED)');
+
+// ---------------------------------------------------------------------------
 // TEST 2: Aiming Direction Monotonicity (Mouse UP = Deep, Mouse DOWN = Short)
 // ---------------------------------------------------------------------------
 console.log('\n[Test 2] Aiming Front/Back Sign & Depth Monotonicity:');

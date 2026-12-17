@@ -178,8 +178,8 @@ export class ShuttlePhysics {
 
       if (Math.abs(crossX) <= COURT.NET_POST_X + 0.04) {
         const netTop = netHeightAt(crossX);
-        if (crossY < netTop - 0.025 && crossY >= COURT.NET_BOTTOM_HEIGHT - 0.05) {
-          // Hit into the net mesh
+        if (crossY < netTop - 0.025) {
+          // Hit into or below the net plane -> fault!
           this.pos.x = crossX;
           this.pos.y = crossY;
           this.pos.z = prevZ > 0 ? 0.03 : -0.03;

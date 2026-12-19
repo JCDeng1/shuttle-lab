@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "esbuild scripts/self-test.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/.cache/shuttle-self-test.mjs && node node_modules/.cache/shuttle-self-test.mjs",
+    "test:online": "esbuild scripts/online-e2e-test.ts --bundle --platform=node --format=esm --packages=external --outfile=node_modules/.cache/shuttle-online-e2e.mjs && node node_modules/.cache/shuttle-online-e2e.mjs",
     "start": "node server.mjs"
   },
   "dependencies": {

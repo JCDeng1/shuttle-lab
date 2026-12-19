@@ -69,6 +69,7 @@ export class UIManager {
   private settingUmpireVolEl!: HTMLInputElement;
   private settingShoutVolEl!: HTMLInputElement;
   private settingBgmVolEl!: HTMLInputElement;
+  private settingSynthBgmBtnEl!: HTMLButtonElement;
   private settingMasterValEl!: HTMLElement;
   private settingSfxValEl!: HTMLElement;
   private settingCrowdValEl!: HTMLElement;
@@ -406,6 +407,10 @@ export class UIManager {
               <input id="setting-bgm-vol" class="vol-slider" type="range" min="0" max="100" value="${Math.round((this.engine.careerData.settings.bgmVolume ?? 0.35) * 100)}" />
             </div>
             <div class="setting-row">
+              <span>🎼 合成背景音樂（無音檔時）</span>
+              <button id="setting-synth-bgm-btn" class="mini-btn">${this.engine.careerData.settings.synthBgmEnabled ? '開啟' : '關閉'}</button>
+            </div>
+            <div class="setting-row">
               <span>🎓 新手教學</span>
               <button id="btn-setting-tutorial" class="mini-btn">重玩教學</button>
             </div>
@@ -510,6 +515,7 @@ export class UIManager {
     this.settingUmpireVolEl = this.root.querySelector('#setting-umpire-vol')!;
     this.settingShoutVolEl = this.root.querySelector('#setting-shout-vol')!;
     this.settingBgmVolEl = this.root.querySelector('#setting-bgm-vol')!;
+    this.settingSynthBgmBtnEl = this.root.querySelector('#setting-synth-bgm-btn')!;
     this.settingMasterValEl = this.root.querySelector('#val-master-vol')!;
     this.settingSfxValEl = this.root.querySelector('#val-sfx-vol')!;
     this.settingCrowdValEl = this.root.querySelector('#val-crowd-vol')!;
@@ -949,6 +955,15 @@ export class UIManager {
       this.settingBgmValEl.textContent = `${this.settingBgmVolEl.value}%`;
     });
 
+    this.settingSynthBgmBtnEl.addEventListener('click', () => {
+      const next = !(this.engine.careerData.settings.synthBgmEnabled ?? false);
+      this.engine.sound.unlock();
+      this.engine.sound.setSynthBgmEnabled(next);
+      this.engine.careerData.settings.synthBgmEnabled = next;
+      this.engine.saveManager.save(this.engine.careerData);
+      this.syncSettingsUI();
+    });
+
     this.root.querySelector('#btn-pause')!.addEventListener('click', () => {
       this.engine.input.onTogglePause?.();
     });
@@ -1013,6 +1028,9 @@ export class UIManager {
     this.settingUmpireValEl.textContent = `${uv}%`;
     this.settingShoutValEl.textContent = `${shv}%`;
     this.settingBgmValEl.textContent = `${bv}%`;
+    const synthOn = Boolean(this.engine.careerData.settings.synthBgmEnabled);
+    this.settingSynthBgmBtnEl.textContent = synthOn ? '開啟' : '關閉';
+    this.settingSynthBgmBtnEl.classList.toggle('off', !synthOn);
 
     this.menuAssistBtnEl.classList.toggle('selected', this.selectedAssist);
     this.menuAssistBtnEl.textContent = this.selectedAssist ? '🦶 輔助步法：開' : '🦶 輔助步法：關';

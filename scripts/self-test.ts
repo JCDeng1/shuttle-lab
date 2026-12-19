@@ -1486,4 +1486,134 @@ se.playPlayerShout('ai', false);
 se.setMatchBgmActive(true);
 se.setMatchBgmActive(false);
 console.log(`  - ${AUDIO_ASSET_SPEC.length} slots specified, legacy defaults migrated, headless SoundEngine safe (PASSED)`);
+
+// ---------------------------------------------------------------------------
+// TEST 18: Audio Noise Elimination & 5-Match AudioNode Leak Check
+// ---------------------------------------------------------------------------
+console.log('\n[Test 18] Audio Noise Elimination & 5-Match AudioNode Leak Check:');
+interface MockSource {
+  onended: ((ev: Event) => void) | null;
+  type?: string;
+  stopAt?: number;
+  start: (t?: number) => void;
+  stop: (t?: number) => void;
+  connect: (n: unknown) => unknown;
+  disconnect: () => void;
+}
+function createMockAudioContext() {
+  const scheduled: MockSource[] = [];
+  const makeParam = (initial = 0) => {
+    const p = {
+      value: initial,
+      setValueAtTime: (v: number) => { p.value = v; },
+      linearRampToValueAtTime: (v: number) => { p.value = v; },
+      exponentialRampToValueAtTime: (v: number) => { p.value = v; },
+      setTargetAtTime: (v: number) => { p.value = v; },
+    };
+    return p;
+  };
+  const makeNode = (kind: string, extra: Record<string, unknown> = {}) => {
+    const node: Record<string, unknown> = {
+      kind,
+      disconnected: false,
+      connect: (dest: unknown) => dest,
+      disconnect: () => {
+        node.disconnected = true;
+      },
+      ...extra,
+    };
+    return node;
+  };
+  const makeSource = (kind: string): MockSource => {
+    const src: MockSource & Record<string, unknown> = {
+      kind,
+      onended: null,
+      loop: false,
+      buffer: null,
+      playbackRate: makeParam(1),
+      frequency: makeParam(440),
+      disconnected: false,
+      start: () => {
+        scheduled.push(src);
+      },
+      stop: (t?: number) => {
+        src.stopAt = t;
+      },
+      connect: (dest: unknown) => dest,
+      disconnect: () => {
+        src.disconnected = true;
+      },
+    };
+    return src;
+  };
+  const ctx = {
+    state: 'running',
+    sampleRate: 48000,
+    currentTime: 0,
+    destination: makeNode('dest'),
+    createGain: () => makeNode('gain', { gain: makeParam(1) }),
+    createBiquadFilter: () => makeNode('filter', { type: 'lowpass', frequency: makeParam(1000), Q: makeParam(1) }),
+    createStereoPanner: () => makeNode('panner', { pan: makeParam(0) }),
+    createConvolver: () => makeNode('convolver', { buffer: null }),
+    createDynamicsCompressor: () =>
+      makeNode('comp', {
+        threshold: makeParam(-14),
+        knee: makeParam(12),
+        ratio: makeParam(6),
+        attack: makeParam(0.003),
+        release: makeParam(0.16),
+      }),
+    createOscillator: () => makeSource('osc'),
+    createBufferSource: () => makeSource('bufsrc'),
+    createBuffer: (ch: number, len: number, sr: number) => ({
+      numberOfChannels: ch,
+      length: len,
+      sampleRate: sr,
+      getChannelData: () => new Float32Array(len),
+    }),
+    resume: () => Promise.resolve(),
+    suspend: () => Promise.resolve(),
+  };
+  const flushEnded = () => {
+    const batch = scheduled.splice(0, scheduled.length);
+    for (const s of batch) {
+      if (s.onended) s.onended({} as Event);
+    }
+  };
+  return { ctx: ctx as unknown as AudioContext, scheduled, flushEnded };
+}
+
+const mockAudio = createMockAudioContext();
+const leakEngine = new SoundEngine();
+leakEngine.attachTestContext(mockAudio.ctx);
+assert(leakEngine.synthBgmEnabled === false, 'synthBgmEnabled must default to false');
+
+const matchNodeCounts: number[] = [];
+for (let m = 0; m < 5; m++) {
+  leakEngine.resetMatchAudio();
+  leakEngine.setMatchBgmActive(true);
+  const bgmOscCount = mockAudio.scheduled.filter((s) => (s as unknown as { kind: string }).kind === 'osc').length;
+  assert(bgmOscCount === 0, `Match ${m + 1}: synth BGM must spawn 0 oscillators by default, got ${bgmOscCount}`);
+
+  for (let hit = 0; hit < 10; hit++) {
+    leakEngine.playRacketHit(hit % 3 === 0 ? 'SMASH' : hit % 2 === 0 ? 'CLEAR' : 'NET_SHOT', 1, true, {
+      actor: hit % 2 === 0 ? 'player' : 'ai',
+      worldX: (hit % 5 - 2) * 0.8,
+    });
+    leakEngine.playShoeSqueak(0.8, 0.4, hit % 2 === 1);
+  }
+  leakEngine.playFloorHit(0.5, 6);
+  leakEngine.playNetHit(false, 0);
+  leakEngine.playPlayerShout('player', true);
+  leakEngine.playUmpireCall(m + 1, m, false, false);
+  leakEngine.setMatchBgmActive(false);
+  leakEngine.resetMatchAudio();
+  mockAudio.flushEnded();
+  matchNodeCounts.push(leakEngine.getActiveNodeCount());
+}
+assert(
+  matchNodeCounts.every((c) => c === 0),
+  `Transient AudioNode leak detected across 5 matches: ${JSON.stringify(matchNodeCounts)}`
+);
+console.log(`  - Synth BGM off by default, brown-noise ambience hum active, 5-match activeNodes=${JSON.stringify(matchNodeCounts)} (PASSED)`);
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

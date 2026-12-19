@@ -43,6 +43,7 @@ const DEFAULT_MAX_AUDIO_BYTES = 1572864; // 1.5 MB
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private hallHumBuffer: AudioBuffer | null = null;
   private reverbNode: ConvolverNode | null = null;
   private reverbSendGain: GainNode | null = null;
   private hitsBus: GainNode | null = null;
@@ -55,12 +56,14 @@ export class SoundEngine {
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
 
+  private ambienceSrc: AudioBufferSourceNode | null = null;
+  private ambienceFilter: BiquadFilterNode | null = null;
   private ambienceGain: GainNode | null = null;
-  private ambienceStarted = false;
   private bgmDesiredActive = false;
   private bgmTimerId: number | null = null;
   private bgmStep = 0;
   private bgmSampleSrc: AudioBufferSourceNode | null = null;
+  private readonly activeNodes = new Set<AudioNode>();
 
   private sampleBuffers = new Map<string, AudioBuffer[]>();
   private lastVariantIdx = new Map<string, number>();
@@ -73,6 +76,7 @@ export class SoundEngine {
   public umpireVolume = 0.85;
   public shoutVolume = 0.75;
   public bgmVolume = 0.35;
+  public synthBgmEnabled = false;
 
   constructor() {
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
@@ -81,6 +85,38 @@ export class SoundEngine {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('pagehide', this.handlePageHide);
     }
+  }
+
+  /** Test hook for headless Node lifecycle verification (zero runtime effect in production). */
+  public attachTestContext(ctx: AudioContext): void {
+    this.stopBgmLoop();
+    this.stopAmbienceLoop();
+    this.activeNodes.clear();
+    this.ctx = ctx;
+    this.buildGraph();
+    this.buildNoiseBuffer();
+    this.buildReverbIR();
+  }
+
+  public getActiveNodeCount(): number {
+    return this.activeNodes.size;
+  }
+
+  private trackNodes(source: AudioScheduledSourceNode, chain: AudioNode[]): void {
+    const all: AudioNode[] = [source, ...chain];
+    for (const n of all) this.activeNodes.add(n);
+    const prevOnEnded = source.onended;
+    source.onended = (ev: Event) => {
+      if (typeof prevOnEnded === 'function') prevOnEnded.call(source, ev);
+      for (const n of all) {
+        try {
+          n.disconnect();
+        } catch {
+          // Already disconnected
+        }
+        this.activeNodes.delete(n);
+      }
+    };
   }
 
   private handleVisibilityChange = (): void => {
@@ -93,11 +129,13 @@ export class SoundEngine {
         void this.ctx.suspend();
       }
       this.stopBgmLoop();
+      this.stopAmbienceLoop();
     } else if (!this.muted) {
       void this.ctx.resume().then(() => {
         if (this.ctx && this.masterGain && !this.muted) {
           this.masterGain.gain.setTargetAtTime(this.masterVolume, this.ctx.currentTime, 0.03);
         }
+        this.startAmbienceLoop();
         if (this.bgmDesiredActive) {
           this.startBgmLoop();
         }
@@ -197,6 +235,17 @@ export class SoundEngine {
       data[i] = Math.random() * 2 - 1;
     }
     this.noiseBuffer = buf;
+
+    // Warm ultra-low-frequency brown noise buffer for gentle non-hissing hall ambience
+    const humBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const humData = humBuf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.02 * white) / 1.02;
+      humData[i] = last * 3.0;
+    }
+    this.hallHumBuffer = humBuf;
   }
 
   private buildReverbIR(): void {
@@ -257,8 +306,10 @@ export class SoundEngine {
     }
     if (m) {
       this.stopBgmLoop();
+      this.stopAmbienceLoop();
     } else {
       this.unlock();
+      this.startAmbienceLoop();
       if (this.bgmDesiredActive) {
         this.startBgmLoop();
       }
@@ -308,6 +359,24 @@ export class SoundEngine {
     }
   }
 
+  public setSynthBgmEnabled(enabled: boolean): void {
+    this.synthBgmEnabled = enabled;
+    if (!enabled && this.bgmTimerId !== null) {
+      this.stopBgmLoop();
+    } else if (enabled && this.bgmDesiredActive && !this.muted) {
+      this.startBgmLoop();
+    }
+  }
+
+  /** Tears down any persistent match loop cleanly across pause/rematch/menu transitions. */
+  public resetMatchAudio(): void {
+    this.stopBgmLoop();
+    this.stopAmbienceLoop();
+    if (!this.muted && this.ctx && (typeof document === 'undefined' || !document.hidden)) {
+      this.startAmbienceLoop();
+    }
+  }
+
   private pickVariant(slot: string): AudioBuffer | null {
     const list = this.sampleBuffers.get(slot);
     if (!list || list.length === 0) return null;
@@ -329,8 +398,9 @@ export class SoundEngine {
     return Math.max(-0.78, Math.min(0.78, worldX / 3.2));
   }
 
-  private connectRouted(node: AudioNode, targetBus: GainNode, worldX = 0, isOpponent = false): void {
-    if (!this.ctx) return;
+  private connectRouted(node: AudioNode, targetBus: GainNode, worldX = 0, isOpponent = false): AudioNode[] {
+    if (!this.ctx) return [];
+    const created: AudioNode[] = [];
     let tail: AudioNode = node;
 
     if (isOpponent) {
@@ -339,6 +409,7 @@ export class SoundEngine {
       muffle.frequency.setValueAtTime(2150, this.ctx.currentTime);
       tail.connect(muffle);
       tail = muffle;
+      created.push(muffle);
     }
 
     if (typeof this.ctx.createStereoPanner === 'function') {
@@ -346,8 +417,10 @@ export class SoundEngine {
       panner.pan.setValueAtTime(this.computePan(worldX), this.ctx.currentTime);
       tail.connect(panner);
       tail = panner;
+      created.push(panner);
     }
     tail.connect(targetBus);
+    return created;
   }
 
   private mapShotSlot(shotType: ShotType): string {
@@ -369,32 +442,71 @@ export class SoundEngine {
   }
 
   private startAmbienceLoop(): void {
-    if (!this.ctx || !this.crowdBus || !this.noiseBuffer || this.ambienceStarted) return;
-    this.ambienceStarted = true;
-
+    if (!this.ctx || !this.crowdBus || this.ambienceSrc || this.muted) return;
     const custom = this.pickVariant('crowd_ambience');
+    const buf = custom ?? this.hallHumBuffer;
+    if (!buf) return;
+
     const src = this.ctx.createBufferSource();
-    src.buffer = custom ?? this.noiseBuffer;
+    src.buffer = buf;
     src.loop = true;
 
     const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 620;
-    filter.Q.value = 0.6;
+    filter.type = 'lowpass';
+    // Custom recorded ambience preserves hall warmth; procedural fallback cuts all hiss above 150 Hz
+    filter.frequency.value = custom ? 1600 : 150;
+    filter.Q.value = 0.5;
 
-    this.ambienceGain = this.ctx.createGain();
-    this.ambienceGain.gain.value = 0.018;
+    const gain = this.ctx.createGain();
+    gain.gain.value = custom ? 0.025 : 0.005;
 
     src.connect(filter);
-    filter.connect(this.ambienceGain);
-    this.ambienceGain.connect(this.crowdBus);
+    filter.connect(gain);
+    gain.connect(this.crowdBus);
     src.start();
+
+    this.ambienceSrc = src;
+    this.ambienceFilter = filter;
+    this.ambienceGain = gain;
+  }
+
+  private stopAmbienceLoop(): void {
+    if (this.ambienceSrc) {
+      try {
+        this.ambienceSrc.stop();
+      } catch {
+        // Already stopped
+      }
+      try {
+        this.ambienceSrc.disconnect();
+      } catch {
+        // Already disconnected
+      }
+      this.ambienceSrc = null;
+    }
+    if (this.ambienceFilter) {
+      try {
+        this.ambienceFilter.disconnect();
+      } catch {
+        // Already disconnected
+      }
+      this.ambienceFilter = null;
+    }
+    if (this.ambienceGain) {
+      try {
+        this.ambienceGain.disconnect();
+      } catch {
+        // Already disconnected
+      }
+      this.ambienceGain = null;
+    }
   }
 
   public setRallyTension(rallyHits: number): void {
     if (!this.ctx || !this.ambienceGain) return;
     const norm = Math.max(0, Math.min(1, rallyHits / 14));
-    const target = 0.018 + norm * 0.068;
+    const hasCustom = (this.sampleBuffers.get('crowd_ambience')?.length ?? 0) > 0;
+    const target = hasCustom ? 0.025 + norm * 0.06 : 0.005 + norm * 0.007;
     this.ambienceGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.25);
   }
 
@@ -436,7 +548,8 @@ export class SoundEngine {
       gain.gain.setValueAtTime((isSweetSpot ? 1.05 : 0.82) * Math.min(1.15, power) * actorScale, now);
 
       src.connect(gain);
-      this.connectRouted(gain, this.hitsBus, worldX, isOpponent);
+      const routed = this.connectRouted(gain, this.hitsBus, worldX, isOpponent);
+      this.trackNodes(src, [gain, ...routed]);
       src.start(now);
       if (isSweetSpot && !isOpponent) {
         this.triggerSweetSpotCrisp(now, worldX);
@@ -463,7 +576,8 @@ export class SoundEngine {
 
     noise.connect(filter);
     filter.connect(nGain);
-    this.connectRouted(nGain, this.hitsBus, worldX, isOpponent);
+    const nRouted = this.connectRouted(nGain, this.hitsBus, worldX, isOpponent);
+    this.trackNodes(noise, [filter, nGain, ...nRouted]);
     noise.start(now);
     noise.stop(now + 0.18);
 
@@ -478,7 +592,8 @@ export class SoundEngine {
     oGain.gain.exponentialRampToValueAtTime(0.001, now + (isSmash ? 0.15 : 0.085));
 
     osc.connect(oGain);
-    this.connectRouted(oGain, this.hitsBus, worldX, isOpponent);
+    const oRouted = this.connectRouted(oGain, this.hitsBus, worldX, isOpponent);
+    this.trackNodes(osc, [oGain, ...oRouted]);
     osc.start(now);
     osc.stop(now + 0.16);
 
@@ -491,7 +606,8 @@ export class SoundEngine {
       sGain.gain.setValueAtTime(0.42 * actorScale, now);
       sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
       sub.connect(sGain);
-      this.connectRouted(sGain, this.hitsBus, worldX, isOpponent);
+      const sRouted = this.connectRouted(sGain, this.hitsBus, worldX, isOpponent);
+      this.trackNodes(sub, [sGain, ...sRouted]);
       sub.start(now);
       sub.stop(now + 0.19);
     }
@@ -512,7 +628,8 @@ export class SoundEngine {
     g.gain.setValueAtTime(0.18, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
     snap.connect(g);
-    this.connectRouted(g, this.hitsBus, worldX, false);
+    const routed = this.connectRouted(g, this.hitsBus, worldX, false);
+    this.trackNodes(snap, [g, ...routed]);
     snap.start(now);
     snap.stop(now + 0.055);
   }
@@ -529,7 +646,8 @@ export class SoundEngine {
       const gain = this.ctx.createGain();
       gain.gain.value = Math.max(0.25, Math.min(0.85, speed / 10));
       src.connect(gain);
-      this.connectRouted(gain, this.hitsBus, worldX, false);
+      const routed = this.connectRouted(gain, this.hitsBus, worldX, false);
+      this.trackNodes(src, [gain, ...routed]);
       src.start(now);
       return;
     }
@@ -546,7 +664,8 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
 
     osc.connect(gain);
-    this.connectRouted(gain, this.hitsBus, worldX, false);
+    const routed = this.connectRouted(gain, this.hitsBus, worldX, false);
+    this.trackNodes(osc, [gain, ...routed]);
     osc.start(now);
     osc.stop(now + 0.09);
   }
@@ -563,7 +682,8 @@ export class SoundEngine {
       const g = this.ctx.createGain();
       g.gain.value = isClip ? 0.5 : 0.7;
       src.connect(g);
-      this.connectRouted(g, this.hitsBus, worldX, false);
+      const routed = this.connectRouted(g, this.hitsBus, worldX, false);
+      this.trackNodes(src, [g, ...routed]);
       src.start(now);
       return;
     }
@@ -581,7 +701,8 @@ export class SoundEngine {
 
     noise.connect(filter);
     filter.connect(gain);
-    this.connectRouted(gain, this.hitsBus, worldX, false);
+    const routed = this.connectRouted(gain, this.hitsBus, worldX, false);
+    this.trackNodes(noise, [filter, gain, ...routed]);
     noise.start(now);
     noise.stop(now + 0.13);
   }
@@ -600,7 +721,8 @@ export class SoundEngine {
       const g = this.ctx.createGain();
       g.gain.value = 0.25 * intensity * scale;
       src.connect(g);
-      this.connectRouted(g, this.footstepsBus, worldX, isOpponent);
+      const routed = this.connectRouted(g, this.footstepsBus, worldX, isOpponent);
+      this.trackNodes(src, [g, ...routed]);
       src.start(now);
       return;
     }
@@ -618,7 +740,8 @@ export class SoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
 
     osc.connect(gain);
-    this.connectRouted(gain, this.footstepsBus, worldX, isOpponent);
+    const routed = this.connectRouted(gain, this.footstepsBus, worldX, isOpponent);
+    this.trackNodes(osc, [gain, ...routed]);
     osc.start(now);
     osc.stop(now + 0.10);
   }
@@ -638,6 +761,7 @@ export class SoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.075 + 0.2);
       osc.connect(gain);
       gain.connect(this.uiBus);
+      this.trackNodes(osc, [gain]);
       osc.start(now + idx * 0.075);
       osc.stop(now + idx * 0.075 + 0.22);
     });
@@ -655,29 +779,31 @@ export class SoundEngine {
       src.buffer = sample;
       src.playbackRate.value = this.pitchJitter();
       src.connect(this.crowdBus);
+      this.trackNodes(src, []);
       src.start(now);
       return;
     }
 
     const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
+    src.buffer = this.hallHumBuffer ?? this.noiseBuffer;
 
     const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(winner === 'player' ? 1150 : 620, now);
-    filter.frequency.linearRampToValueAtTime(winner === 'player' ? 1480 : 480, now + 0.45);
-    filter.Q.setValueAtTime(winner === 'player' ? 0.85 : 1.4, now);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(winner === 'player' ? 420 : 280, now);
+    filter.frequency.linearRampToValueAtTime(winner === 'player' ? 560 : 220, now + 0.45);
+    filter.Q.setValueAtTime(0.8, now);
 
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(winner === 'player' ? 0.14 : 0.085, now + 0.1);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (winner === 'player' ? 0.95 : 0.65));
+    gain.gain.linearRampToValueAtTime(winner === 'player' ? 0.11 : 0.065, now + 0.1);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (winner === 'player' ? 0.85 : 0.55));
 
     src.connect(filter);
     filter.connect(gain);
     gain.connect(this.crowdBus);
+    this.trackNodes(src, [filter, gain]);
     src.start(now);
-    src.stop(now + 1.0);
+    src.stop(now + 0.9);
   }
 
   public playPointCheer(): void {
@@ -693,6 +819,7 @@ export class SoundEngine {
       src.buffer = sample;
       src.playbackRate.value = this.pitchJitter();
       src.connect(this.uiBus);
+      this.trackNodes(src, []);
       src.start(now);
       return;
     }
@@ -706,6 +833,7 @@ export class SoundEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
     osc.connect(g);
     g.connect(this.uiBus);
+    this.trackNodes(osc, [g]);
     osc.start(now);
     osc.stop(now + 0.055);
   }
@@ -725,6 +853,7 @@ export class SoundEngine {
       const src = this.ctx.createBufferSource();
       src.buffer = sample;
       src.connect(this.umpireBus);
+      this.trackNodes(src, []);
       src.start(now);
       return;
     }
@@ -754,6 +883,7 @@ export class SoundEngine {
       osc.connect(bp);
       bp.connect(g);
       g.connect(this.umpireBus);
+      this.trackNodes(osc, [bp, g]);
       osc.start(t0);
       osc.stop(t0 + (isMatchOver ? 0.35 : 0.2));
     });
@@ -769,7 +899,8 @@ export class SoundEngine {
       const src = this.ctx.createBufferSource();
       src.buffer = sample;
       src.playbackRate.value = this.pitchJitter();
-      this.connectRouted(src, this.shoutBus, winner === 'player' ? 0 : 0.15, winner === 'ai');
+      const routed = this.connectRouted(src, this.shoutBus, winner === 'player' ? 0 : 0.15, winner === 'ai');
+      this.trackNodes(src, routed);
       src.start(now);
       return;
     }
@@ -796,7 +927,8 @@ export class SoundEngine {
 
     osc.connect(formant);
     formant.connect(g);
-    this.connectRouted(g, this.shoutBus, winner === 'player' ? 0 : 0.25, winner === 'ai');
+    const routed = this.connectRouted(g, this.shoutBus, winner === 'player' ? 0 : 0.25, winner === 'ai');
+    this.trackNodes(osc, [formant, g, ...routed]);
     osc.start(now + 0.03);
     osc.stop(now + 0.06 + dur);
   }
@@ -826,11 +958,14 @@ export class SoundEngine {
       return;
     }
 
-    // Subtle 120 BPM warm rhythmic pulse + pluck arpeggio placeholder
+    // Synthetic oscillator BGM is strictly OFF by default to prevent harsh electronic drone
+    if (!this.synthBgmEnabled) return;
+
+    // Optional lightweight 120 BPM pulse if user explicitly turns on synth BGM in Settings
     const bassNotes = [110.0, 110.0, 130.81, 146.83];
     const arpNotes = [329.63, 392.0, 440.0, 392.0, 293.66, 392.0, 493.88, 440.0];
     const tick = () => {
-      if (!this.ctx || !this.bgmBus || this.muted || this.ctx.state === 'suspended') return;
+      if (!this.ctx || !this.bgmBus || this.muted || this.ctx.state === 'suspended' || !this.synthBgmEnabled) return;
       const now = this.ctx.currentTime;
       const step = this.bgmStep++;
 
@@ -841,10 +976,11 @@ export class SoundEngine {
         bOsc.frequency.setValueAtTime(f, now);
         const bg = this.ctx.createGain();
         bg.gain.setValueAtTime(0.001, now);
-        bg.gain.linearRampToValueAtTime(0.09, now + 0.025);
+        bg.gain.linearRampToValueAtTime(0.055, now + 0.025);
         bg.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
         bOsc.connect(bg);
         bg.connect(this.bgmBus);
+        this.trackNodes(bOsc, [bg]);
         bOsc.start(now);
         bOsc.stop(now + 0.45);
       }
@@ -854,10 +990,11 @@ export class SoundEngine {
       pOsc.frequency.setValueAtTime(arpNotes[step % arpNotes.length], now);
       const pg = this.ctx.createGain();
       pg.gain.setValueAtTime(0.001, now);
-      pg.gain.linearRampToValueAtTime(0.032, now + 0.015);
+      pg.gain.linearRampToValueAtTime(0.018, now + 0.015);
       pg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
       pOsc.connect(pg);
       pg.connect(this.bgmBus);
+      this.trackNodes(pOsc, [pg]);
       pOsc.start(now);
       pOsc.stop(now + 0.26);
     };

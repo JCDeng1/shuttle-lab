@@ -144,6 +144,7 @@ export class GameEngine {
     this.sound.setUmpireVolume(this.careerData.settings.umpireVolume ?? 0.85);
     this.sound.setShoutVolume(this.careerData.settings.shoutVolume ?? 0.75);
     this.sound.setBgmVolume(this.careerData.settings.bgmVolume ?? 0.35);
+    this.sound.setSynthBgmEnabled(this.careerData.settings.synthBgmEnabled ?? false);
     const savedRival = RIVALS.find((r) => r.id === this.careerData.selectedRivalId) ?? RIVALS[0];
     this.ai.rival = savedRival;
 
@@ -372,6 +373,7 @@ export class GameEngine {
 
   public startGame(mode: GameMode, difficulty: AIDifficulty, drill: TrainingDrill = 'mixed'): void {
     this.sound.unlock();
+    this.sound.resetMatchAudio();
     this.tutorialStep = 0;
     this.tutorialFrozen = false;
     this.callbacks.onTutorialUpdate?.(null);
@@ -557,6 +559,7 @@ export class GameEngine {
   public returnToMenu(): void {
     this.tutorialStep = 0;
     this.tutorialFrozen = false;
+    this.sound.resetMatchAudio();
     this.sound.setMatchBgmActive(false);
     this.callbacks.onTutorialUpdate?.(null);
     this.timeScale = 1.0;

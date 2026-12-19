@@ -16,6 +16,7 @@ export interface SaveSettings {
   umpireVolume?: number;
   shoutVolume?: number;
   bgmVolume?: number;
+  synthBgmEnabled?: boolean;
 }
 
 export interface CareerSaveData {
@@ -70,6 +71,7 @@ export function createDefaultSave(): CareerSaveData {
       umpireVolume: 0.85,
       shoutVolume: 0.75,
       bgmVolume: 0.35,
+      synthBgmEnabled: false,
     },
     savedAtIso: new Date().toISOString(),
     tutorialCompleted: false,
@@ -142,6 +144,7 @@ export class SaveManager {
         umpireVolume: typeof newest.settings?.umpireVolume === 'number' ? newest.settings.umpireVolume : 0.85,
         shoutVolume: typeof newest.settings?.shoutVolume === 'number' ? newest.settings.shoutVolume : 0.75,
         bgmVolume: typeof newest.settings?.bgmVolume === 'number' ? newest.settings.bgmVolume : 0.35,
+        synthBgmEnabled: newest.settings?.synthBgmEnabled ?? false,
       };
       if (typeof newest.tutorialCompleted !== 'boolean') {
         newest.tutorialCompleted = (newest.wins + newest.losses) > 0;

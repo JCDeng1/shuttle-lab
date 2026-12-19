@@ -16,7 +16,11 @@ export type ActionAnimName =
   | 'DRIVE_BH'
   | 'SERVE_LOW'
   | 'SERVE_HIGH'
-  | 'DIVING_SAVE';
+  | 'DIVING_SAVE'
+  | 'ENTRANCE_WAVE'
+  | 'CELEBRATE_FIST'
+  | 'CELEBRATE_SKY'
+  | 'DEJECTED_DROP';
 
 export type AnticipationType = 'NONE' | 'OVERHEAD' | 'BACKHAND' | 'NET_FH' | 'NET_BH';
 
@@ -1201,6 +1205,165 @@ const DIVING_SAVE_KEYFRAMES: Keyframe[] = [
   { t: 1.0, pose: READY_POSE },
 ];
 
+const ENTRANCE_WAVE_KEYFRAMES: Keyframe[] = [
+  { t: 0.0, pose: READY_POSE },
+  {
+    t: 0.30,
+    pose: p(
+      [0, -0.05, 0],
+      [0, 4, 0],
+      [3, 4, 0],
+      [4, 6, 0],
+      [112, -16, 26],
+      48,
+      20,
+      [6, 0, -4],
+      [18, 12, -12],
+      68,
+      [-0.20, 0, -0.04],
+      [0.20, 0, 0.05],
+      { footLYawDeg: 8, footRYawDeg: -8 }
+    ),
+  },
+  {
+    t: 0.58,
+    pose: p(
+      [0, -0.06, 0],
+      [0, -4, 0],
+      [2, -2, 0],
+      [3, -4, 0],
+      [104, -28, 36],
+      62,
+      -10,
+      [10, 0, 6],
+      [22, 14, -14],
+      72,
+      [-0.20, 0, -0.04],
+      [0.20, 0, 0.05],
+      { footLYawDeg: 8, footRYawDeg: -8 }
+    ),
+  },
+  { t: 1.0, pose: READY_POSE },
+];
+
+const CELEBRATE_FIST_KEYFRAMES: Keyframe[] = [
+  { t: 0.0, pose: READY_POSE },
+  {
+    t: 0.28,
+    pose: p(
+      [0, -0.17, 0.02],
+      [0, -14, 0],
+      [-6, -8, -4],
+      [-4, -10, -4],
+      [78, -22, 24],
+      108,
+      45,
+      [12, 0, -8],
+      [44, 24, -26],
+      102,
+      [-0.24, 0, -0.06],
+      [0.24, 0, 0.08],
+      { footLYawDeg: 14, footRYawDeg: -14 }
+    ),
+  },
+  {
+    t: 0.58,
+    pose: p(
+      [0, -0.07, -0.02],
+      [0, 12, 0],
+      [6, 10, 2],
+      [8, 12, 2],
+      [96, -10, 16],
+      96,
+      38,
+      [8, 0, -6],
+      [36, 18, -20],
+      94,
+      [-0.22, 0, -0.04],
+      [0.22, 0, 0.06]
+    ),
+  },
+  { t: 1.0, pose: READY_POSE },
+];
+
+const CELEBRATE_SKY_KEYFRAMES: Keyframe[] = [
+  { t: 0.0, pose: READY_POSE },
+  {
+    t: 0.34,
+    pose: p(
+      [0, -0.04, 0],
+      [0, 8, 0],
+      [8, 6, -2],
+      [10, 8, -2],
+      [148, -6, 12],
+      14,
+      18,
+      [4, 0, 0],
+      [24, 16, -22],
+      66,
+      [-0.20, 0, -0.05],
+      [0.20, 0, 0.05]
+    ),
+  },
+  {
+    t: 0.64,
+    pose: p(
+      [0, -0.05, 0],
+      [0, 6, 0],
+      [6, 4, 0],
+      [8, 6, 0],
+      [138, -10, 16],
+      20,
+      12,
+      [4, 0, 0],
+      [26, 14, -18],
+      70,
+      [-0.20, 0, -0.05],
+      [0.20, 0, 0.05]
+    ),
+  },
+  { t: 1.0, pose: READY_POSE },
+];
+
+const DEJECTED_DROP_KEYFRAMES: Keyframe[] = [
+  { t: 0.0, pose: READY_POSE },
+  {
+    t: 0.38,
+    pose: p(
+      [0, -0.15, 0.03],
+      [0, 0, 0],
+      [-20, 0, 0],
+      [-18, 0, 0],
+      [14, -8, 16],
+      42,
+      0,
+      [-10, 0, 0],
+      [12, 8, -16],
+      36,
+      [-0.20, 0, -0.04],
+      [0.20, 0, 0.04]
+    ),
+  },
+  {
+    t: 0.68,
+    pose: p(
+      [0, -0.14, 0.02],
+      [0, 0, 0],
+      [-16, 0, 0],
+      [-14, 0, 0],
+      [18, -10, 14],
+      52,
+      0,
+      [-6, 0, 0],
+      [16, 10, -14],
+      46,
+      [-0.20, 0, -0.04],
+      [0.20, 0, 0.04]
+    ),
+  },
+  { t: 1.0, pose: READY_POSE },
+];
+
 export const ACTION_CLIP_MAP: Record<ActionAnimName, { duration: number; impactT?: number; keyframes: Keyframe[] }> = {
   READY: { duration: 0.4, keyframes: [{ t: 0, pose: READY_POSE }, { t: 1, pose: READY_POSE }] },
   SPLIT_STEP: { duration: 0.20, keyframes: SPLIT_STEP_KEYFRAMES },
@@ -1218,6 +1381,10 @@ export const ACTION_CLIP_MAP: Record<ActionAnimName, { duration: number; impactT
   SERVE_LOW: { duration: 0.56, keyframes: SERVE_LOW_KEYFRAMES },
   SERVE_HIGH: { duration: 0.62, keyframes: SERVE_HIGH_KEYFRAMES },
   DIVING_SAVE: { duration: 1.16, impactT: 0.34, keyframes: DIVING_SAVE_KEYFRAMES },
+  ENTRANCE_WAVE: { duration: 0.78, keyframes: ENTRANCE_WAVE_KEYFRAMES },
+  CELEBRATE_FIST: { duration: 0.75, keyframes: CELEBRATE_FIST_KEYFRAMES },
+  CELEBRATE_SKY: { duration: 0.78, keyframes: CELEBRATE_SKY_KEYFRAMES },
+  DEJECTED_DROP: { duration: 0.76, keyframes: DEJECTED_DROP_KEYFRAMES },
 };
 
 export function clonePose(src: BiomechPose): BiomechPose {

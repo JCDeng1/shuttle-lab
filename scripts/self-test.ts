@@ -27,7 +27,7 @@ import {
   CommentaryEvent,
   selectEnglishVoiceIndex,
 } from '../src/audio/CommentaryEngine';
-import { ActionAnimName, clonePose, READY_POSE, sampleClip } from '../src/character/BiomechPoses';
+import { ACTION_CLIP_MAP, ActionAnimName, clonePose, READY_POSE, sampleClip } from '../src/character/BiomechPoses';
 import { HumanRig, PLAYER_THEME, AI_THEME } from '../src/character/HumanRig';
 import { CharacterAnimator } from '../src/character/CharacterAnimator';
 
@@ -2422,4 +2422,31 @@ console.log('\n[Test 29] Post-Match Rewards (XP/Coins) & Legacy Save Migration:'
   }
 }
 console.log('  - Reward scaling & legacy xp/coins migration round-trip verified (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 30: Entrance, Celebration (<= 0.8s) & Dejected Clips Integrity
+// ---------------------------------------------------------------------------
+console.log('\n[Test 30] Entrance, Celebration (<=0.8s) & Dejected Animations:');
+{
+  const newClips: ActionAnimName[] = ['ENTRANCE_WAVE', 'CELEBRATE_FIST', 'CELEBRATE_SKY', 'DEJECTED_DROP'];
+  for (const name of newClips) {
+    const clip = ACTION_CLIP_MAP[name];
+    assert(Boolean(clip), `Missing animation clip: ${name}`);
+    assert(clip.duration > 0.3 && clip.duration <= 0.80, `${name} duration ${clip.duration}s must be <= 0.80s`);
+    for (const t of [0, 0.25, 0.5, 0.75, 1.0]) {
+      const pose = sampleClip(name, t, clonePose(READY_POSE));
+      assert(
+        Number.isFinite(pose.pelvisOffset.y) &&
+        Number.isFinite(pose.shoulderR.x) &&
+        Number.isFinite(pose.spineRot.x),
+        `Non-finite pose sampled for ${name} at t=${t}`
+      );
+    }
+  }
+  assert(ACTION_CLIP_MAP.JUMP_SMASH.duration === 0.68, 'Existing JUMP_SMASH duration must not change');
+  assert(ACTION_CLIP_MAP.SMASH_JUMP.duration === 0.58, 'Existing SMASH_JUMP duration must not change');
+  assert(ACTION_CLIP_MAP.OVERHEAD_CLEAR.duration === 0.54, 'Existing OVERHEAD_CLEAR duration must not change');
+  assert(ACTION_CLIP_MAP.DIVING_SAVE.duration === 1.16, 'Existing DIVING_SAVE duration must not change');
+}
+console.log('  - All 4 emotion clips <=0.80s & finite; existing stroke clips untouched (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

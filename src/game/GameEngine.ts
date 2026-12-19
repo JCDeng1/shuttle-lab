@@ -534,6 +534,8 @@ export class GameEngine {
     this.arena.resetShuttleTrail();
     this.shuttle.holdAt(new THREE.Vector3(0.95 + 0.36, 1.18, 2.85 - 0.48), -1);
     this.phaseTimer = 3.0;
+    this.playerAnim.playAction('ENTRANCE_WAVE');
+    this.aiAnim.playAction('ENTRANCE_WAVE');
     this.setPhase('MATCH_INTRO');
 
     const cd = this.careerData;
@@ -1369,6 +1371,19 @@ export class GameEngine {
         title: winner === 'player' ? '我方得分' : '對手得分',
         subtitle: reasonText,
       });
+    }
+
+    if (this.match.mode !== 'training' && this.match.mode !== 'tutorial') {
+      const celeb: ActionAnimName = (this.match.playerScore + this.match.aiScore) % 2 === 0
+        ? 'CELEBRATE_FIST'
+        : 'CELEBRATE_SKY';
+      if (winner === 'player') {
+        this.playerAnim.playAction(celeb);
+        this.aiAnim.playAction('DEJECTED_DROP');
+      } else {
+        this.aiAnim.playAction(celeb);
+        this.playerAnim.playAction('DEJECTED_DROP');
+      }
     }
 
     if (result.matchWon) {

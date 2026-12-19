@@ -30,7 +30,7 @@ export const AUDIO_ASSET_SPEC: ReadonlyArray<AudioAssetSpecItem> = [
   { slot: 'swing_whoosh', filenames: ['swing_1.mp3', 'swing_2.mp3', 'swing_3.mp3', 'swing_4.mp3'], durationSec: '0.18–0.36s', format: 'MP3 48kHz stereo', description: '揮拍風切聲（CC0 錄音）' },
   { slot: 'floor', filenames: ['floor_1.mp3', 'floor_2.mp3', 'floor_3.mp3'], durationSec: '0.12–0.25s', format: 'MP3 48kHz mono', description: '羽球落地聲（Shuttle Lab 合成低沉悶響）' },
   { slot: 'hit_net', filenames: ['hit_net_1.ogg', 'hit_net_2.ogg'], durationSec: '0.04–0.09s', format: 'OGG/MP3 48kHz mono', description: '可選：獨立網前輕觸音（無檔時沿用 drop）' },
-  { slot: 'footstep', filenames: ['shoe_1.ogg', 'shoe_2.ogg'], durationSec: '0.10–0.22s', format: 'OGG/MP3 48kHz mono', description: '球鞋急停摩擦聲' },
+  { slot: 'footstep', filenames: ['shoe_1.mp3', 'shoe_2.mp3', 'shoe_3.mp3', 'shoe_4.mp3'], durationSec: '0.10–0.22s', format: 'MP3 48kHz mono', description: '球鞋急停摩擦聲（Shuttle Lab 合成）' },
   { slot: 'crowd_ambience', filenames: ['crowd_ambience.ogg'], durationSec: '8–15s (無縫循環)', format: 'OGG/MP3 48kHz stereo', description: '場館底噪環境音' },
   { slot: 'crowd_cheer', filenames: ['crowd_cheer_1.ogg', 'crowd_cheer_2.ogg'], durationSec: '1.2–2.2s', format: 'OGG/MP3 48kHz stereo', description: '我方得分觀眾歡呼' },
   { slot: 'crowd_ohh', filenames: ['crowd_ohh_1.ogg'], durationSec: '0.8–1.5s', format: 'OGG/MP3 48kHz stereo', description: '失分觀眾惋惜聲' },

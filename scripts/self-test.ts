@@ -1808,6 +1808,7 @@ const expectedSlots: Record<string, number> = {
   hit_drop: 4,
   swing_whoosh: 4,
   floor: 3,
+  footstep: 4,
 };
 let manifestTotalFiles = 0;
 let manifestTotalBytes = 0;
@@ -1821,7 +1822,7 @@ for (const [slot, expectedCount] of Object.entries(expectedSlots)) {
     manifestTotalFiles++;
   }
 }
-assert(manifestTotalFiles === 23, `Expected 23 registered CC0/synth MP3 files, got ${manifestTotalFiles}`);
+assert(manifestTotalFiles === 27, `Expected 27 registered CC0/synth MP3 files, got ${manifestTotalFiles}`);
 assert(manifestTotalBytes <= 1572864, `Total manifest audio bytes (${manifestTotalBytes}) exceeds 1.5 MB cap`);
 
 const sndSource = fs.readFileSync(path.resolve(process.cwd(), 'src/audio/SoundEngine.ts'), 'utf8');

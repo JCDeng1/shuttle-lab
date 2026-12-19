@@ -6,6 +6,7 @@
     "hit_drive": ["drive_1.mp3", "drive_2.mp3", "drive_3.mp3", "drive_4.mp3"],
     "hit_drop": ["drop_1.mp3", "drop_2.mp3", "drop_3.mp3", "drop_4.mp3"],
     "swing_whoosh": ["swing_1.mp3", "swing_2.mp3", "swing_3.mp3", "swing_4.mp3"],
-    "floor": ["floor_1.mp3", "floor_2.mp3", "floor_3.mp3"]
+    "floor": ["floor_1.mp3", "floor_2.mp3", "floor_3.mp3"],
+    "footstep": ["shoe_1.mp3", "shoe_2.mp3", "shoe_3.mp3", "shoe_4.mp3"]
   }
 }

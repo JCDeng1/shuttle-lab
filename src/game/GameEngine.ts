@@ -223,6 +223,11 @@ export class GameEngine {
   /** Shot chosen in advance; the athlete plays it at the best reachable moment. */
   public preselected: { intent: 'attack' | 'clear' | 'finesse' | 'drive'; jump: boolean } | null = null;
   private swing: { t: number; point: THREE.Vector3 } | null = null;
+  private aiSwing: {
+    t: number;
+    point: THREE.Vector3;
+    choice: { intent: 'attack' | 'clear' | 'finesse' | 'drive'; jumpSmash: boolean; aimX: number; aimZ: number };
+  } | null = null;
   private sincePlayerHit = 1;
 
   public usesPreselect(): boolean {
@@ -572,6 +577,7 @@ export class GameEngine {
     this.lastAutoSplitShotId = -1;
     this.preselected = null;
     this.swing = null;
+    this.aiSwing = null;
     this.sound.setRallyTension(0);
     this.setPhase('SERVING');
     this.phaseTimer = this.match.server === 'ai' ? 0.9 : 999;
@@ -596,6 +602,7 @@ export class GameEngine {
     this.aiVel.set(0, 0, 0);
     this.playerStamina = 100;
     this.aiStamina = 100;
+    this.aiSwing = null;
     this.playerAnim.stopShowcaseLoop();
     this.setPhase('RALLY');
 
@@ -1421,70 +1428,24 @@ export class GameEngine {
 
         if (this.match.mode === 'training') {
           if (!this.shuttle.active) {
+            this.aiSwing = null;
             this.launcherTimer -= rawDt;
             if (this.launcherTimer <= 0) {
               this.fireTrainingFeed();
             }
-          } else if (this.shuttle.lastHitter === 'player' && this.shuttle.pos.z < -2.2) {
-            this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai', this.aiStamina);
-            const aiShot = this.ai.tryStrike({
-              aiPos: this.aiPos,
-              opponentPos: this.playerPos,
-              shuttle: this.shuttle,
-              stamina: this.aiStamina,
-              actor: 'ai',
-            });
-            if (aiShot) this.applyShot('ai', aiShot);
+          } else if (this.shuttle.lastHitter === 'player' && this.shuttle.pos.z < -0.5) {
+            this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai', this.aiStamina, this.aiSwing?.point);
+            this.updateAISwingToContact(simDt);
           } else {
+            this.aiSwing = null;
             this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai', this.aiStamina);
           }
         } else {
-          this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai', this.aiStamina);
+          this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai', this.aiStamina, this.aiSwing?.point);
           if (this.ai.consumeSplitStep() && !this.aiAnim.isPlayingAction()) {
             this.aiAnim.playAction('SPLIT_STEP', 0.2);
           }
-          // AI Synced Pre-Windup ~0.22s before intercept so AI visibly coils/jumps on time!
-          if (
-            this.ai.currentIntercept &&
-            !this.ai.windupTriggeredForShot &&
-            !this.aiAnim.isPlayingAction() &&
-            this.shuttle.vel.z < -0.3 &&
-            this.shuttle.pos.z < 1.2
-          ) {
-            const distNow = Math.hypot(
-              this.shuttle.pos.x - this.aiPos.x,
-              this.shuttle.pos.z - this.aiPos.z
-            );
-            const approxSpeed = Math.max(4, this.shuttle.vel.length());
-            const estTime = distNow / approxSpeed;
-            if (estTime <= 0.24 && estTime >= 0.06) {
-              this.ai.windupTriggeredForShot = true;
-              const preview = ShotSystem.resolveShot({
-                actor: 'ai',
-                actorPos: this.aiPos,
-                shuttlePos: this.ai.currentIntercept.point,
-                shuttleVel: this.shuttle.vel,
-                intent: this.ai.currentIntercept.zone === 'net' ? 'finesse' : 'clear',
-                jumpSmashRequested: false,
-                aimTargetX: 0,
-                aimTargetZ: 0,
-                stamina: this.aiStamina,
-                stats: this.ai.getEffectiveStats(),
-                physics: this.shuttle,
-              });
-              this.aiAnim.playActionSyncedToImpact(preview.animName, estTime, this.ai.currentIntercept.point);
-            }
-          }
-          const aiShot = this.ai.tryStrike({
-            aiPos: this.aiPos,
-            opponentPos: this.playerPos,
-            shuttle: this.shuttle,
-            stamina: this.aiStamina,
-            actor: 'ai',
-          });
-          if (aiShot) {
-            this.applyShot('ai', aiShot);
-          }
+          this.updateAISwingToContact(simDt);
         }
       }
     } else if (this.phase === 'HAWKEYE') {
@@ -1749,6 +1710,65 @@ export class GameEngine {
         }
       }
     }
+  }
+
+  private updateAISwingToContact(dt: number): void {
+    if (!this.shuttle.active || this.shuttle.vel.z >= -0.2 || this.shuttle.lastHitter !== 'player') {
+      this.aiSwing = null;
+      return;
+    }
+
+    const aiStats = this.ai.getEffectiveStats();
+    const caps = computeDerivedCaps(aiStats, 0);
+
+    if (this.aiSwing) {
+      this.aiSwing.t -= dt;
+      if (this.aiSwing.t > dt * 0.5) return;
+      const pending = this.aiSwing;
+      this.aiSwing = null;
+      const d = Math.hypot(this.shuttle.pos.x - this.aiPos.x, this.shuttle.pos.z - this.aiPos.z);
+      if (d <= caps.reachRadius && this.shuttle.pos.y >= 0.22 && this.shuttle.pos.y <= 2.95 && this.shuttle.pos.z < -0.25) {
+        const aiShot = this.ai.executePreparedStrike({
+          aiPos: this.aiPos,
+          opponentPos: this.playerPos,
+          shuttle: this.shuttle,
+          stamina: this.aiStamina,
+          choice: pending.choice,
+          actor: 'ai',
+        });
+        this.applyShot('ai', aiShot);
+      }
+      return;
+    }
+
+    if (!this.ai.hasReacted()) return;
+    const speed = caps.maxSpeed * computeStaminaSpeedFactor(this.aiStamina);
+    const plan = InterceptPlanner.planIntercept('ai', this.aiPos, speed, this.shuttle.predictTrajectory());
+    const lead = plan.zone === 'overhead' ? 0.26 : 0.20;
+    if (plan.timeToImpact > lead || !plan.reachable) return;
+
+    const choice = this.ai.chooseTacticalShot({
+      aiPos: this.aiPos,
+      opponentPos: this.playerPos,
+      shuttlePos: plan.point,
+      stamina: this.aiStamina,
+    });
+    const preview = ShotSystem.resolveShot({
+      actor: 'ai',
+      actorPos: this.aiPos,
+      shuttlePos: plan.point,
+      shuttleVel: this.shuttle.vel,
+      intent: choice.intent,
+      jumpSmashRequested: choice.jumpSmash,
+      aimTargetX: choice.aimX,
+      aimTargetZ: choice.aimZ,
+      stamina: this.aiStamina,
+      stats: aiStats,
+      physics: this.shuttle,
+    });
+    this.ai.windupTriggeredForShot = true;
+    this.aiSwing = { t: plan.timeToImpact, point: plan.point.clone(), choice };
+    this.aiAnim.swingToContact(preview.animName, plan.timeToImpact, plan.point);
   }
 
   public dispose(): void {

@@ -17,6 +17,9 @@ import {
 import { HawkEyeSystem } from '../src/game/HawkEyeSystem';
 import { ShotIntent } from '../src/game/InputController';
 import { CameraPreset, CameraRig } from '../src/scene/CameraRig';
+import { ActionAnimName } from '../src/character/BiomechPoses';
+import { HumanRig, PLAYER_THEME, AI_THEME } from '../src/character/HumanRig';
+import { CharacterAnimator } from '../src/character/CharacterAnimator';
 
 // Deterministic Mulberry32 PRNG so CI (`npm test`) and local runs are 100% reproducible
 const BASE_SEED = Number(process.env.TEST_SEED ?? 20260601);
@@ -1219,4 +1222,72 @@ assert(
 console.log(
   `  - Overhead previews @ aim=(0.4,0): attack=${attackP.z.toFixed(2)}m, clear=${clearP.z.toFixed(2)}m, drive=${driveP.z.toFixed(2)}m, finesse=${finesseP.z.toFixed(2)}m (PASSED)`
 );
+
+// ---------------------------------------------------------------------------
+// TEST 13: Player & AI swingToContact Racket-to-Shuttle Contact Accuracy
+// ---------------------------------------------------------------------------
+console.log('\n[Test 13] Player & AI swingToContact Racket Head Contact Distance (<= 0.20m avg):');
+if (!(globalThis as unknown as { document?: unknown }).document) {
+  const noop = () => {};
+  const grad = { addColorStop: noop };
+  const fakeCtx = {
+    fillStyle: '', strokeStyle: '', font: '', textAlign: '', textBaseline: '', lineWidth: 1,
+    fillRect: noop, strokeRect: noop, clearRect: noop, beginPath: noop, moveTo: noop, lineTo: noop,
+    arc: noop, ellipse: noop, fill: noop, stroke: noop, fillText: noop, closePath: noop,
+    quadraticCurveTo: noop, bezierCurveTo: noop, save: noop, restore: noop, translate: noop, rotate: noop, scale: noop,
+    createRadialGradient: () => grad, createLinearGradient: () => grad,
+    measureText: (t: string) => ({ width: t.length * 8 }),
+  };
+  (globalThis as unknown as { document: unknown }).document = {
+    createElement: () => ({ width: 256, height: 256, getContext: () => fakeCtx }),
+  };
+}
+
+function measureContactDistances(side: 'player' | 'ai'): { mean: number; max: number } {
+  const rig = new HumanRig(side === 'player' ? PLAYER_THEME : AI_THEME);
+  rig.root.rotation.y = side === 'player' ? 0 : Math.PI;
+  const anim = new CharacterAnimator(rig);
+  const cases: Array<{ name: ActionAnimName; hit: THREE.Vector3; lead: number }> = [
+    { name: 'OVERHEAD_CLEAR', hit: new THREE.Vector3(0.35, 2.15, side === 'player' ? 4.2 : -4.2), lead: 0.26 },
+    { name: 'OVERHEAD_DROP', hit: new THREE.Vector3(-0.20, 2.10, side === 'player' ? 4.4 : -4.4), lead: 0.26 },
+    { name: 'JUMP_SMASH', hit: new THREE.Vector3(0.25, 2.45, side === 'player' ? 3.8 : -3.8), lead: 0.26 },
+    { name: 'AROUND_THE_HEAD', hit: new THREE.Vector3(-0.35, 2.05, side === 'player' ? 4.5 : -4.5), lead: 0.26 },
+    { name: 'BACKHAND_OVERHEAD', hit: new THREE.Vector3(-0.75, 1.95, side === 'player' ? 4.6 : -4.6), lead: 0.26 },
+    { name: 'DRIVE_FH', hit: new THREE.Vector3(0.55, 1.45, side === 'player' ? 2.6 : -2.6), lead: 0.20 },
+    { name: 'DRIVE_BH', hit: new THREE.Vector3(-0.55, 1.40, side === 'player' ? 2.6 : -2.6), lead: 0.20 },
+    { name: 'NET_LUNGE_FH', hit: new THREE.Vector3(0.85, 1.15, side === 'player' ? 1.2 : -1.2), lead: 0.20 },
+    { name: 'NET_LUNGE_BH', hit: new THREE.Vector3(-0.85, 1.10, side === 'player' ? 1.2 : -1.2), lead: 0.20 },
+    { name: 'UNDERARM_LIFT', hit: new THREE.Vector3(0.25, 0.95, side === 'player' ? 1.8 : -1.8), lead: 0.20 },
+  ];
+
+  const zeroVel = new THREE.Vector3(0, 0, 0);
+  let sum = 0;
+  let max = 0;
+  for (const c of cases) {
+    const overhead = c.hit.y >= 1.7;
+    const bh = !overhead && (side === 'ai' ? c.hit.x > 0.25 : c.hit.x < -0.25);
+    const ox = side === 'ai' ? (bh ? -0.42 : 0.30) : (bh ? 0.42 : -0.30);
+    const oz = side === 'ai' ? -(overhead ? 0.22 : 0.60) : (overhead ? 0.22 : 0.60);
+    rig.root.position.set(c.hit.x + ox, 0, c.hit.z + oz);
+    rig.root.updateMatrixWorld(true);
+
+    anim.swingToContact(c.name, c.lead, c.hit);
+    const steps = 12;
+    const dt = c.lead / steps;
+    for (let s = 0; s < steps; s++) anim.update(dt, zeroVel);
+    rig.root.updateMatrixWorld(true);
+    const d = rig.getRacketHeadWorldPos().distanceTo(c.hit);
+    sum += d;
+    if (d > max) max = d;
+  }
+  return { mean: sum / cases.length, max };
+}
+
+const pContact = measureContactDistances('player');
+const aContact = measureContactDistances('ai');
+console.log(
+  `  - Player mean=${pContact.mean.toFixed(3)}m (max=${pContact.max.toFixed(3)}m) | AI mean=${aContact.mean.toFixed(3)}m (max=${aContact.max.toFixed(3)}m)`
+);
+assert(pContact.mean <= 0.20, `Player swingToContact mean distance ${pContact.mean.toFixed(3)}m > 0.20m`);
+assert(aContact.mean <= 0.20, `AI swingToContact mean distance ${aContact.mean.toFixed(3)}m > 0.20m`);
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

@@ -116,6 +116,10 @@ export class BadmintonAI {
     return true;
   }
 
+  public hasReacted(): boolean {
+    return this.hasReactedToCurrentShot;
+  }
+
   public getEffectiveStats(): AthleteStats {
     const mod = DIFFICULTY_MODS[this.difficulty].statScale;
     const base = this.rival.stats;
@@ -134,7 +138,8 @@ export class BadmintonAI {
     aiVel: THREE.Vector3,
     shuttle: ShuttlePhysics,
     side: 'ai' | 'player' = 'ai',
-    stamina = 100
+    stamina = 100,
+    lockedHitPoint?: THREE.Vector3
   ): void {
     const caps = computeDerivedCaps(this.getEffectiveStats(), 0);
     const staminaFactor = computeStaminaSpeedFactor(stamina);
@@ -152,6 +157,15 @@ export class BadmintonAI {
         this.hasReactedToCurrentShot = true;
         const pred = shuttle.predictTrajectory();
         this.currentIntercept = InterceptPlanner.planIntercept(side, aiPos, effectiveMaxSpeed, pred);
+      }
+      if (lockedHitPoint) {
+        // During live swingToContact, stand so the shuttle sits in front of the racket shoulder (mirrored for AI facing +Z)
+        const overhead = lockedHitPoint.y >= 1.7;
+        const bh = !overhead && (side === 'ai' ? (this.currentIntercept?.isBackhand ?? false) : (this.currentIntercept?.isBackhand ?? false));
+        const offsetX = side === 'ai' ? (bh ? -0.42 : 0.30) : (bh ? 0.42 : -0.30);
+        const offsetZ = side === 'ai' ? -(overhead ? 0.22 : 0.60) : (overhead ? 0.22 : 0.60);
+        this.targetPos.set(lockedHitPoint.x + offsetX, 0, lockedHitPoint.z + offsetZ);
+      } else if (this.currentIntercept) {
         this.targetPos.set(this.currentIntercept.point.x, 0, this.currentIntercept.point.z);
       }
     } else {
@@ -295,7 +309,6 @@ export class BadmintonAI {
     actor?: 'ai' | 'player';
   }): ResolvedShot | null {
     const { aiPos, opponentPos, shuttle, stamina, actor = 'ai' } = params;
-    const mod = DIFFICULTY_MODS[this.difficulty];
     const stats = this.getEffectiveStats();
     const caps = computeDerivedCaps(stats, 0);
 
@@ -322,6 +335,21 @@ export class BadmintonAI {
       stamina,
     });
 
+    return this.executePreparedStrike({ aiPos, opponentPos, shuttle, stamina, choice, actor });
+  }
+
+  public executePreparedStrike(params: {
+    aiPos: THREE.Vector3;
+    opponentPos: THREE.Vector3;
+    shuttle: ShuttlePhysics;
+    stamina: number;
+    choice: { intent: ShotIntent; jumpSmash: boolean; aimX: number; aimZ: number };
+    actor?: 'ai' | 'player';
+  }): ResolvedShot {
+    const { aiPos, shuttle, stamina, choice, actor = 'ai' } = params;
+    const mod = DIFFICULTY_MODS[this.difficulty];
+    const stats = this.getEffectiveStats();
+
     const resolved = ShotSystem.resolveShot({
       actor,
       actorPos: aiPos,
@@ -339,40 +367,44 @@ export class BadmintonAI {
     const effectiveErrorChance =
       mod.errorChance + (stamina < 30 ? ((30 - Math.max(0, stamina)) / 30) * 0.08 : 0);
     if (Math.random() < effectiveErrorChance) {
-      if (Math.random() < 0.5) {
-        // Real out-of-bounds unforced error (50% wide sideline, 50% deep past baseline)
-        const wideFault = Math.random() < 0.5;
-        const outTargetX = wideFault
-          ? (Math.random() < 0.5 ? -1 : 1) * (2.78 + Math.random() * 0.32)
-          : (Math.random() - 0.5) * 3.8;
-        const outTargetZ =
-          (actor === 'ai' ? 1 : -1) *
-          (wideFault ? 4.4 + Math.random() * 1.8 : 6.95 + Math.random() * 0.4);
-        resolved.velocity = shuttle.solveLaunchVelocity({
-          shotType: resolved.shotType,
-          origin: resolved.contactPoint,
-          targetX: outTargetX,
-          targetZ: outTargetZ,
-          powerFactor: 1.08,
-          pitchErrorDeg: resolved.shotType === 'DROP' || resolved.shotType === 'NET_SHOT' ? 3.5 : 1.5,
-          hitter: actor,
-        });
-      } else {
-        // Real net-cord unforced error (under-hit or flat into the tape)
-        const distToNet = Math.max(0.6, Math.abs(resolved.contactPoint.z));
-        const failElev = Math.atan2(1.18 - resolved.contactPoint.y, distToNet);
-        const spd = Math.min(28, resolved.velocity.length() * 0.65);
-        const dirX = resolved.velocity.x;
-        const dirZ = resolved.velocity.z;
-        const horiz = Math.max(0.1, Math.hypot(dirX, dirZ));
-        resolved.velocity.set(
-          (dirX / horiz) * spd * Math.cos(failElev),
-          spd * Math.sin(failElev),
-          (dirZ / horiz) * spd * Math.cos(failElev)
-        );
-      }
+      this.applyUnforcedError(resolved, shuttle, actor);
     }
 
     return resolved;
+  }
+
+  private applyUnforcedError(resolved: ResolvedShot, shuttle: ShuttlePhysics, actor: 'ai' | 'player'): void {
+    if (Math.random() < 0.5) {
+      // Real out-of-bounds unforced error (50% wide sideline, 50% deep past baseline)
+      const wideFault = Math.random() < 0.5;
+      const outTargetX = wideFault
+        ? (Math.random() < 0.5 ? -1 : 1) * (2.78 + Math.random() * 0.32)
+        : (Math.random() - 0.5) * 3.8;
+      const outTargetZ =
+        (actor === 'ai' ? 1 : -1) *
+        (wideFault ? 4.4 + Math.random() * 1.8 : 6.95 + Math.random() * 0.4);
+      resolved.velocity = shuttle.solveLaunchVelocity({
+        shotType: resolved.shotType,
+        origin: resolved.contactPoint,
+        targetX: outTargetX,
+        targetZ: outTargetZ,
+        powerFactor: 1.08,
+        pitchErrorDeg: resolved.shotType === 'DROP' || resolved.shotType === 'NET_SHOT' ? 3.5 : 1.5,
+        hitter: actor,
+      });
+    } else {
+      // Real net-cord unforced error (under-hit or flat into the tape)
+      const distToNet = Math.max(0.6, Math.abs(resolved.contactPoint.z));
+      const failElev = Math.atan2(1.18 - resolved.contactPoint.y, distToNet);
+      const spd = Math.min(28, resolved.velocity.length() * 0.65);
+      const dirX = resolved.velocity.x;
+      const dirZ = resolved.velocity.z;
+      const horiz = Math.max(0.1, Math.hypot(dirX, dirZ));
+      resolved.velocity.set(
+        (dirX / horiz) * spd * Math.cos(failElev),
+        spd * Math.sin(failElev),
+        (dirZ / horiz) * spd * Math.cos(failElev)
+      );
+    }
   }
 }

@@ -1050,7 +1050,12 @@ body,
 
 @media (max-width: 680px) {
   #hud-root.touch-active .serve-prompt {
-    bottom: max(196px, calc(env(safe-area-inset-bottom) + 188px));
+    bottom: max(238px, calc(env(safe-area-inset-bottom) + 230px));
+  }
+  .lab-toolbar {
+    top: max(214px, calc(env(safe-area-inset-top) + 204px)) !important;
+    max-width: calc(100vw - 24px);
+    justify-content: center;
   }
 }
 

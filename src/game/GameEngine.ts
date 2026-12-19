@@ -430,6 +430,8 @@ export class GameEngine {
     this.ai.difficulty = difficulty;
     this.match.startNewMatch(mode, drill);
     this.timeScale = 1.0;
+    this.preselected = null;
+    this.swing = null;
     this.setOrbitInspection(false);
     this.arena.showHawkEyeMarker(false);
     this.cameraRig.stopHawkEyeFocus();
@@ -613,6 +615,8 @@ export class GameEngine {
     this.sound.setMatchBgmActive(false);
     this.callbacks.onTutorialUpdate?.(null);
     this.timeScale = 1.0;
+    this.preselected = null;
+    this.swing = null;
     this.setOrbitInspection(false);
     this.playerAnim.stopShowcaseLoop();
     this.arena.showHawkEyeMarker(false);
@@ -1017,6 +1021,7 @@ export class GameEngine {
       this.phaseTimer = 3.05;
       this.arena.showHawkEyeMarker(true, x, z, verdict.isIn);
       this.cameraRig.startHawkEyeFocus(x, z);
+      this.preselected = null;
       this.setPhase('HAWKEYE');
     } else {
       this.finalizePoint(winner, reason, x, z, verdict);

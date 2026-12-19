@@ -101,6 +101,9 @@ export class UIManager {
   private lineCallBadgeEl!: HTMLElement;
   private lineCallDistEl!: HTMLElement;
   private lineCallCanvasEl!: HTMLCanvasElement;
+  private quickCallBadgeEl!: HTMLElement;
+  private challengeBtnEl!: HTMLButtonElement;
+  private quickCallTimeout: number | null = null;
   private diagHeadlineEl!: HTMLElement;
   private diagAdviceEl!: HTMLElement;
   private trainWeaknessBtnEl!: HTMLButtonElement;
@@ -197,6 +200,7 @@ export class UIManager {
           </div>
           <div id="tel-diag" style="font-size:11px;color:#fde047;display:none;"></div>
         </div>
+        <div id="quick-call-badge" class="quick-call-badge hidden">IN</div>
         <div id="line-call-card" class="line-call-card hidden">
           <div class="line-call-head">
             <span id="line-call-badge" class="lc-badge in">界內 IN</span>
@@ -204,6 +208,7 @@ export class UIManager {
           </div>
           <canvas id="line-call-canvas" width="132" height="64"></canvas>
         </div>
+        <button id="btn-challenge" class="btn-challenge interactive hidden">🦅 挑戰（剩 2 次）</button>
       </div>
 
       <!-- Center Point / Hawk-Eye Banner -->
@@ -577,6 +582,8 @@ export class UIManager {
     this.lineCallBadgeEl = this.root.querySelector('#line-call-badge')!;
     this.lineCallDistEl = this.root.querySelector('#line-call-dist')!;
     this.lineCallCanvasEl = this.root.querySelector('#line-call-canvas')!;
+    this.quickCallBadgeEl = this.root.querySelector('#quick-call-badge')!;
+    this.challengeBtnEl = this.root.querySelector('#btn-challenge')!;
     this.diagHeadlineEl = this.root.querySelector('#diag-headline')!;
     this.diagAdviceEl = this.root.querySelector('#diag-advice')!;
     this.trainWeaknessBtnEl = this.root.querySelector('#btn-train-weakness')!;
@@ -880,6 +887,8 @@ export class UIManager {
       const playing = !this.scoreboardEl.classList.contains('hidden');
       if (!playing) {
       this.lineCallCardEl.classList.add('hidden');
+      this.quickCallBadgeEl.classList.add('hidden');
+      this.challengeBtnEl.classList.add('hidden');
     }
     this.syncTouchLayout(playing);
     });
@@ -1042,6 +1051,10 @@ export class UIManager {
 
     this.root.querySelector('#btn-pause')!.addEventListener('click', () => {
       this.engine.input.onTogglePause?.();
+    });
+
+    this.challengeBtnEl.addEventListener('click', () => {
+      this.engine.requestPlayerChallenge();
     });
 
     // Training Lab controls
@@ -1529,6 +1542,8 @@ export class UIManager {
     this.labToolbarEl.classList.toggle('hidden', !playing || this.engine.match.mode !== 'training');
     if (!playing) {
       this.lineCallCardEl.classList.add('hidden');
+      this.quickCallBadgeEl.classList.add('hidden');
+      this.challengeBtnEl.classList.add('hidden');
     }
     this.syncTouchLayout(playing);
 
@@ -1622,6 +1637,24 @@ export class UIManager {
     this.bannerTimeout = window.setTimeout(() => {
       this.bannerEl.classList.add('hidden');
     }, ev.hawkEye ? 1850 : 1250);
+  }
+
+  public showQuickCall(isIn: boolean): void {
+    this.quickCallBadgeEl.textContent = isIn ? 'IN' : 'OUT';
+    this.quickCallBadgeEl.className = `quick-call-badge ${isIn ? 'in' : 'out'}`;
+    if (this.quickCallTimeout) window.clearTimeout(this.quickCallTimeout);
+    this.quickCallTimeout = window.setTimeout(() => {
+      this.quickCallBadgeEl.classList.add('hidden');
+    }, 800);
+  }
+
+  public updateChallengeOffer(offer: { visible: boolean; remaining: number }): void {
+    if (!offer.visible || offer.remaining <= 0) {
+      this.challengeBtnEl.classList.add('hidden');
+      return;
+    }
+    this.challengeBtnEl.textContent = `🦅 挑戰（剩 ${offer.remaining} 次）`;
+    this.challengeBtnEl.classList.remove('hidden');
   }
 
   public showLineCall(verdict: HawkEyeVerdict): void {

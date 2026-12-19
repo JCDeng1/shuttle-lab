@@ -177,6 +177,8 @@ export class MatchManager {
   public isFirstShotOfRally = true;
   public matchOver = false;
   public matchWinner: 'player' | 'ai' | null = null;
+  public playerChallengesLeft = 2;
+  public aiChallengesLeft = 2;
 
   public stats: MatchStats = this.createEmptyStats();
 
@@ -207,7 +209,20 @@ export class MatchManager {
     this.isFirstShotOfRally = true;
     this.matchOver = false;
     this.matchWinner = null;
+    this.playerChallengesLeft = 2;
+    this.aiChallengesLeft = 2;
     this.stats = this.createEmptyStats();
+  }
+
+  public consumeChallenge(challenger: 'player' | 'ai', succeeded: boolean): number {
+    if (!succeeded) {
+      if (challenger === 'player') {
+        this.playerChallengesLeft = Math.max(0, this.playerChallengesLeft - 1);
+      } else {
+        this.aiChallengesLeft = Math.max(0, this.aiChallengesLeft - 1);
+      }
+    }
+    return challenger === 'player' ? this.playerChallengesLeft : this.aiChallengesLeft;
   }
 
   public getServiceCourt(): 'right' | 'left' {
@@ -298,9 +313,11 @@ export class MatchManager {
         return { setWon: true, matchWon: true };
       }
 
-      // Reset for next set
+      // Reset for next set (including 2 Hawk-Eye challenges per player)
       this.playerScore = 0;
       this.aiScore = 0;
+      this.playerChallengesLeft = 2;
+      this.aiChallengesLeft = 2;
       return { setWon: true, matchWon: false };
     }
 

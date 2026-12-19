@@ -54,6 +54,8 @@ export interface EngineCallbacks {
   onCameraPresetChange?: (label: string) => void;
   onTutorialUpdate?: (state: TutorialUIState | null) => void;
   onLineCall?: (verdict: HawkEyeVerdict) => void;
+  onQuickCall?: (isIn: boolean) => void;
+  onChallengeOffer?: (offer: { visible: boolean; remaining: number }) => void;
   onCommentary?: (text: string) => void;
 }
 
@@ -106,6 +108,13 @@ export class GameEngine {
     verdict?: HawkEyeVerdict;
   } | null = null;
   private hawkEyeVerdictShown = false;
+  private lastChallengeableVerdict: { verdict: HawkEyeVerdict; winner: 'player' | 'ai' } | null = null;
+  private challengeOfferTimer = 0;
+  private activeChallengeReplay: {
+    challenger: 'player' | 'ai';
+    verdict: HawkEyeVerdict;
+    winner: 'player' | 'ai';
+  } | null = null;
 
   private launcherTimer = 0;
   private shotCounter = 0;
@@ -459,6 +468,9 @@ export class GameEngine {
     this.setOrbitInspection(false);
     this.arena.showHawkEyeMarker(false);
     this.cameraRig.stopHawkEyeFocus();
+    this.clearChallengeOffer();
+    this.activeChallengeReplay = null;
+    this.pendingPointData = null;
 
     if (mode === 'training') {
       this.sound.setMatchBgmActive(true);
@@ -646,6 +658,9 @@ export class GameEngine {
     this.playerAnim.stopShowcaseLoop();
     this.arena.showHawkEyeMarker(false);
     this.cameraRig.stopHawkEyeFocus();
+    this.clearChallengeOffer();
+    this.activeChallengeReplay = null;
+    this.pendingPointData = null;
     this.setupDemoRally();
   }
 
@@ -808,6 +823,7 @@ export class GameEngine {
     serveType: 'SERVE_LOW' | 'SERVE_HIGH',
     isFlick = false
   ): void {
+    this.clearChallengeOffer();
     const serverPos = server === 'player' ? this.playerPos : this.aiPos;
     const resolved = ShotSystem.resolveServe({
       server,
@@ -1043,7 +1059,9 @@ export class GameEngine {
     const reason = verdict.isIn ? 'winner' : isServe ? 'serve_fault' : 'out';
 
     if (verdict.isCloseCall) {
-      // Suspenseful slow-zoom Hawk-Eye replay: wide hold -> ease-in-out zoom -> reveal IN/OUT (tap to skip)
+      // Auto Hawk-Eye ONLY when shuttle cork is genuinely close to the line (|d| <= 0.06m)
+      this.clearChallengeOffer();
+      this.activeChallengeReplay = null;
       this.pendingPointData = { winner, reason, verdict };
       this.hawkEyeVerdictShown = false;
       this.phaseTimer = 3.05;
@@ -1052,8 +1070,75 @@ export class GameEngine {
       this.preselected = null;
       this.setPhase('HAWKEYE');
     } else {
+      // Clear call: short 0.8s IN/OUT badge, no intrusive Hawk-Eye replay
+      this.callbacks.onQuickCall?.(verdict.isIn);
       this.finalizePoint(winner, reason, x, z, verdict);
+
+      if (verdict.canChallenge && !this.match.matchOver) {
+        if (winner === 'ai' && this.match.playerChallengesLeft > 0) {
+          this.lastChallengeableVerdict = { verdict, winner };
+          this.challengeOfferTimer = 2.5;
+          this.callbacks.onChallengeOffer?.({
+            visible: true,
+            remaining: this.match.playerChallengesLeft,
+          });
+        } else if (
+          winner === 'player' &&
+          this.match.aiChallengesLeft > 0 &&
+          Math.abs(verdict.signedDistM) <= 0.18 &&
+          Math.random() < 0.12
+        ) {
+          this.startChallengeReplay('ai', verdict, winner);
+        }
+      }
     }
+  }
+
+  private clearChallengeOffer(): void {
+    const hadOffer = this.challengeOfferTimer > 0 || this.lastChallengeableVerdict !== null;
+    this.challengeOfferTimer = 0;
+    this.lastChallengeableVerdict = null;
+    if (hadOffer) {
+      this.callbacks.onChallengeOffer?.({
+        visible: false,
+        remaining: this.match.playerChallengesLeft,
+      });
+    }
+  }
+
+  private startChallengeReplay(
+    challenger: 'player' | 'ai',
+    verdict: HawkEyeVerdict,
+    winner: 'player' | 'ai'
+  ): void {
+    this.clearChallengeOffer();
+    this.activeChallengeReplay = { challenger, verdict, winner };
+    this.pendingPointData = null;
+    this.hawkEyeVerdictShown = false;
+    this.phaseTimer = 3.05;
+    this.arena.showHawkEyeMarker(true, verdict.impactX, verdict.impactZ, verdict.isIn);
+    this.cameraRig.startHawkEyeFocus(verdict.impactX, verdict.impactZ);
+    this.preselected = null;
+    this.setPhase('HAWKEYE');
+    this.callbacks.onPointBanner?.({
+      winner,
+      title: challenger === 'player' ? '鷹眼挑戰' : '對手提出挑戰',
+      subtitle: `${verdict.nearestLineLabel} 重播確認中`,
+    });
+  }
+
+  public requestPlayerChallenge(): boolean {
+    if (
+      !this.lastChallengeableVerdict ||
+      this.challengeOfferTimer <= 0 ||
+      this.match.playerChallengesLeft <= 0 ||
+      (this.phase !== 'POINT_PAUSE' && this.phase !== 'SERVING')
+    ) {
+      return false;
+    }
+    const { verdict, winner } = this.lastChallengeableVerdict;
+    this.startChallengeReplay('player', verdict, winner);
+    return true;
   }
 
   public skipHawkEye(): void {
@@ -1077,6 +1162,27 @@ export class GameEngine {
   }
 
   private finishHawkEye(): void {
+    if (this.activeChallengeReplay) {
+      const cr = this.activeChallengeReplay;
+      if (!this.hawkEyeVerdictShown) {
+        this.revealHawkEyeVerdict({ winner: cr.winner, verdict: cr.verdict });
+      }
+      // Physics verdict is ground truth; challenged calls are outside 6cm so call stands & challenger loses 1 challenge.
+      const remaining = this.match.consumeChallenge(cr.challenger, false);
+      this.activeChallengeReplay = null;
+      this.arena.showHawkEyeMarker(false);
+      this.cameraRig.stopHawkEyeFocus();
+      this.callbacks.onPointBanner?.({
+        winner: cr.winner,
+        title: cr.challenger === 'player' ? '挑戰失敗' : '對手挑戰失敗',
+        subtitle: `維持原判（${cr.verdict.isIn ? '界內 IN' : '出界 OUT'}）・剩餘 ${remaining} 次`,
+        hawkEye: cr.verdict,
+      });
+      if (!this.match.matchOver) {
+        this.beginServe();
+      }
+      return;
+    }
     if (!this.pendingPointData) return;
     const pd = this.pendingPointData;
     if (!this.hawkEyeVerdictShown) {
@@ -1701,6 +1807,12 @@ export class GameEngine {
       });
       if (aShot) this.applyShot('ai', aShot);
     } else if (this.phase === 'SERVING') {
+      if (this.challengeOfferTimer > 0) {
+        this.challengeOfferTimer -= rawDt;
+        if (this.challengeOfferTimer <= 0) {
+          this.clearChallengeOffer();
+        }
+      }
       this.input.update(rawDt);
       const serverPos = this.match.server === 'player' ? this.playerPos : this.aiPos;
       const facingSign = this.match.server === 'player' ? -1 : 1;
@@ -1769,14 +1881,21 @@ export class GameEngine {
       }
     } else if (this.phase === 'HAWKEYE') {
       this.phaseTimer -= rawDt;
-      if (this.pendingPointData && !this.hawkEyeVerdictShown && this.cameraRig.getHawkEyeZoomProgress() >= 0.96) {
-        this.revealHawkEyeVerdict(this.pendingPointData);
+      const activeHawkVerdict = this.activeChallengeReplay ?? this.pendingPointData;
+      if (activeHawkVerdict && !this.hawkEyeVerdictShown && this.cameraRig.getHawkEyeZoomProgress() >= 0.96) {
+        this.revealHawkEyeVerdict({ winner: activeHawkVerdict.winner, verdict: activeHawkVerdict.verdict });
       }
-      if (this.phaseTimer <= 0 && this.pendingPointData) {
+      if (this.phaseTimer <= 0 && activeHawkVerdict) {
         this.finishHawkEye();
       }
     } else if (this.phase === 'POINT_PAUSE') {
       this.phaseTimer -= rawDt;
+      if (this.challengeOfferTimer > 0) {
+        this.challengeOfferTimer -= rawDt;
+        if (this.challengeOfferTimer <= 0) {
+          this.clearChallengeOffer();
+        }
+      }
       if (this.phaseTimer <= 0) {
         this.beginServe();
       }

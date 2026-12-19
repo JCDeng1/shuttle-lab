@@ -17,6 +17,8 @@ const engine = new GameEngine(canvas, {
   onCameraPresetChange: (label) => ui?.updateCameraLabel(label),
   onTutorialUpdate: (state) => ui?.updateTutorial(state),
   onLineCall: (verdict) => ui?.showLineCall(verdict),
+  onQuickCall: (isIn) => ui?.showQuickCall(isIn),
+  onChallengeOffer: (offer) => ui?.updateChallengeOffer(offer),
   onCommentary: (text) => ui?.showCommentarySubtitle(text),
 });
 

@@ -2077,4 +2077,55 @@ for (const ev of allCommEvents) {
 }
 
 console.log(`  - ${manifestTotalFiles} files (${(manifestTotalBytes / 1024).toFixed(1)} KB <= 2.5 MB), Kokoro-82M en-GB, crowd ducking -6dB & optional subtitles (PASSED)`);
+
+// ---------------------------------------------------------------------------
+// TEST 23: Strict Hawk-Eye Threshold (6cm), 0.8s IN/OUT & Challenge Decrement
+// ---------------------------------------------------------------------------
+console.log('\n[Test 23] Strict Hawk-Eye (|d| <= 0.06m) & Challenge System:');
+{
+  const edgeX = COURT.SINGLES_HALF_WIDTH + COURT.SHUTTLE_CORK_RADIUS;
+  // |d| = 0.30m clearly IN -> no auto Hawk-Eye, not challengeable
+  const clearIn = HawkEyeSystem.evaluateLanding(edgeX - 0.30, -2.0, false, 'ai', 'right');
+  assert(clearIn.isIn && clearIn.signedDistM < 0, `Expected clear IN negative d, got ${JSON.stringify(clearIn)}`);
+  assert(!clearIn.isCloseCall && !clearIn.canChallenge, `0.30m IN must NOT trigger Hawk-Eye or challenge: ${JSON.stringify(clearIn)}`);
+
+  // |d| = 0.30m clearly OUT -> no auto Hawk-Eye, not challengeable
+  const clearOut = HawkEyeSystem.evaluateLanding(edgeX + 0.30, -2.0, false, 'ai', 'right');
+  assert(!clearOut.isIn && clearOut.signedDistM > 0, `Expected clear OUT positive d, got ${JSON.stringify(clearOut)}`);
+  assert(!clearOut.isCloseCall && !clearOut.canChallenge, `0.30m OUT must NOT trigger Hawk-Eye or challenge: ${JSON.stringify(clearOut)}`);
+
+  // |d| = 0.04m close IN & OUT -> auto Hawk-Eye YES, canChallenge NO
+  const closeIn = HawkEyeSystem.evaluateLanding(edgeX - 0.04, -2.0, false, 'ai', 'right');
+  assert(closeIn.isIn && closeIn.isCloseCall && !closeIn.canChallenge, `0.04m IN must trigger auto Hawk-Eye: ${JSON.stringify(closeIn)}`);
+  const closeOut = HawkEyeSystem.evaluateLanding(edgeX + 0.04, -2.0, false, 'ai', 'right');
+  assert(!closeOut.isIn && closeOut.isCloseCall && !closeOut.canChallenge, `0.04m OUT must trigger auto Hawk-Eye: ${JSON.stringify(closeOut)}`);
+
+  // |d| = 0.15m -> no auto Hawk-Eye, challengeable!
+  const chalOut = HawkEyeSystem.evaluateLanding(edgeX + 0.15, -2.0, false, 'ai', 'right');
+  assert(!chalOut.isIn && !chalOut.isCloseCall && chalOut.canChallenge, `0.15m OUT must be challengeable without auto Hawk-Eye: ${JSON.stringify(chalOut)}`);
+
+  // Service-box line checks
+  const serveEdgeShort = HawkEyeSystem.evaluateLanding(-1.0, -(COURT.SHORT_SERVICE_LINE - COURT.SHUTTLE_CORK_RADIUS - 0.04), true, 'ai', 'right');
+  assert(serveEdgeShort.isCloseCall && !serveEdgeShort.canChallenge, `Serve 0.04m short must trigger auto Hawk-Eye: ${JSON.stringify(serveEdgeShort)}`);
+  const serveClearIn = HawkEyeSystem.evaluateLanding(-1.0, -3.5, true, 'ai', 'right');
+  assert(serveClearIn.isIn && !serveClearIn.isCloseCall && !serveClearIn.canChallenge, `Serve clearly inside box must not trigger Hawk-Eye: ${JSON.stringify(serveClearIn)}`);
+
+  // Challenge count lifecycle: 2 per set, only decremented on failure, reset on new set
+  const mm = new MatchManager();
+  mm.startNewMatch('pro21');
+  assert(mm.playerChallengesLeft === 2 && mm.aiChallengesLeft === 2, 'Each player must start with 2 challenges');
+  assert(mm.consumeChallenge('player', true) === 2, 'Successful challenge must not deduct count');
+  assert(mm.consumeChallenge('player', false) === 1, 'First failed challenge must leave 1');
+  assert(mm.consumeChallenge('player', false) === 0, 'Second failed challenge must leave 0');
+  assert(mm.consumeChallenge('player', false) === 0, 'Challenge count must clamp at 0');
+  assert(mm.consumeChallenge('ai', false) === 1, 'AI challenge count must decrement independently');
+
+  // Win a set to verify reset to 2/2
+  for (let i = 0; i < 21; i++) {
+    mm.awardPoint('player', 'winner');
+  }
+  assert(mm.playerSets === 1, `Expected player to win set 1, got sets=${mm.playerSets}`);
+  assert(mm.playerChallengesLeft === 2 && mm.aiChallengesLeft === 2, `New set must reset challenges to 2/2, got ${mm.playerChallengesLeft}/${mm.aiChallengesLeft}`);
+}
+console.log('  - |d|=0.30m skips Hawk-Eye, |d|=0.04m triggers auto Hawk-Eye, |d|=0.15m offers challenge, 2/set resets properly (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

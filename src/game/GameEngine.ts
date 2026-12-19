@@ -39,6 +39,21 @@ import {
   recordPlayerMatchResult,
 } from './TournamentSystem';
 import { HitAuthorityArbiter } from '../network/SyncProtocol';
+import { OnlineClient } from '../network/OnlineClient';
+import {
+  OnlineMatchConfig,
+  OnlineRole,
+  OnlineScorePayload,
+  OnlineShotPayload,
+  OnlineSide,
+  fromCanonicalPos,
+  fromCanonicalVel,
+  fromCanonicalXZ,
+  toCanonicalPos,
+  toCanonicalVel,
+  toCanonicalXZ,
+} from '../network/OnlineProtocol';
+import { RemoteInterpolator } from '../network/RemoteInterpolator';
 import { CareerSaveData, SaveManager, computeMatchRewards, importSaveJson } from '../storage/SaveManager';
 import { HawkEyeSystem, HawkEyeVerdict } from './HawkEyeSystem';
 import { GameMode, MatchFormatOptions, MatchManager, SetSummary, TrainingDrill } from './MatchManager';
@@ -111,6 +126,8 @@ export interface EngineCallbacks {
   onSetBreak?: (summary: SetSummary | null) => void;
   onChangeEnds?: () => void;
   onCommentary?: (text: string) => void;
+  onOnlineLatency?: (selfRttMs: number, opponentRttMs: number) => void;
+  onOnlineBanner?: (text: string | null) => void;
 }
 
 export class GameEngine {
@@ -124,6 +141,13 @@ export class GameEngine {
   public readonly ai = new BadmintonAI();
   public readonly saveManager = new SaveManager();
   public readonly arbiter = new HitAuthorityArbiter();
+  public readonly online = new OnlineClient();
+  public readonly remoteInterp = new RemoteInterpolator();
+  public onlineActive = false;
+  public onlineRole: OnlineRole | null = null;
+  public onlineOpponentName = '對手';
+  public onlineSelfRttMs = 0;
+  public onlineOpponentRttMs = 0;
   public careerData: CareerSaveData;
   public lastMatchRewards: { xp: number; coins: number; leveledUpTo?: number } | null = null;
   public tournamentMatchActive = false;
@@ -228,6 +252,8 @@ export class GameEngine {
     this.commentary.setVolume(this.careerData.settings.commentaryVolume ?? 0.85);
     this.commentary.setMasterVolume(this.careerData.settings.masterVolume ?? 0.85);
     this.commentary.setMuted(this.sound.muted);
+    this.online.setServerUrl('ws://localhost:8787');
+    this.wireOnlineCallbacks();
     const savedRival = RIVALS.find((r) => r.id === this.careerData.selectedRivalId) ?? RIVALS[0];
     this.ai.rival = savedRival;
 
@@ -297,6 +323,7 @@ export class GameEngine {
       }
     };
     this.input.onTogglePause = () => {
+      if (this.onlineActive) return; // Cannot pause live online matches
       if (this.phase === 'RALLY' || this.phase === 'SERVING') {
         this.setPhase('PAUSED');
         this.sound.setMatchBgmActive(false);
@@ -688,6 +715,273 @@ export class GameEngine {
     this.beginServe();
   }
 
+  private getLocalPerspectiveSide(): OnlineSide {
+    return this.onlineRole === 'guest' ? 'guest' : 'host';
+  }
+
+  private wireOnlineCallbacks(): void {
+    this.online.callbacks.onLatencyUpdate = (selfRttMs, opponentRttMs) => {
+      this.onlineSelfRttMs = selfRttMs;
+      this.onlineOpponentRttMs = opponentRttMs;
+      if (this.onlineActive) {
+        this.callbacks.onOnlineLatency?.(selfRttMs, opponentRttMs);
+      }
+    };
+
+    this.online.callbacks.onRemoteShot = (from, serverTimeMs, shot) => {
+      if (!this.onlineActive) return;
+      const localSide = this.getLocalPerspectiveSide();
+      if (from === localSide) return;
+      this.handleRemoteShot(serverTimeMs, shot);
+    };
+
+    this.online.callbacks.onRemotePosition = (from, serverTimeMs, pos) => {
+      if (!this.onlineActive) return;
+      const localSide = this.getLocalPerspectiveSide();
+      if (from === localSide) return;
+      const [lx, lz] = fromCanonicalXZ(pos.x, pos.z, localSide);
+      const [lvx, lvz] = fromCanonicalXZ(pos.vx, pos.vz, localSide);
+      this.remoteInterp.push({ serverTimeMs, x: lx, z: lz, vx: lvx, vz: lvz, action: pos.action });
+    };
+
+    this.online.callbacks.onScoreUpdate = (_serverTimeMs, score) => {
+      if (!this.onlineActive) return;
+      if (this.onlineRole === 'host') return; // Host is authoritative
+      this.applyRemoteScore(score);
+    };
+
+    this.online.callbacks.onMatchEnd = (_winner, score) => {
+      if (!this.onlineActive) return;
+      this.applyRemoteScore(score);
+      this.callbacks.onOnlineBanner?.(null);
+      this.setPhase('MATCH_OVER');
+    };
+
+    this.online.callbacks.onOpponentDisconnected = (_role, graceMs) => {
+      if (!this.onlineActive) return;
+      const sec = Math.max(1, Math.round(graceMs / 1000));
+      this.callbacks.onOnlineBanner?.(`對手斷線中，等待重連（${sec} 秒內恢復）...`);
+    };
+
+    this.online.callbacks.onOpponentReconnected = () => {
+      if (!this.onlineActive) return;
+      this.callbacks.onOnlineBanner?.(null);
+    };
+
+    this.online.callbacks.onReconnectStatus = (reconnecting, remainingMs) => {
+      if (!this.onlineActive) return;
+      if (reconnecting) {
+        const sec = Math.max(1, Math.ceil(remainingMs / 1000));
+        this.callbacks.onOnlineBanner?.(`連線中斷，自動重連中（剩餘 ${sec} 秒）...`);
+      } else {
+        this.callbacks.onOnlineBanner?.(null);
+      }
+    };
+
+    this.online.callbacks.onStateSnapshot = (_room, score) => {
+      if (!this.onlineActive) return;
+      this.callbacks.onOnlineBanner?.(null);
+      if (score) {
+        this.applyRemoteScore(score, true);
+      }
+    };
+
+    this.online.callbacks.onMatchForfeit = (winnerRole, reason, score) => {
+      if (!this.onlineActive) return;
+      const localSide = this.getLocalPerspectiveSide();
+      const localWinner: 'player' | 'ai' = winnerRole === localSide ? 'player' : 'ai';
+      if (score) {
+        this.applyRemoteScore({ ...score, matchOver: true, matchWinner: winnerRole });
+      } else {
+        this.match.matchOver = true;
+        this.match.matchWinner = localWinner;
+      }
+      this.callbacks.onOnlineBanner?.(null);
+      this.callbacks.onPointBanner?.({
+        winner: localWinner,
+        title: localWinner === 'player' ? '對手超時判勝！' : '已逾時判負',
+        subtitle: reason === 'opponent_disconnect_timeout' ? '斷線超過 10 秒' : '對手離開房間',
+      });
+      this.setPhase('MATCH_OVER');
+    };
+  }
+
+  public startOnlineMatch(config: OnlineMatchConfig, role: OnlineRole, opponentName: string): void {
+    this.sound.unlock();
+    this.sound.resetMatchAudio();
+    this.commentary.cancel();
+    this.onlineActive = true;
+    this.onlineRole = role;
+    this.onlineOpponentName = opponentName || '對手';
+    this.remoteInterp.clear();
+    this.rallyHadDivingSave = false;
+    this.rallyHadNetClip = false;
+    this.lastPointWinner = null;
+    this.winStreakCount = 0;
+    this.tutorialStep = 0;
+    this.tutorialFrozen = false;
+    this.callbacks.onTutorialUpdate?.(null);
+    this.callbacks.onOnlineBanner?.(null);
+    this.match.startNewMatch('online', 'mixed', config);
+    // In online mode, Host serves first (`host` is `player` for Host, `ai` for Guest)
+    this.match.server = role === 'guest' ? 'ai' : 'player';
+    this.timeScale = 1.0;
+    this.preselected = null;
+    this.swing = null;
+    this.setOrbitInspection(false);
+    this.arena.showHawkEyeMarker(false);
+    this.arena.setEndsSwapped(false);
+    this.cameraRig.stopHawkEyeFocus();
+    this.clearChallengeOffer();
+    this.activeChallengeReplay = null;
+    this.pendingPointData = null;
+    this.callbacks.onSetBreak?.(null);
+    this.sound.setMatchBgmActive(true);
+    this.beginServe();
+    this.callbacks.onScoreChange?.();
+    this.callbacks.onOnlineLatency?.(this.onlineSelfRttMs, this.onlineOpponentRttMs);
+  }
+
+  public leaveOnlineMatch(): void {
+    this.onlineActive = false;
+    this.onlineRole = null;
+    this.remoteInterp.clear();
+    this.callbacks.onOnlineBanner?.(null);
+    this.online.disconnect();
+  }
+
+  private handleRemoteShot(serverTimeMs: number, shot: OnlineShotPayload): void {
+    const localSide = this.getLocalPerspectiveSide();
+    const [ox, oy, oz] = fromCanonicalPos(shot.origin, localSide);
+    const [vx, vy, vz] = fromCanonicalVel(shot.velocity, localSide);
+    const origin = new THREE.Vector3(ox, oy, oz);
+    const vel = new THREE.Vector3(vx, vy, vz);
+    const tumble = shot.shotType === 'NET_SPIN' ? 1.0 : shot.shotType === 'NET_SHOT' ? 0.65 : 0;
+
+    this.shuttle.launch(origin, vel, 'ai', shot.shotType, tumble, shot.seed);
+    // Deterministic latency catch-up (bypass update()'s 0.05s clamp)
+    const elapsedSec = Math.max(0, Math.min(0.25, (this.online.clock.getServerNowMs() - serverTimeMs) / 1000));
+    if (elapsedSec > 0) {
+      this.shuttle.advanceDeterministic(elapsedSec);
+    }
+
+    this.shotCounter++;
+    this.match.isFirstShotOfRally = shot.isServe;
+    this.match.rallyHits = shot.isServe ? 1 : this.match.rallyHits + 1;
+    this.lastServeWasIn = shot.isServe;
+
+    const animName: ActionAnimName = shot.isServe
+      ? 'SERVE_LOW'
+      : shot.shotType === 'JUMP_SMASH'
+        ? 'JUMP_SMASH'
+        : shot.shotType === 'SMASH' || shot.shotType === 'STICK_SMASH'
+          ? 'SMASH_JUMP'
+          : shot.shotType === 'NET_SHOT' || shot.shotType === 'NET_SPIN'
+            ? 'NET_LUNGE_FH'
+            : 'OVERHEAD_CLEAR';
+    this.aiAnim.playAction(animName, undefined, origin, shot.isServe ? 0 : 0.2);
+
+    this.sound.playRacketHit(shot.shotType, 0.9, true, {
+      actor: 'ai',
+      worldX: ox,
+      worldZ: oz,
+      listenerX: this.playerPos.x,
+      listenerZ: this.playerPos.z,
+    });
+    if (this.phase !== 'RALLY') {
+      this.setPhase('RALLY');
+    }
+    this.callbacks.onTelemetry?.({
+      hitter: 'ai',
+      shotType: shot.shotType,
+      label: SHOT_LABELS_ZH[shot.shotType],
+      speedKmh: Math.round(vel.length() * 3.6),
+      timingGrade: 'GOOD',
+    });
+  }
+
+  private buildCanonicalScorePayload(
+    reason?: OnlineScorePayload['reason'],
+    lastPointWinner?: OnlineSide
+  ): OnlineScorePayload {
+    const isHost = this.onlineRole !== 'guest';
+    const hostScore = isHost ? this.match.playerScore : this.match.aiScore;
+    const guestScore = isHost ? this.match.aiScore : this.match.playerScore;
+    const hostSets = isHost ? this.match.playerSets : this.match.aiSets;
+    const guestSets = isHost ? this.match.aiSets : this.match.playerSets;
+    const server: OnlineSide =
+      (this.match.server === 'player') === isHost ? 'host' : 'guest';
+    const matchWinner: OnlineSide | null = this.match.matchWinner
+      ? (this.match.matchWinner === 'player') === isHost
+        ? 'host'
+        : 'guest'
+      : null;
+    return {
+      hostScore,
+      guestScore,
+      hostSets,
+      guestSets,
+      server,
+      setHistory: this.match.setHistory.map((s) => ({
+        setNumber: s.setNumber,
+        hostScore: isHost ? s.playerScore : s.aiScore,
+        guestScore: isHost ? s.aiScore : s.playerScore,
+      })),
+      reason,
+      lastPointWinner,
+      matchOver: this.match.matchOver,
+      matchWinner,
+    };
+  }
+
+  private applyRemoteScore(score: OnlineScorePayload, immediateServe = false): void {
+    const localSide = this.getLocalPerspectiveSide();
+    const isHost = localSide === 'host';
+    this.match.applyAuthoritativeScore({
+      playerScore: isHost ? score.hostScore : score.guestScore,
+      aiScore: isHost ? score.guestScore : score.hostScore,
+      playerSets: isHost ? score.hostSets : score.guestSets,
+      aiSets: isHost ? score.guestSets : score.hostSets,
+      server: score.server === localSide ? 'player' : 'ai',
+      setHistory: score.setHistory.map((s) => ({
+        setNumber: s.setNumber,
+        playerScore: isHost ? s.hostScore : s.guestScore,
+        aiScore: isHost ? s.guestScore : s.hostScore,
+      })),
+      matchOver: score.matchOver,
+      matchWinner: score.matchWinner
+        ? score.matchWinner === localSide
+          ? 'player'
+          : 'ai'
+        : null,
+    });
+    this.callbacks.onScoreChange?.();
+    if (score.lastPointWinner && !immediateServe) {
+      const winnerLocal: 'player' | 'ai' = score.lastPointWinner === localSide ? 'player' : 'ai';
+      this.sound.playPointReaction(winnerLocal, false);
+      const reasonText =
+        score.reason === 'net'
+          ? '掛網失誤'
+          : score.reason === 'out' || score.reason === 'serve_fault'
+            ? '擊球出界'
+            : '漂亮得分！';
+      this.callbacks.onPointBanner?.({
+        winner: winnerLocal,
+        title: winnerLocal === 'player' ? '我方得分' : '對手得分',
+        subtitle: reasonText,
+      });
+    }
+    if (score.matchOver) {
+      this.sound.setMatchBgmActive(false);
+      this.setPhase('MATCH_OVER');
+    } else if (immediateServe) {
+      this.beginServe();
+    } else {
+      this.setPhase('POINT_PAUSE');
+      this.phaseTimer = 1.2;
+    }
+  }
+
   public startTutorial(): void {
     this.startGame('tutorial', 'amateur', 'mixed');
   }
@@ -1051,8 +1345,24 @@ export class GameEngine {
       resolved.speedKmh = Math.round(resolved.velocity.length() * 3.6);
     }
 
-    this.shuttle.launch(resolved.contactPoint, resolved.velocity, server, resolved.shotType);
+    const shotSeed = Math.floor(Math.random() * 1_000_000);
+    this.shuttle.launch(resolved.contactPoint, resolved.velocity, server, resolved.shotType, 0, shotSeed);
     this.shotCounter++;
+    if (this.onlineActive && server === 'player' && this.online.isPlayer()) {
+      const localSide = this.getLocalPerspectiveSide();
+      const [tx, tz] = toCanonicalXZ(resolved.targetX, resolved.targetZ, localSide);
+      this.online.sendShotEvent({
+        seq: this.online.nextShotSeq(),
+        clientTimeMs: Date.now(),
+        shotType: resolved.shotType,
+        origin: toCanonicalPos([resolved.contactPoint.x, resolved.contactPoint.y, resolved.contactPoint.z], localSide),
+        velocity: toCanonicalVel([resolved.velocity.x, resolved.velocity.y, resolved.velocity.z], localSide),
+        targetX: tx,
+        targetZ: tz,
+        seed: shotSeed,
+        isServe: true,
+      });
+    }
     const anim = server === 'player' ? this.playerAnim : this.aiAnim;
     anim.playAction(resolved.animName, undefined, resolved.contactPoint);
     this.sound.playRacketHit(resolved.shotType, 0.85, true, {
@@ -1085,14 +1395,31 @@ export class GameEngine {
   }
 
   private applyShot(actor: 'player' | 'ai', resolved: ResolvedShot): void {
+    const shotSeed = Math.floor(Math.random() * 1_000_000);
     this.shuttle.launch(
       resolved.contactPoint,
       resolved.velocity,
       actor,
       resolved.shotType,
-      resolved.shotType === 'NET_SPIN' ? 1.0 : resolved.shotType === 'NET_SHOT' ? 0.65 : 0
+      resolved.shotType === 'NET_SPIN' ? 1.0 : resolved.shotType === 'NET_SHOT' ? 0.65 : 0,
+      shotSeed
     );
     this.shotCounter++;
+    if (this.onlineActive && actor === 'player' && this.online.isPlayer()) {
+      const localSide = this.getLocalPerspectiveSide();
+      const [tx, tz] = toCanonicalXZ(resolved.targetX, resolved.targetZ, localSide);
+      this.online.sendShotEvent({
+        seq: this.online.nextShotSeq(),
+        clientTimeMs: Date.now(),
+        shotType: resolved.shotType,
+        origin: toCanonicalPos([resolved.contactPoint.x, resolved.contactPoint.y, resolved.contactPoint.z], localSide),
+        velocity: toCanonicalVel([resolved.velocity.x, resolved.velocity.y, resolved.velocity.z], localSide),
+        targetX: tx,
+        targetZ: tz,
+        seed: shotSeed,
+        isServe: false,
+      });
+    }
 
     const anim = actor === 'player' ? this.playerAnim : this.aiAnim;
     // Start from early kinetic coil (0.20, or 0.14 for jump smash) rather than skipping straight to contact!
@@ -1219,6 +1546,9 @@ export class GameEngine {
     const hitter = this.shuttle.lastHitter;
     const winner: 'player' | 'ai' = hitter === 'player' ? 'ai' : 'player';
     this.shuttle.active = false;
+    if (this.onlineActive && this.onlineRole !== 'host') {
+      return; // Guest waits for host-authoritative score_update
+    }
     this.finalizePoint(winner, 'net');
   }
 
@@ -1247,6 +1577,10 @@ export class GameEngine {
     const isServe = this.match.isFirstShotOfRally && this.lastServeWasIn;
     const receiverSide: 'player' | 'ai' = hitter === 'player' ? 'ai' : 'player';
 
+    if (this.onlineActive && this.onlineRole !== 'host') {
+      return; // Guest waits for host-authoritative score_update
+    }
+
     // Did it even cross the net onto opponent's side?
     const landedOnHitterSide = (hitter === 'player' && z >= 0) || (hitter === 'ai' && z <= 0);
     if (landedOnHitterSide) {
@@ -1264,6 +1598,13 @@ export class GameEngine {
 
     const winner: 'player' | 'ai' = verdict.isIn ? hitter : receiverSide;
     const reason = verdict.isIn ? 'winner' : isServe ? 'serve_fault' : 'out';
+
+    if (this.onlineActive) {
+      // Online matches keep fast authoritative calls without 3s Hawk-Eye drift
+      this.callbacks.onQuickCall?.(verdict.isIn);
+      this.finalizePoint(winner, reason, x, z, verdict);
+      return;
+    }
 
     if (verdict.isCloseCall) {
       // Auto Hawk-Eye ONLY when shuttle cork is genuinely close to the line (|d| <= 0.06m)
@@ -1499,9 +1840,18 @@ export class GameEngine {
       }
     }
 
+    if (this.onlineActive && this.onlineRole === 'host') {
+      const winnerSide: OnlineSide = winner === 'player' ? 'host' : 'guest';
+      const payload = this.buildCanonicalScorePayload(reason, winnerSide);
+      this.online.sendScoreUpdate(payload);
+      if (result.matchWon && payload.matchWinner) {
+        this.online.sendMatchEnd(payload.matchWinner, payload);
+      }
+    }
+
     if (result.matchWon) {
       // Update Career stats, XP/coins, recentResults, training points, rival records & 3-slot backup save
-      if (this.match.mode !== 'training') {
+      if (this.match.mode !== 'training' && this.match.mode !== 'online') {
         const won = this.match.matchWinner === 'player';
         if (won) {
           this.careerData.wins += 1;
@@ -2123,7 +2473,7 @@ export class GameEngine {
         }
       } else {
         this.phaseTimer -= rawDt;
-        if (this.phaseTimer <= 0) {
+        if (!this.onlineActive && this.phaseTimer <= 0) {
           this.executeServe('ai', Math.random() < 0.72 ? 'SERVE_LOW' : 'SERVE_HIGH');
         }
       }
@@ -2149,7 +2499,19 @@ export class GameEngine {
         this.tryPlayerShot(simDt);
       }
 
-        if (this.match.mode === 'training') {
+        if (this.onlineActive) {
+          // Interpolate remote opponent movement smoothly & broadcast local position at 20Hz
+          const sample = this.remoteInterp.sample(this.online.clock.getServerNowMs(), this.onlineSelfRttMs);
+          if (sample) {
+            this.aiPos.x = THREE.MathUtils.clamp(sample.x, -COURT.DOUBLES_HALF_WIDTH - 0.8, COURT.DOUBLES_HALF_WIDTH + 0.8);
+            this.aiPos.z = THREE.MathUtils.clamp(sample.z, -COURT.HALF_LENGTH - 1.0, -0.35);
+            this.aiVel.set(sample.vx, 0, sample.vz);
+          }
+          const localSide = this.getLocalPerspectiveSide();
+          const [cx, cz] = toCanonicalXZ(this.playerPos.x, this.playerPos.z, localSide);
+          const [cvx, cvz] = toCanonicalXZ(this.playerVel.x, this.playerVel.z, localSide);
+          this.online.tickSendPosition(simDt, { x: cx, z: cz, vx: cvx, vz: cvz });
+        } else if (this.match.mode === 'training') {
           if (!this.shuttle.active) {
             this.aiSwing = null;
             this.launcherTimer -= rawDt;

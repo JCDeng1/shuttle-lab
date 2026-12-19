@@ -93,7 +93,8 @@ export class ShuttlePhysics {
     velocity: THREE.Vector3,
     hitter: 'player' | 'ai',
     shotType: ShotType,
-    tumble = 0
+    tumble = 0,
+    seed?: number
   ): void {
     this.pos.copy(origin);
     this.vel.copy(velocity);
@@ -112,9 +113,14 @@ export class ShuttlePhysics {
         : BASE_TERMINAL_VELOCITY;
 
     // Cohen-Texier initial turnover perturbation: cork flips into velocity over ~45ms
+    // When seed is provided (online multiplayer), perturbation is strictly deterministic across peers.
     const dir = velocity.clone().normalize();
+    const randUnit =
+      seed !== undefined
+        ? (((Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0) / 4294967296) - 0.5)
+        : (Math.random() - 0.5);
     this.noseDir
-      .set(-dir.x * 0.35 + (Math.random() - 0.5) * 0.25, -dir.y * 0.2 + 0.55, -dir.z * 0.35)
+      .set(-dir.x * 0.35 + randUnit * 0.25, -dir.y * 0.2 + 0.55, -dir.z * 0.35)
       .normalize();
     this.noseVel.set(0, 0, 0);
     this.spinRate = shotType === 'NET_SHOT' ? 14 : 32;
@@ -244,6 +250,21 @@ export class ShuttlePhysics {
   public update(dt: number): void {
     if (!this.active) return;
     this.accumulator += Math.min(dt, 0.05);
+    while (this.accumulator >= FIXED_DT && this.active) {
+      this.stepRK4(FIXED_DT);
+      this.accumulator -= FIXED_DT;
+    }
+  }
+
+  /**
+   * Advances shuttle simulation deterministically across network latency catch-up windows
+   * without the per-frame 0.05s clamp used by update().
+   */
+  public advanceDeterministic(elapsedSec: number): void {
+    if (!this.active) return;
+    const clamped = Math.max(0, Math.min(0.35, elapsedSec));
+    if (clamped <= 0) return;
+    this.accumulator += clamped;
     while (this.accumulator >= FIXED_DT && this.active) {
       this.stepRK4(FIXED_DT);
       this.accumulator -= FIXED_DT;

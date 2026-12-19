@@ -1,6 +1,6 @@
 import { ShotType } from '../constants/court';
 
-export type GameMode = 'pro21' | 'quick7' | 'training' | 'tutorial';
+export type GameMode = 'pro21' | 'quick7' | 'training' | 'tutorial' | 'online';
 export type TrainingDrill =
   | 'mixed'
   | 'clear_smash'
@@ -505,5 +505,41 @@ export class MatchManager {
     }
 
     return { setWon: false, matchWon: false, changeEnds: false };
+  }
+
+  /**
+   * Applies an authoritative online score snapshot already mapped into local perspective
+   * (`player` = local player, `ai` = remote opponent).
+   */
+  public applyAuthoritativeScore(snapshot: {
+    playerScore: number;
+    aiScore: number;
+    playerSets: number;
+    aiSets: number;
+    server: 'player' | 'ai';
+    setHistory: Array<{ setNumber: number; playerScore: number; aiScore: number }>;
+    matchOver: boolean;
+    matchWinner: 'player' | 'ai' | null;
+  }): void {
+    this.playerScore = snapshot.playerScore;
+    this.aiScore = snapshot.aiScore;
+    this.playerSets = snapshot.playerSets;
+    this.aiSets = snapshot.aiSets;
+    this.server = snapshot.server;
+    this.rallyHits = 0;
+    this.isFirstShotOfRally = true;
+    this.matchOver = snapshot.matchOver;
+    this.matchWinner = snapshot.matchWinner;
+    this.setHistory = snapshot.setHistory.map((s) => ({
+      setNumber: s.setNumber,
+      playerScore: s.playerScore,
+      aiScore: s.aiScore,
+      playerWinners: 0,
+      aiWinners: 0,
+      playerErrors: 0,
+      aiErrors: 0,
+      longestRally: 0,
+      maxSpeedKmh: 0,
+    }));
   }
 }

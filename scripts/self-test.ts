@@ -43,6 +43,14 @@ import {
   RIVALS,
 } from '../src/game/AthleteProfile';
 import { HawkEyeSystem } from '../src/game/HawkEyeSystem';
+import {
+  fromCanonicalPos,
+  fromCanonicalVel,
+  toCanonicalPos,
+  toCanonicalVel,
+} from '../src/network/OnlineProtocol';
+import { ClockSyncEstimator } from '../src/network/ClockSync';
+import { RemoteInterpolator } from '../src/network/RemoteInterpolator';
 import { ShotIntent } from '../src/game/InputController';
 import { ARENA_THEMES, ArenaThemeId } from '../src/scene/ArenaScene';
 import { CameraPreset, CameraRig } from '../src/scene/CameraRig';
@@ -2784,4 +2792,81 @@ console.log('\n[Test 37] Save v3->v4 Migration & JSON Export/Import:');
   }
 }
 console.log('  - v3->v4 migration, stat cap clamp, JSON round-trip & tamper rejection (PASSED)');
+
+// TEST 39: Deterministic Online Sync, Mirroring, ClockSync & RemoteInterpolator
+console.log('\n[Test 39] Deterministic Online Sync, Mirroring, ClockSync & Interpolation:');
+{
+  // 1. Verify coordinate mirroring round-trip & physics parity across 0ms/80ms/180ms catch-up
+  const shotsToCheck: Array<{ type: ShotType; origin: [number, number, number]; target: [number, number] }> = [
+    { type: 'CLEAR', origin: [0.9, 2.2, 5.2], target: [-1.4, -5.8] },
+    { type: 'SMASH', origin: [-0.4, 2.5, 3.8], target: [1.5, -4.8] },
+    { type: 'SLICE_DROP', origin: [1.2, 2.1, 4.0], target: [-1.5, -1.6] },
+    { type: 'NET_SHOT', origin: [-0.8, 1.3, 1.2], target: [0.8, -0.9] },
+  ];
+  let maxErr = 0;
+  for (const s of shotsToCheck) {
+    const hostPhys = new ShuttlePhysics();
+    const origVec = new THREE.Vector3(...s.origin);
+    const velVec = hostPhys.solveLaunchVelocity({
+      shotType: s.type,
+      origin: origVec,
+      targetX: s.target[0],
+      targetZ: s.target[1],
+      hitter: 'player',
+    });
+    const seed = 424242;
+    const tumble = s.type === 'NET_SHOT' ? 0.65 : 0;
+    const canO = toCanonicalPos(s.origin, 'host');
+    const canV = toCanonicalVel([velVec.x, velVec.y, velVec.z], 'host');
+
+    for (const delayMs of [0, 80, 180]) {
+      const h = new ShuttlePhysics();
+      const g = new ShuttlePhysics();
+      h.launch(new THREE.Vector3(...canO), new THREE.Vector3(...canV), 'player', s.type, tumble, seed);
+      const go = fromCanonicalPos(canO, 'guest');
+      const gv = fromCanonicalVel(canV, 'guest');
+      g.launch(new THREE.Vector3(...go), new THREE.Vector3(...gv), 'ai', s.type, tumble, seed);
+
+      // Host advances normally frame-by-frame up to delayMs, then both advance together
+      const delaySec = delayMs / 1000;
+      const step = 1 / 120;
+      let elapsed = 0;
+      while (elapsed + step <= delaySec + 1e-9) {
+        h.update(step);
+        elapsed += step;
+      }
+      if (delaySec - elapsed > 1e-6) h.update(delaySec - elapsed);
+      g.advanceDeterministic(delaySec);
+
+      for (let i = 0; i < 60 && h.active && g.active; i++) {
+        h.update(1 / 60);
+        g.update(1 / 60);
+        const gc = toCanonicalPos([g.pos.x, g.pos.y, g.pos.z], 'guest');
+        const err = Math.hypot(h.pos.x - gc[0], h.pos.y - gc[1], h.pos.z - gc[2]);
+        if (err > maxErr) maxErr = err;
+      }
+    }
+  }
+  assert(maxErr < 0.01, `Mirroring + advanceDeterministic parity error too large: ${maxErr.toFixed(4)}m`);
+
+  // 2. Verify ClockSyncEstimator rejects latency spike when computing offset
+  const clock = new ClockSyncEstimator();
+  // True server offset = +500ms
+  clock.recordPong(1000, 1520, 1040); // rtt 40ms -> offset 500ms
+  clock.recordPong(2000, 2600, 2240); // rtt 240ms spike -> offset 480ms (should be ignored!)
+  clock.recordPong(3000, 3525, 3050); // rtt 50ms -> offset 500ms
+  assert(Math.abs(clock.getClockOffsetMs() - 500) <= 2, `Clock offset spike rejection failed: ${clock.getClockOffsetMs()}`);
+  assert(clock.getRttMs() > 0 && clock.getSampleCount() === 3, 'Clock RTT tracking failed');
+
+  // 3. Verify RemoteInterpolator smooth midpoint interpolation & bounded extrapolation
+  const interp = new RemoteInterpolator();
+  interp.push({ serverTimeMs: 1000, x: 0, z: -3.0, vx: 2.0, vz: 0 });
+  interp.push({ serverTimeMs: 1100, x: 0.2, z: -3.0, vx: 2.0, vz: 0 });
+  // Adaptive delay at rtt=40ms is clamp(24+35, 50, 140) = 59ms -> renderTime = 1050
+  const mid = interp.sample(1109, 40);
+  assert(mid !== null && Math.abs(mid.x - 0.1) < 0.02, `Interpolator midpoint failed: ${JSON.stringify(mid)}`);
+  const extrap = interp.sample(1500, 40);
+  assert(extrap !== null && extrap.x > 0.2 && extrap.x < 0.5, `Interpolator bounded extrap failed: ${JSON.stringify(extrap)}`);
+}
+console.log('  - Mirroring, advanceDeterministic (<1cm), ClockSync & RemoteInterpolator (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

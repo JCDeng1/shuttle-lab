@@ -3024,4 +3024,32 @@ console.log('\n[Test 41] Training Modes (Feeder, Footwork, Smash Challenge) & Be
   assert(r3.isNewBest && r3.records.footworkBestTimeSec === 14.2, 'Faster footwork time must update best');
 }
 console.log('  - 5 feeder patterns, 8-point footwork & best records verified (PASSED)');
+
+// TEST 42: Career First-Entry 3-Step Guide Flag Migration
+console.log('\n[Test 42] Career First-Entry Guide Seen Flag & Migration:');
+{
+  const defCareer = createDefaultCareerProgress();
+  assert(defCareer.careerGuideSeen === false, 'Default careerGuideSeen must be false');
+
+  const smPrev = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  (globalThis as unknown as { localStorage: Partial<Storage> }).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  };
+  try {
+    const sm = new SaveManager();
+    const s = sm.load();
+    assert(s.career?.careerGuideSeen === false, 'Fresh save careerGuideSeen must default false');
+    s.career!.careerGuideSeen = true;
+    sm.save(s);
+    const s2 = sm.load();
+    assert(s2.career?.careerGuideSeen === true, 'careerGuideSeen=true must persist');
+  } finally {
+    if (smPrev) (globalThis as { localStorage?: Storage }).localStorage = smPrev;
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
+}
+console.log('  - careerGuideSeen default false & persistence verified (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

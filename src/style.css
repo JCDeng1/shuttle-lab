@@ -2599,3 +2599,56 @@ body,
     width: min(300px, calc(100vw - 24px));
   }
 }
+
+/* Career First-Entry 3-Step Guide Modal */
+.career-guide-card {
+  max-width: 360px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cg-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.cg-pills {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+.cg-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  color: #94a3b8;
+}
+
+.cg-pill.active {
+  background: rgba(16, 185, 129, 0.28);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.65);
+}
+
+.cg-icon {
+  font-size: 38px;
+  line-height: 1.1;
+}
+
+.cg-title {
+  font-size: 19px;
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.cg-body {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}

@@ -79,6 +79,8 @@ export class UIManager {
   private trainingHudCardEl!: HTMLElement;
   private selectedFeederPattern: FeederPattern = 'clear';
   private selectedFeederSpeed: FeederSpeed = 'normal';
+  private careerGuideModalEl!: HTMLElement;
+  private careerGuideStep: 1 | 2 | 3 = 1;
 
   // Cached DOM references
   private scoreboardEl!: HTMLElement;
@@ -600,6 +602,19 @@ export class UIManager {
       <!-- Tournament Bracket Modal (8 / 16 Single-Elimination) -->
       <div id="online-reconnect-banner" class="online-reconnect-banner hidden"></div>
       <div id="training-hud-card" class="training-hud-card interactive hidden"></div>
+      <div id="career-guide-modal" class="modal-backdrop interactive hidden">
+        <div class="modal-card career-guide-card">
+          <div class="cg-head">
+            <span class="brand-eyebrow">CAREER GUIDE</span>
+            <button id="btn-cg-skip" type="button" class="link-btn">跳過</button>
+          </div>
+          <div id="cg-pills" class="cg-pills"></div>
+          <div id="cg-icon" class="cg-icon">🏸</div>
+          <h3 id="cg-title" class="cg-title">選球種</h3>
+          <p id="cg-body" class="cg-body"></p>
+          <button id="btn-cg-next" type="button" class="primary-btn">下一步</button>
+        </div>
+      </div>
       <div id="bracket-modal" class="modal-backdrop interactive hidden">
         <div class="modal-card bracket-modal-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -803,6 +818,7 @@ export class UIManager {
     this.onlinePingBadgeEl = this.root.querySelector('#online-ping-badge')!;
     this.onlineReconnectBannerEl = this.root.querySelector('#online-reconnect-banner')!;
     this.trainingHudCardEl = this.root.querySelector('#training-hud-card')!;
+    this.careerGuideModalEl = this.root.querySelector('#career-guide-modal')!;
     this.diagHeadlineEl = this.root.querySelector('#diag-headline')!;
     this.diagAdviceEl = this.root.querySelector('#diag-advice')!;
     this.trainWeaknessBtnEl = this.root.querySelector('#btn-train-weakness')!;
@@ -871,6 +887,9 @@ export class UIManager {
           <span style="margin-left:8px;color:${riskColor};font-weight:700;">${riskText}</span>
         </div>
         <button id="career-rest-btn" class="mini-btn" ${cd.fatigue === 0 ? 'disabled' : ''}>🛌 休息恢復</button>
+      </div>
+      <div style="text-align:right;margin:-2px 0 4px;">
+        <button id="btn-open-career-guide" type="button" class="link-btn" style="font-size:11.5px;">📖 查看新手提示</button>
       </div>
 
       <div class="career-row" style="flex-direction:column;align-items:stretch;gap:6px;">
@@ -945,6 +964,9 @@ export class UIManager {
       });
     });
 
+    panel.querySelector('#btn-open-career-guide')?.addEventListener('click', () => {
+      this.openCareerGuide();
+    });
     panel.querySelector('#career-rest-btn')?.addEventListener('click', () => {
       cd.fatigue = 0;
       this.engine.saveManager.save(cd);
@@ -1566,6 +1588,50 @@ export class UIManager {
     });
   }
 
+  private openCareerGuide(): void {
+    this.careerGuideStep = 1;
+    this.renderCareerGuideStep();
+    this.careerGuideModalEl.classList.remove('hidden');
+  }
+
+  private dismissCareerGuide(): void {
+    this.careerGuideModalEl.classList.add('hidden');
+    if (!this.engine.careerData.career) {
+      this.engine.careerData.career = createDefaultCareerProgress();
+    }
+    this.engine.careerData.career.careerGuideSeen = true;
+    this.engine.saveManager.save(this.engine.careerData);
+  }
+
+  private renderCareerGuideStep(): void {
+    const steps: Array<{ icon: string; title: string; body: string }> = [
+      {
+        icon: '🏸',
+        title: '1. 選球種',
+        body: '對手一出手即可點「高遠／劈吊／平抽／殺球」，角色會自動跑位並抓時機揮拍。',
+      },
+      {
+        icon: '🗺',
+        title: '2. 拖落點',
+        body: '滑動左下角小地圖（或桌機移動滑鼠）決定球要落在對手哪個角落。',
+      },
+      {
+        icon: '⚡',
+        title: '3. 長按跳殺',
+        body: '長按「殺球」鍵起跳蓄力，放開瞬間打出高點重殺！',
+      },
+    ];
+    const info = steps[this.careerGuideStep - 1];
+    this.careerGuideModalEl.querySelector('#cg-icon')!.textContent = info.icon;
+    this.careerGuideModalEl.querySelector('#cg-title')!.textContent = info.title;
+    this.careerGuideModalEl.querySelector('#cg-body')!.textContent = info.body;
+    this.careerGuideModalEl.querySelector('#cg-pills')!.innerHTML = [1, 2, 3]
+      .map((n) => `<span class="cg-pill ${n === this.careerGuideStep ? 'active' : ''}">${n}/3</span>`)
+      .join('');
+    const nextBtn = this.careerGuideModalEl.querySelector('#btn-cg-next') as HTMLButtonElement;
+    nextBtn.textContent = this.careerGuideStep === 3 ? '開始生涯' : '下一步';
+  }
+
   private bindEvents(): void {
     // 6-Entry Main Menu Hub Navigation
     const navButtons = {
@@ -1600,7 +1666,12 @@ export class UIManager {
       } else {
         startBtn.classList.add('hidden');
       }
-      if (key === 'career') this.renderCareerPanel();
+      if (key === 'career') {
+        this.renderCareerPanel();
+        if (!this.engine.careerData.career?.careerGuideSeen) {
+          this.openCareerGuide();
+        }
+      }
       if (key === 'tournament') this.renderTournamentPanel();
       if (key === 'online') this.renderOnlinePanel();
     };
@@ -2045,6 +2116,18 @@ export class UIManager {
 
     this.root.querySelector('#btn-next-set')!.addEventListener('click', () => {
       this.engine.continueFromSetBreak();
+    });
+
+    this.root.querySelector('#btn-cg-skip')?.addEventListener('click', () => {
+      this.dismissCareerGuide();
+    });
+    this.root.querySelector('#btn-cg-next')?.addEventListener('click', () => {
+      if (this.careerGuideStep < 3) {
+        this.careerGuideStep = (this.careerGuideStep + 1) as 1 | 2 | 3;
+        this.renderCareerGuideStep();
+      } else {
+        this.dismissCareerGuide();
+      }
     });
 
     this.root.querySelector('#btn-close-bracket')!.addEventListener('click', () => {

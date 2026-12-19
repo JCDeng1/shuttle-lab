@@ -100,6 +100,7 @@ export interface CareerProgress {
   rankingPoints: number;
   level: number;
   skillPoints: number;
+  careerGuideSeen?: boolean;
 }
 
 export function createDefaultCareerProgress(): CareerProgress {
@@ -111,6 +112,7 @@ export function createDefaultCareerProgress(): CareerProgress {
     rankingPoints: 0,
     level: 1,
     skillPoints: 0,
+    careerGuideSeen: false,
   };
 }
 

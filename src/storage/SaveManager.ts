@@ -240,6 +240,7 @@ export function migrateSaveData(raw: unknown): CareerSaveData | null {
       rankingPoints: typeof newest.career.rankingPoints === 'number' ? newest.career.rankingPoints : def.rankingPoints,
       level: typeof newest.career.level === 'number' ? Math.max(1, newest.career.level) : def.level,
       skillPoints: typeof newest.career.skillPoints === 'number' ? Math.max(0, newest.career.skillPoints) : def.skillPoints,
+      careerGuideSeen: Boolean(newest.career.careerGuideSeen),
     };
   }
   if (!newest.appearance) {
@@ -321,6 +322,7 @@ export function importSaveJson(
 
 export class SaveManager {
   private writeSlot = 0;
+  private lastSavedMs = 0;
   public activeBackupCount = 0;
 
   public load(): CareerSaveData {
@@ -360,7 +362,9 @@ export class SaveManager {
   public save(data: CareerSaveData): void {
     data.version = CURRENT_SAVE_VERSION;
     data.playerName = sanitizePlayerName(data.playerName);
-    data.savedAtIso = new Date().toISOString();
+    const nowMs = Math.max(Date.now(), this.lastSavedMs + 1);
+    this.lastSavedMs = nowMs;
+    data.savedAtIso = new Date(nowMs).toISOString();
 
     const payloadJson = JSON.stringify(data);
     const wrapped: WrappedSave = {

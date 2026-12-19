@@ -22,7 +22,7 @@ import {
   getRadarStats,
 } from './AthleteProfile';
 import { HitAuthorityArbiter } from '../network/SyncProtocol';
-import { CareerSaveData, SaveManager } from '../storage/SaveManager';
+import { CareerSaveData, SaveManager, computeMatchRewards } from '../storage/SaveManager';
 import { HawkEyeSystem, HawkEyeVerdict } from './HawkEyeSystem';
 import { GameMode, MatchManager, SetSummary, TrainingDrill } from './MatchManager';
 
@@ -108,6 +108,7 @@ export class GameEngine {
   public readonly saveManager = new SaveManager();
   public readonly arbiter = new HitAuthorityArbiter();
   public careerData: CareerSaveData;
+  public lastMatchRewards: { xp: number; coins: number } | null = null;
 
   private playerRig: HumanRig;
   private aiRig: HumanRig;
@@ -1371,9 +1372,10 @@ export class GameEngine {
     }
 
     if (result.matchWon) {
-      // Update Career stats, training points, rival records & 3-slot backup save
+      // Update Career stats, XP/coins, recentResults, training points, rival records & 3-slot backup save
       if (this.match.mode !== 'training') {
-        if (this.match.matchWinner === 'player') {
+        const won = this.match.matchWinner === 'player';
+        if (won) {
           this.careerData.wins += 1;
           this.careerData.trainingPoints += this.match.mode === 'pro21' ? 3 : 2;
           const rid = this.ai.rival.id;
@@ -1382,8 +1384,24 @@ export class GameEngine {
           this.careerData.losses += 1;
           this.careerData.trainingPoints += 1;
         }
+        const bestOf = this.match.mode === 'quick7' ? 1 : 3;
+        const rewards = computeMatchRewards(
+          won,
+          this.ai.difficulty,
+          this.match.targetPoints,
+          bestOf,
+          this.match.stats.winners
+        );
+        this.lastMatchRewards = rewards;
+        this.careerData.xp = (this.careerData.xp ?? 0) + rewards.xp;
+        this.careerData.coins = (this.careerData.coins ?? 0) + rewards.coins;
+        const hist = Array.isArray(this.careerData.recentResults) ? [...this.careerData.recentResults] : [];
+        hist.push(won ? 'W' : 'L');
+        this.careerData.recentResults = hist.slice(-5);
         this.careerData.fatigue = Math.min(100, this.careerData.fatigue + (this.match.mode === 'pro21' ? 22 : 12));
         this.saveManager.save(this.careerData);
+      } else {
+        this.lastMatchRewards = null;
       }
       this.setPhase('MATCH_OVER');
     } else if (result.setWon && result.completedSet) {

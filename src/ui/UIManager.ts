@@ -1,4 +1,4 @@
-import { COURT } from '../constants/court';
+import { COURT, SHOT_LABELS_ZH } from '../constants/court';
 import {
   AthleteStats,
   FictionalRegion,
@@ -529,39 +529,60 @@ export class UIManager {
         </div>
       </div>
 
-      <!-- End of Match Analytics Modal -->
+      <!-- End of Match Analytics Modal (Broadcast Post-Match Report) -->
       <div id="analytics-modal" class="modal-backdrop interactive hidden">
-        <div class="modal-card">
-          <div class="brand-eyebrow">POST-MATCH BIOMECHANICS & HAWK-EYE REPORT</div>
-          <h2 id="match-result-title" class="modal-title">比賽結束</h2>
-          <div class="analytics-grid">
-            <div class="stat-list">
-              <div class="stat-box">
-                <div id="stat-smash" class="val">0 km/h</div>
-                <div class="lbl">最高殺球時速</div>
+        <div class="modal-card report-modal-card">
+          <div class="report-hero">
+            <div class="brand-eyebrow">POST-MATCH BROADCAST REPORT</div>
+            <h2 id="match-result-title" class="report-verdict">VICTORY</h2>
+            <div id="report-result-sub" class="report-sub"></div>
+            <div id="report-set-scores" class="report-set-scores"></div>
+          </div>
+          <div class="modal-scroll-body report-scroll">
+            <div class="report-highlights-row">
+              <div id="report-best-shot" class="highlight-card">
+                <div class="hl-label">本場最佳一球</div>
+                <div class="hl-value">—</div>
               </div>
-              <div class="stat-box">
-                <div id="stat-sweet" class="val">0%</div>
-                <div class="lbl">甜區完美擊球率</div>
-              </div>
-              <div class="stat-box">
-                <div id="stat-winners" class="val">0</div>
-                <div class="lbl">制勝分 Winners</div>
-              </div>
-              <div class="stat-box">
-                <div id="stat-rally" class="val">0 拍</div>
-                <div class="lbl">最長多拍來回</div>
+              <div id="report-rewards" class="highlight-card reward">
+                <div class="hl-label">比賽獎勵</div>
+                <div class="hl-value">+0 EXP · +0 金幣</div>
               </div>
             </div>
-            <canvas id="heatmap-canvas" width="160" height="240"></canvas>
+            <div id="report-compare-stats" class="compare-stats-box"></div>
+            <div class="analytics-grid" style="margin-top:8px;">
+              <div class="stat-list">
+                <div class="stat-box">
+                  <div id="stat-smash" class="val">0 km/h</div>
+                  <div class="lbl">最高殺球時速</div>
+                </div>
+                <div class="stat-box">
+                  <div id="stat-sweet" class="val">0%</div>
+                  <div class="lbl">甜區完美擊球率</div>
+                </div>
+                <div class="stat-box">
+                  <div id="stat-winners" class="val">0</div>
+                  <div class="lbl">制勝分 Winners</div>
+                </div>
+                <div class="stat-box">
+                  <div id="stat-rally" class="val">0 拍</div>
+                  <div class="lbl">最長多拍來回</div>
+                </div>
+              </div>
+              <canvas id="heatmap-canvas" width="160" height="240"></canvas>
+            </div>
+            <div id="analytics-diagnosis" class="diagnosis-card">
+              <div id="diag-headline" class="diag-headline">失分分析</div>
+              <div id="diag-advice" class="diag-advice"></div>
+            </div>
           </div>
-          <div id="analytics-diagnosis" class="diagnosis-card">
-            <div id="diag-headline" class="diag-headline">失分分析</div>
-            <div id="diag-advice" class="diag-advice"></div>
+          <div class="modal-sticky-footer">
+            <button id="btn-train-weakness" class="primary-btn hidden" style="background:linear-gradient(135deg,#facc15,#f59e0b);">🎯 練這個</button>
+            <div class="report-footer-btns">
+              <button id="btn-rematch" class="primary-btn">再來一局</button>
+              <button id="btn-back-menu" class="seg-btn" style="padding:10px;">返回主選單</button>
+            </div>
           </div>
-          <button id="btn-train-weakness" class="primary-btn hidden" style="margin-top:10px;background:linear-gradient(135deg,#facc15,#f59e0b);">🎯 練這個</button>
-          <button id="btn-rematch" class="primary-btn" style="margin-top:10px;">再來一局</button>
-          <button id="btn-back-menu" class="seg-btn" style="width:100%;margin-top:8px;padding:10px;">返回主選單</button>
         </div>
       </div>
     `;
@@ -2075,8 +2096,41 @@ export class UIManager {
   private showAnalyticsModal(): void {
     const m = this.engine.match;
     const stats = m.stats;
-    const titleEl = this.root.querySelector('#match-result-title')!;
-    titleEl.textContent = m.matchWinner === 'player' ? '🏆 勝利！制霸全場' : '惜敗！再接再厲';
+    const won = m.matchWinner === 'player';
+    const titleEl = this.root.querySelector('#match-result-title')! as HTMLElement;
+    titleEl.textContent = won ? 'VICTORY' : 'DEFEAT';
+    titleEl.className = `report-verdict ${won ? 'win' : 'loss'}`;
+    this.root.querySelector('#report-result-sub')!.textContent = won
+      ? `🏆 勝利！擊敗 ${this.engine.ai.rival.name}`
+      : `惜敗給 ${this.engine.ai.rival.name}・再接再厲`;
+
+    // Per-set scores strip
+    const setsHtml = m.setHistory.length > 0
+      ? m.setHistory.map((s) => `<span class="set-chip">第 ${s.setNumber} 局 <b>${s.playerScore}-${s.aiScore}</b></span>`).join('')
+      : `<span class="set-chip">比分 <b>${m.playerScore}-${m.aiScore}</b></span>`;
+    this.root.querySelector('#report-set-scores')!.innerHTML = setsHtml;
+
+    // Best shot highlight
+    const bestEl = this.root.querySelector('#report-best-shot .hl-value')!;
+    if (stats.bestShot) {
+      const who = stats.bestShot.actor === 'player' ? '我方' : this.engine.ai.rival.name;
+      bestEl.textContent = `${who} ${SHOT_LABELS_ZH[stats.bestShot.shotType]} · ${stats.bestShot.speedKmh} km/h`;
+    } else {
+      bestEl.textContent = `最長回合 ${stats.longestRally} 拍`;
+    }
+
+    // Match XP & Coins rewards
+    const rewEl = this.root.querySelector('#report-rewards .hl-value')!;
+    const rw = this.engine.lastMatchRewards;
+    const totalXp = this.engine.careerData.xp ?? 0;
+    const totalCoins = this.engine.careerData.coins ?? 0;
+    rewEl.textContent = rw
+      ? `+${rw.xp} EXP · +${rw.coins} 金幣（累計 ${totalXp} / ${totalCoins}）`
+      : `累計 ${totalXp} EXP · ${totalCoins} 金幣`;
+
+    // Side-by-side comparison table
+    const compareBox = this.root.querySelector('#report-compare-stats');
+    if (compareBox) compareBox.innerHTML = this.renderStatsComparisonHtml();
 
     this.root.querySelector('#stat-smash')!.textContent = `${stats.maxSmashKmh} km/h`;
     const sweetPct =

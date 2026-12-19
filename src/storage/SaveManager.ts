@@ -38,6 +38,26 @@ export interface CareerSaveData {
   defaultDifficulty?: 'amateur' | 'club' | 'pro';
   minimapHintSeen?: boolean;
   recentResults?: Array<'W' | 'L'>;
+  xp?: number;
+  coins?: number;
+}
+
+export function computeMatchRewards(
+  won: boolean,
+  difficulty: 'amateur' | 'club' | 'pro',
+  targetPoints: number,
+  bestOf: 1 | 3,
+  playerWinners: number
+): { xp: number; coins: number } {
+  const diffMult = difficulty === 'pro' ? 1.5 : difficulty === 'club' ? 1.2 : 1.0;
+  const formatScale = (targetPoints / 7) * (bestOf === 3 ? 1.6 : 1.0);
+  const baseXp = won ? 45 : 22;
+  const baseCoins = won ? 30 : 12;
+  const winnerBonus = Math.min(25, playerWinners * 2);
+  return {
+    xp: Math.round((baseXp + winnerBonus) * diffMult * Math.min(2.4, Math.max(1, formatScale * 0.75))),
+    coins: Math.round((baseCoins + Math.floor(winnerBonus * 0.8)) * diffMult * Math.min(2.2, Math.max(1, formatScale * 0.7))),
+  };
 }
 
 interface WrappedSave {
@@ -86,6 +106,8 @@ export function createDefaultSave(): CareerSaveData {
     defaultDifficulty: 'amateur',
     minimapHintSeen: false,
     recentResults: [],
+    xp: 0,
+    coins: 0,
   };
 }
 
@@ -170,6 +192,12 @@ export class SaveManager {
       }
       if (!Array.isArray(newest.recentResults)) {
         newest.recentResults = [];
+      }
+      if (typeof newest.xp !== 'number' || !Number.isFinite(newest.xp)) {
+        newest.xp = 0;
+      }
+      if (typeof newest.coins !== 'number' || !Number.isFinite(newest.coins)) {
+        newest.coins = 0;
       }
       return newest;
     }

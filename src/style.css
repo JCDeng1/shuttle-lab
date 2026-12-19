@@ -1865,6 +1865,91 @@ body,
   padding: 0 8px;
 }
 
+/* Post-Match Broadcast Report */
+.report-modal-card {
+  width: min(620px, 100%);
+  max-height: calc(100dvh - 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.report-hero {
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.report-verdict {
+  font-size: 36px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  line-height: 1.05;
+  margin-top: 2px;
+}
+
+.report-verdict.win { color: #34d399; text-shadow: 0 4px 20px rgba(52, 211, 153, 0.35); }
+.report-verdict.loss { color: #f87171; text-shadow: 0 4px 20px rgba(248, 113, 113, 0.32); }
+
+.report-sub {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e2e8f0;
+  margin-top: 2px;
+}
+
+.report-set-scores {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.set-chip {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.set-chip b { color: #fde047; font-variant-numeric: tabular-nums; }
+
+.report-highlights-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.highlight-card {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 10px;
+  padding: 7px 10px;
+}
+
+.highlight-card.reward {
+  background: rgba(250, 204, 21, 0.12);
+  border-color: rgba(250, 204, 21, 0.42);
+}
+
+.hl-label { font-size: 10.5px; font-weight: 700; color: #94a3b8; }
+.hl-value { font-size: 12.5px; font-weight: 800; color: #f8fafc; margin-top: 2px; }
+
+.report-footer-btns {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+@media (max-width: 520px) {
+  .report-verdict { font-size: 28px; }
+  .report-highlights-row { grid-template-columns: 1fr; }
+}
+
 .settings-credits {
   margin-top: 10px;
   padding-top: 8px;

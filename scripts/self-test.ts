@@ -6,7 +6,7 @@ import { ShuttlePhysics } from '../src/physics/ShuttlePhysics';
 import { ShotSystem } from '../src/game/ShotSystem';
 import { AIDifficulty, BadmintonAI, DIFFICULTY_LABELS_ZH } from '../src/game/BadmintonAI';
 import { MatchManager, analyzeMatchLosses } from '../src/game/MatchManager';
-import { SaveManager } from '../src/storage/SaveManager';
+import { SaveManager, computeMatchRewards } from '../src/storage/SaveManager';
 import { InterceptPlanner } from '../src/game/InterceptPlanner';
 import {
   computeDerivedCaps,
@@ -2366,4 +2366,60 @@ console.log('\n[Test 28] Live Per-Player Match Metrics Accumulation:');
   assert(mm.getAverageRallyHits() === 3.5, `Expected avg rally 3.5, got ${mm.getAverageRallyHits()}`);
 }
 console.log('  - Smash/net winners, outs/errors, diving saves, peak speed, avg rally & challenges verified (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 29: Post-Match XP/Coins Rewards & Legacy Save Defaults
+// ---------------------------------------------------------------------------
+console.log('\n[Test 29] Post-Match Rewards (XP/Coins) & Legacy Save Migration:');
+{
+  const winPro = computeMatchRewards(true, 'pro', 21, 3, 12);
+  const lossAm = computeMatchRewards(false, 'amateur', 7, 1, 2);
+  assert(winPro.xp > lossAm.xp && winPro.coins > lossAm.coins, 'Pro win must yield strictly higher XP & coins than amateur loss');
+  assert(winPro.xp > 0 && winPro.coins > 0 && lossAm.xp > 0 && lossAm.coins > 0, 'Rewards must always be positive');
+
+  const smPrev = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const oldPayload = {
+    version: 3 as const,
+    playerName: '老用戶',
+    stats: { ...DEFAULT_PLAYER_STATS },
+    trainingPoints: 2,
+    fatigue: 0,
+    wins: 1,
+    losses: 0,
+    selectedRivalId: 'chen_yuxiang',
+    rivalWins: {},
+    settings: {
+      cameraPreset: 'immersive' as CameraPreset,
+      controlScheme: 'mouse_wasd' as const,
+      assistFootwork: true,
+      showLandingAid: true,
+      touchPreview: false,
+    },
+    savedAtIso: new Date().toISOString(),
+  };
+  let h = 0x811c9dc5;
+  const js = JSON.stringify(oldPayload);
+  for (let i = 0; i < js.length; i++) { h ^= js.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  mem.set('shuttlelab_v3_save_0', JSON.stringify({ checksum: h >>> 0, payload: oldPayload }));
+  (globalThis as unknown as { localStorage: Partial<Storage> }).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  };
+  try {
+    const sm = new SaveManager();
+    const loaded = sm.load();
+    assert(loaded.xp === 0 && loaded.coins === 0, `Legacy save must default xp/coins to 0/0, got ${loaded.xp}/${loaded.coins}`);
+    loaded.xp = winPro.xp;
+    loaded.coins = winPro.coins;
+    sm.save(loaded);
+    const reloaded = sm.load();
+    assert(reloaded.xp === winPro.xp && reloaded.coins === winPro.coins, 'Saved XP/coins failed round-trip');
+  } finally {
+    if (smPrev) (globalThis as { localStorage?: Storage }).localStorage = smPrev;
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
+}
+console.log('  - Reward scaling & legacy xp/coins migration round-trip verified (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

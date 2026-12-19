@@ -1142,6 +1142,10 @@ body,
     width: 156px;
     height: 146px;
   }
+  #hud-root.touch-active .chosen-shot {
+    right: max(14px, calc(env(safe-area-inset-right) + 8px));
+    bottom: max(164px, calc(env(safe-area-inset-bottom) + 158px));
+  }
   .touch-shot-btn {
     min-width: 56px;
     min-height: 56px;
@@ -1400,7 +1404,13 @@ body,
 
 .touch-shot-btn.chosen { outline: 4px solid #fde047; outline-offset: 3px; }
 .chosen-shot { position: absolute; left: 50%; bottom: max(18px, calc(env(safe-area-inset-bottom) + 10px)); transform: translateX(-50%);
-  padding: 7px 16px; border-radius: 10px; background: rgba(8,16,30,.82); color: #fde047; font-weight: 800; font-size: 15px; pointer-events: none; }
+  padding: 7px 16px; border-radius: 10px; background: rgba(8,16,30,.82); color: #fde047; font-weight: 800; font-size: 15px; pointer-events: none; z-index: 18; }
+#hud-root.touch-active .chosen-shot {
+  left: auto;
+  right: max(16px, calc(env(safe-area-inset-right) + 10px));
+  bottom: max(194px, calc(env(safe-area-inset-bottom) + 186px));
+  transform: none;
+}
 .hidden.chosen-shot { display: none; }
 
 .hawkeye-skip-overlay {

@@ -2128,4 +2128,89 @@ console.log('\n[Test 23] Strict Hawk-Eye (|d| <= 0.06m) & Challenge System:');
   assert(mm.playerChallengesLeft === 2 && mm.aiChallengesLeft === 2, `New set must reset challenges to 2/2, got ${mm.playerChallengesLeft}/${mm.aiChallengesLeft}`);
 }
 console.log('  - |d|=0.30m skips Hawk-Eye, |d|=0.04m triggers auto Hawk-Eye, |d|=0.15m offers challenge, 2/set resets properly (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 24: Immersive Chase Camera Full-Body & Shuttle Framing (390x844 & 844x390)
+// ---------------------------------------------------------------------------
+console.log('\n[Test 24] Immersive Camera Full-Body (Pelvis NDC y in [-0.85, 0.60]) & Shuttle Framing:');
+{
+  const immViewports = [
+    { name: '390x844', aspect: 390 / 844 },
+    { name: '844x390', aspect: 844 / 390 },
+  ];
+  const segments: Array<{
+    name: string;
+    frames: number;
+    pFrom: [number, number];
+    pTo: [number, number];
+    sFrom: [number, number, number];
+    sTo: [number, number, number];
+    jump: number;
+  }> = [
+    { name: 'baseline_ready', frames: 25, pFrom: [0, 3.6], pTo: [0, 3.6], sFrom: [0, 1.5, -2.5], sTo: [0, 2.2, -3.5], jump: 0 },
+    { name: 'high_clear_retreat', frames: 40, pFrom: [0, 3.6], pTo: [-1.8, 5.6], sFrom: [0, 2.2, -3.5], sTo: [-1.6, 7.2, 2.8], jump: 0 },
+    { name: 'net_sprint_left', frames: 45, pFrom: [-1.8, 5.6], pTo: [-1.6, 0.85], sFrom: [-1.6, 3.0, 0.5], sTo: [-1.4, 1.8, 0.3], jump: 0 },
+    { name: 'net_lateral_right', frames: 35, pFrom: [-1.6, 0.85], pTo: [2.3, 0.95], sFrom: [-1.4, 1.8, 0.3], sTo: [2.1, 1.6, -1.2], jump: 0 },
+    { name: 'jump_smash_deep', frames: 35, pFrom: [2.3, 0.95], pTo: [1.4, 4.4], sFrom: [2.1, 2.4, -1.2], sTo: [1.4, 3.1, 3.6], jump: 0.58 },
+    { name: 'deep_opp_corner_l', frames: 35, pFrom: [1.4, 4.4], pTo: [2.1, 3.8], sFrom: [1.4, 3.1, 3.6], sTo: [-2.3, 2.0, -6.0], jump: 0 },
+    { name: 'deep_opp_corner_r', frames: 35, pFrom: [2.1, 3.8], pTo: [-2.3, 4.8], sFrom: [-2.3, 2.0, -6.0], sTo: [2.3, 2.0, -6.0], jump: 0 },
+  ];
+
+  for (const vp of immViewports) {
+    const rig = new CameraRig(vp.aspect);
+    rig.preset = 'immersive';
+    rig.resize(vp.aspect);
+    let minPelvisY = Infinity;
+    let maxPelvisY = -Infinity;
+    let minFeetY = Infinity;
+    let maxHeadY = -Infinity;
+    let maxAbsShuttle = 0;
+
+    for (const seg of segments) {
+      for (let f = 0; f < seg.frames; f++) {
+        const t = seg.frames > 1 ? f / (seg.frames - 1) : 1;
+        const pPos = new THREE.Vector3(
+          THREE.MathUtils.lerp(seg.pFrom[0], seg.pTo[0], t),
+          0,
+          THREE.MathUtils.lerp(seg.pFrom[1], seg.pTo[1], t)
+        );
+        const sPos = new THREE.Vector3(
+          THREE.MathUtils.lerp(seg.sFrom[0], seg.sTo[0], t),
+          THREE.MathUtils.lerp(seg.sFrom[1], seg.sTo[1], t),
+          THREE.MathUtils.lerp(seg.sFrom[2], seg.sTo[2], t)
+        );
+        const jumpOffset = seg.jump > 0 ? seg.jump * Math.sin(t * Math.PI) : 0;
+        rig.update(1 / 60, pPos, sPos, false, jumpOffset);
+        rig.camera.updateMatrixWorld(true);
+
+        const pelvis = new THREE.Vector3(pPos.x, 0.94 + jumpOffset, pPos.z).project(rig.camera);
+        const head = new THREE.Vector3(pPos.x, 1.78 + jumpOffset, pPos.z).project(rig.camera);
+        const feet = new THREE.Vector3(pPos.x, 0, pPos.z).project(rig.camera);
+        const shut = sPos.clone().project(rig.camera);
+
+        minPelvisY = Math.min(minPelvisY, pelvis.y);
+        maxPelvisY = Math.max(maxPelvisY, pelvis.y);
+        minFeetY = Math.min(minFeetY, feet.y);
+        maxHeadY = Math.max(maxHeadY, head.y);
+        maxAbsShuttle = Math.max(maxAbsShuttle, Math.abs(shut.x), Math.abs(shut.y));
+
+        assert(
+          pelvis.y >= -0.85 && pelvis.y <= 0.60 && Math.abs(pelvis.x) <= 0.95 && pelvis.z >= -1 && pelvis.z <= 1,
+          `Immersive pelvis out of bounds [${vp.name} ${seg.name} f=${f}]: pelvis=(${pelvis.x.toFixed(2)}, ${pelvis.y.toFixed(2)}, ${pelvis.z.toFixed(2)})`
+        );
+        assert(
+          feet.y >= -0.98 && head.y <= 0.98 && feet.z >= -1 && head.z >= -1,
+          `Immersive head/feet clipped [${vp.name} ${seg.name} f=${f}]: feetY=${feet.y.toFixed(2)}, headY=${head.y.toFixed(2)}`
+        );
+        assert(
+          Math.abs(shut.x) <= 0.98 && Math.abs(shut.y) <= 0.98 && shut.z >= -1 && shut.z <= 1,
+          `Immersive shuttle clipped [${vp.name} ${seg.name} f=${f}]: shuttle=(${shut.x.toFixed(2)}, ${shut.y.toFixed(2)}, ${shut.z.toFixed(2)})`
+        );
+      }
+    }
+    console.log(
+      `  - ${vp.name}: pelvisY=[${minPelvisY.toFixed(2)}, ${maxPelvisY.toFixed(2)}], feetY>=${minFeetY.toFixed(2)}, headY<=${maxHeadY.toFixed(2)}, max|shuttle|=${maxAbsShuttle.toFixed(2)} (PASSED)`
+    );
+  }
+}
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

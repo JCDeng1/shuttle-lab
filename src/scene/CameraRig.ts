@@ -20,6 +20,7 @@ export class CameraRig {
 
   // First-person head-tracking & critically damped angular smoothing state
   private fpInitialized = false;
+  private immersiveInitialized = false;
   private fpYaw = 0;
   private fpPitch = 0;
   private fpYawVel = 0;
@@ -84,6 +85,7 @@ export class CameraRig {
     this.hawkEyeActive = false;
     this.hawkEyeElapsed = 0;
     this.fpInitialized = false;
+    this.immersiveInitialized = false;
   }
 
   public isHawkEyeActive(): boolean {
@@ -152,9 +154,10 @@ export class CameraRig {
     this.setNear(0.15);
 
     if (this.preset === 'immersive' && !isTitleDemo) {
-      this.updateImmersive(dt, playerPos, shuttlePos);
+      this.updateImmersive(dt, playerPos, shuttlePos, jumpOffset);
       return;
     }
+    this.immersiveInitialized = false;
     this.setFov(this.camera.aspect < 1 ? 58 : 48);
 
     // Dynamic vertical + pullback tracking so BOTH own rear baseline (z=+6.70) AND high clears stay framed!
@@ -228,25 +231,101 @@ export class CameraRig {
     this.camera.lookAt(this.currentLook);
   }
 
-  /** Shoulder-height chase camera: stays with the athlete and tilts up with the shuttle. */
-  private updateImmersive(dt: number, playerPos: THREE.Vector3, shuttlePos: THREE.Vector3): void {
-    const portrait = this.camera.aspect < 1;
-    const back = portrait ? 3.9 : 3.3;
-    const side = portrait ? 0.35 : 0.75;
-    const desiredPos = new THREE.Vector3(playerPos.x * 0.92 + side, portrait ? 2.3 : 2.05, playerPos.z + back);
+  /** Shoulder-height chase camera: keeps full athlete (head-to-feet, pelvis NDC y in [-0.85, 0.60]) and shuttle framed. */
+  private updateImmersive(
+    dt: number,
+    playerPos: THREE.Vector3,
+    shuttlePos: THREE.Vector3,
+    jumpOffset = 0
+  ): void {
+    const aspect = Math.max(0.3, this.camera.aspect);
+    const portrait = aspect < 1;
+    const lift = THREE.MathUtils.smoothstep(shuttlePos.y, 2.4, 7.2);
+    const baseBack = portrait ? 4.5 : 4.3;
+    const baseSide = portrait ? 0.25 : 0.48;
+    const baseCamY = portrait ? 2.25 : 2.1;
 
-    // Rest view: across the net at the opponent. High shuttle: tilt up towards it.
-    const rest = new THREE.Vector3(playerPos.x * 0.45 + shuttlePos.x * 0.12, 1.35, -2.2);
-    const lift = THREE.MathUtils.smoothstep(shuttlePos.y, 2.6, 6.2);
-    const pitchRest = Math.atan2(rest.y - desiredPos.y, desiredPos.z - rest.z);
-    const dz = Math.max(0.9, desiredPos.z - shuttlePos.z);
-    const pitchShuttle = Math.atan2(shuttlePos.y - desiredPos.y, dz);
-    const halfV = THREE.MathUtils.degToRad(this.camera.fov / 2);
-    // Keep the shuttle in the upper part of the frame, never past it
-    const pitchNeeded = pitchShuttle - halfV * 0.66;
-    const pitch = Math.min(0.95, Math.max(pitchRest + lift * 0.1, pitchNeeded));
-    const yaw = Math.atan2(rest.x - desiredPos.x, desiredPos.z - rest.z) * (1 - lift * 0.5)
-      + Math.atan2(shuttlePos.x - desiredPos.x, Math.max(2.2, dz)) * lift * 0.5;
+    const feetY = 0;
+    const pelvisY = 0.94 + Math.max(0, jumpOffset);
+    const headY = 1.78 + Math.max(0, jumpOffset);
+
+    let back = baseBack + lift * (portrait ? 0.9 : 0.6);
+    let camY = baseCamY + lift * 0.25 + Math.max(0, jumpOffset) * 0.35;
+    let fov = portrait ? 74 + lift * 8 : 66 + lift * 10;
+    let desiredPos = new THREE.Vector3();
+    let yaw = 0;
+    let pitch = 0;
+
+    for (let iter = 0; iter < 6; iter++) {
+      const tanHalfV = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+      const tanHalfH = tanHalfV * aspect;
+
+      // Center X between player and shuttle slightly more when horizontally wide
+      const xBlend = portrait ? 0.38 : 0.2;
+      const camX = THREE.MathUtils.clamp(
+        playerPos.x * (1 - xBlend) + shuttlePos.x * xBlend + baseSide * (iter === 0 ? 1 : 0.4),
+        -3.4,
+        3.4
+      );
+      const camZ = playerPos.z + back;
+      desiredPos.set(camX, camY, camZ);
+
+      const dzPlayer = Math.max(0.8, camZ - playerPos.z);
+      const dzShuttle = Math.max(0.8, camZ - shuttlePos.z);
+      const dxPlayer = playerPos.x - camX;
+      const dxShuttle = shuttlePos.x - camX;
+
+      const yawPlayer = Math.atan2(dxPlayer, dzPlayer);
+      const yawShuttle = Math.atan2(dxShuttle, dzShuttle);
+      const yawMid = 0.5 * (yawPlayer + yawShuttle);
+      const yawHalfSpan = 0.5 * Math.abs(yawShuttle - yawPlayer);
+
+      // Keep both player and shuttle inside horizontal NDC
+      yaw = THREE.MathUtils.clamp(
+        yawPlayer * (1 - lift * 0.35) + yawShuttle * (lift * 0.35),
+        yawMid - Math.max(0, Math.atan(0.82 * tanHalfH) - yawHalfSpan),
+        yawMid + Math.max(0, Math.atan(0.82 * tanHalfH) - yawHalfSpan)
+      );
+
+      const horizNeed = Math.abs(yawShuttle - yawPlayer) > 2 * Math.atan(0.82 * tanHalfH);
+
+      // Compute forward-projected depth along camera yaw for exact pitch bounds
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      const zP = Math.max(0.8, -dxPlayer * sinY + dzPlayer * cosY);
+      const zS = Math.max(0.8, -dxShuttle * sinY + dzShuttle * cosY);
+
+      const aFeet = Math.atan2(feetY - camY, zP);
+      const aPelvis = Math.atan2(pelvisY - camY, zP);
+      const aHead = Math.atan2(headY - camY, zP);
+      const aShuttle = Math.atan2(shuttlePos.y - camY, zS);
+
+      const pMax = Math.min(
+        aFeet + Math.atan(0.90 * tanHalfV),
+        aPelvis + Math.atan(0.76 * tanHalfV)
+      );
+      const pMin = Math.max(
+        aShuttle - Math.atan(0.86 * tanHalfV),
+        aHead - Math.atan(0.88 * tanHalfV),
+        aPelvis - Math.atan(0.50 * tanHalfV)
+      );
+
+      const rest = new THREE.Vector3(playerPos.x * 0.45 + shuttlePos.x * 0.12, 1.35, -2.2);
+      const pitchRest = Math.atan2(rest.y - camY, Math.max(1.2, camZ - rest.z));
+      const desiredPitch = pitchRest + lift * 0.08;
+
+      if (pMin <= pMax && !horizNeed) {
+        pitch = THREE.MathUtils.clamp(desiredPitch, pMin, pMax);
+        break;
+      }
+
+      // Pull back / lift slightly & widen FOV modestly to fit vertical or horizontal span
+      back = Math.min(7.8, back + (pMin > pMax ? 0.68 : 0.72));
+      fov = Math.min(portrait ? 84 : 78, fov + 1.8);
+      camY = Math.min(3.15, camY + 0.14);
+      pitch = THREE.MathUtils.clamp(desiredPitch, Math.min(pMin, pMax), Math.max(pMin, pMax));
+    }
+
     const D = 8;
     const desiredLook = new THREE.Vector3(
       desiredPos.x + Math.sin(yaw) * Math.cos(pitch) * D,
@@ -254,9 +333,15 @@ export class CameraRig {
       desiredPos.z - Math.cos(yaw) * Math.cos(pitch) * D
     );
 
-    this.currentPos.lerp(desiredPos, 1 - Math.exp(-9 * dt));
-    this.currentLook.lerp(desiredLook, 1 - Math.exp(-11 * dt));
-    this.setFov(portrait ? 72 : 62);
+    if (!this.immersiveInitialized) {
+      this.currentPos.copy(desiredPos);
+      this.currentLook.copy(desiredLook);
+      this.immersiveInitialized = true;
+    } else {
+      this.currentPos.lerp(desiredPos, 1 - Math.exp(-16 * dt));
+      this.currentLook.lerp(desiredLook, 1 - Math.exp(-18 * dt));
+    }
+    this.setFov(fov);
     this.camera.position.copy(this.currentPos);
     if (this.shakeIntensity > 0.002) {
       this.camera.position.x += (Math.random() - 0.5) * this.shakeIntensity * 0.6;
@@ -266,6 +351,7 @@ export class CameraRig {
       this.shakeIntensity = 0;
     }
     this.camera.lookAt(this.currentLook);
+    this.camera.updateMatrixWorld(true);
   }
 
   private static smoothDamp(

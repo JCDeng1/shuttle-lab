@@ -41,6 +41,19 @@ export const AUDIO_ASSET_SPEC: ReadonlyArray<AudioAssetSpecItem> = [
   { slot: 'shout_player', filenames: ['shout_player_1.ogg', 'shout_player_2.ogg'], durationSec: '0.35–0.85s', format: 'OGG/MP3 48kHz mono', description: '我方得分吶喊聲' },
   { slot: 'shout_opponent', filenames: ['shout_opponent_1.ogg'], durationSec: '0.35–0.80s', format: 'OGG/MP3 48kHz mono', description: '對手得分吶喊聲' },
   { slot: 'match_bgm', filenames: ['match_bgm.ogg'], durationSec: '30–90s (無縫循環)', format: 'OGG/MP3 44.1/48kHz stereo', description: '比賽背景音樂（建議 ≤600KB，無音檔時預設不播電音）' },
+  { slot: 'comm_smash_win', filenames: ['comm_smash_win_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：殺球得分' },
+  { slot: 'comm_net_win', filenames: ['comm_net_win_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：網前得分' },
+  { slot: 'comm_long_rally', filenames: ['comm_long_rally_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：長回合（≥10拍）得分' },
+  { slot: 'comm_opp_error', filenames: ['comm_opp_error_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：對手失誤' },
+  { slot: 'comm_my_error', filenames: ['comm_my_error_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：自己失誤' },
+  { slot: 'comm_out', filenames: ['comm_out_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：出界' },
+  { slot: 'comm_net_cord', filenames: ['comm_net_cord_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：擦網' },
+  { slot: 'comm_dive_save', filenames: ['comm_dive_save_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：魚躍救球成功' },
+  { slot: 'comm_game_point', filenames: ['comm_game_point_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：局點' },
+  { slot: 'comm_match_point', filenames: ['comm_match_point_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：賽點' },
+  { slot: 'comm_tie', filenames: ['comm_tie_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：追平' },
+  { slot: 'comm_streak', filenames: ['comm_streak_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：連得 3 分以上' },
+  { slot: 'comm_match_end', filenames: ['comm_match_end_1.mp3'], durationSec: '1.2–2.2s', format: 'MP3/OGG 48kHz mono', description: '真人解說：比賽結束' },
 ];
 
 const DEFAULT_MAX_AUDIO_BYTES = 1572864; // 1.5 MB
@@ -60,6 +73,7 @@ export class SoundEngine {
   private umpireBus: GainNode | null = null;
   private shoutBus: GainNode | null = null;
   private bgmBus: GainNode | null = null;
+  private commentaryBus: GainNode | null = null;
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
 
@@ -70,6 +84,8 @@ export class SoundEngine {
   private bgmTimerId: number | null = null;
   private bgmStep = 0;
   private bgmSampleSrc: AudioBufferSourceNode | null = null;
+  private commentarySrc: AudioBufferSourceNode | null = null;
+  private commentaryGain: GainNode | null = null;
   private readonly activeNodes = new Set<AudioNode>();
 
   private sampleBuffers = new Map<string, AudioBuffer[]>();
@@ -191,6 +207,7 @@ export class SoundEngine {
     this.umpireBus = this.ctx.createGain();
     this.shoutBus = this.ctx.createGain();
     this.bgmBus = this.ctx.createGain();
+    this.commentaryBus = this.ctx.createGain();
 
     this.hitsBus.gain.value = this.sfxVolume;
     this.hitsDryBus.gain.value = this.sfxVolume;
@@ -200,6 +217,7 @@ export class SoundEngine {
     this.umpireBus.gain.value = this.umpireVolume;
     this.shoutBus.gain.value = this.shoutVolume;
     this.bgmBus.gain.value = this.bgmVolume;
+    this.commentaryBus.gain.value = 1.0;
 
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
@@ -224,6 +242,7 @@ export class SoundEngine {
     this.umpireBus.connect(this.masterGain);
     this.shoutBus.connect(this.masterGain);
     this.bgmBus.connect(this.masterGain);
+    this.commentaryBus.connect(this.masterGain); // Human voice stays dry & clear (no convolver reverb)
 
     this.hitsBus.connect(this.reverbSendGain);
     this.footstepsBus.connect(this.reverbSendGain);
@@ -393,8 +412,59 @@ export class SoundEngine {
   public resetMatchAudio(): void {
     this.stopBgmLoop();
     this.stopAmbienceLoop();
+    this.stopCommentarySample();
     if (!this.muted && this.ctx && (typeof document === 'undefined' || !document.hidden)) {
       this.startAmbienceLoop();
+    }
+  }
+
+  /** Plays a pre-recorded human commentary clip if loaded for `slot`; returns true if played. */
+  public playCommentarySample(slot: string, volume = 0.85): boolean {
+    if (this.muted || !this.ctx || !this.commentaryBus || this.ctx.state === 'suspended') {
+      return false;
+    }
+    const sample = this.pickVariant(slot);
+    if (!sample) return false;
+
+    this.stopCommentarySample();
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = sample;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(Math.max(0, Math.min(1, volume)), now);
+    src.connect(gain);
+    gain.connect(this.commentaryBus);
+    this.activeNodes.add(src);
+    this.activeNodes.add(gain);
+    src.onended = () => {
+      try { src.disconnect(); } catch { /* ignore */ }
+      try { gain.disconnect(); } catch { /* ignore */ }
+      this.activeNodes.delete(src);
+      this.activeNodes.delete(gain);
+      if (this.commentarySrc === src) {
+        this.commentarySrc = null;
+        this.commentaryGain = null;
+      }
+    };
+    this.commentarySrc = src;
+    this.commentaryGain = gain;
+    src.start(now);
+    return true;
+  }
+
+  public stopCommentarySample(): void {
+    if (this.commentarySrc) {
+      const s = this.commentarySrc;
+      this.commentarySrc = null;
+      try { s.stop(); } catch { /* already stopped */ }
+      try { s.disconnect(); } catch { /* already disconnected */ }
+      this.activeNodes.delete(s);
+    }
+    if (this.commentaryGain) {
+      const g = this.commentaryGain;
+      this.commentaryGain = null;
+      try { g.disconnect(); } catch { /* already disconnected */ }
+      this.activeNodes.delete(g);
     }
   }
 

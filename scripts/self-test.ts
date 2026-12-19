@@ -20,6 +20,7 @@ import { CameraPreset, CameraRig } from '../src/scene/CameraRig';
 import { AUDIO_ASSET_SPEC, SoundEngine } from '../src/audio/SoundEngine';
 import {
   COMMENTARY_LINES,
+  COMMENTARY_SLOTS,
   CommentaryEngine,
   CommentaryEvent,
   selectChineseVoiceIndex,
@@ -2014,5 +2015,36 @@ leakEngine.playPointReaction('ai', false);
 leakEngine.playPlayerShout('player', true);
 assert(mockAudio.scheduled.length === 0, `Expected 0 synthetic score/shout nodes when samples absent, got ${mockAudio.scheduled.length}`);
 
-console.log(`  - ${manifestTotalFiles} files (${(manifestTotalBytes / 1024).toFixed(1)} KB), dry bus, constant-pitch floor thud, no shoe chirp, no synth whoosh/shout, SMASH_JUMP apex=${sjApex.pelvisOffset.y.toFixed(2)}m & 13 commentary events (PASSED)`);
+const readmeTxt = fs.readFileSync(path.join(audioDir, 'README.txt'), 'utf8');
+for (const ev of allCommEvents) {
+  const slot = COMMENTARY_SLOTS[ev];
+  assert(Boolean(slot) && slot.startsWith('comm_'), `Invalid commentary slot for ${ev}: ${slot}`);
+  assert(AUDIO_ASSET_SPEC.some((item) => item.slot === slot), `AUDIO_ASSET_SPEC missing commentary slot: ${slot}`);
+  assert(readmeTxt.includes(slot), `public/audio/README.txt missing documentation for commentary slot: ${slot}`);
+}
+
+// Verify recorded commentary takes priority over speechSynthesis & hides subtitle by default
+{
+  const recordedSlotsPlayed: string[] = [];
+  let subtitleCalled = false;
+  const ceRec = new CommentaryEngine();
+  ceRec.onSubtitle = () => { subtitleCalled = true; };
+  ceRec.playRecordedSlot = (slot) => { recordedSlotsPlayed.push(slot); return true; };
+  ceRec.scheduleCommentary('smash_winner', 0);
+  await new Promise((r) => setTimeout(r, 25));
+  assert(
+    recordedSlotsPlayed.length === 1 && recordedSlotsPlayed[0] === 'comm_smash_win' && !subtitleCalled,
+    `Recorded commentary must play comm_smash_win and hide subtitle by default (played=${JSON.stringify(recordedSlotsPlayed)}, sub=${subtitleCalled})`
+  );
+
+  let fallbackSubtitle = '';
+  const ceFallback = new CommentaryEngine();
+  ceFallback.onSubtitle = (t) => { fallbackSubtitle = t; };
+  ceFallback.playRecordedSlot = () => false;
+  ceFallback.scheduleCommentary('diving_save', 0);
+  await new Promise((r) => setTimeout(r, 25));
+  assert(fallbackSubtitle.length > 0, 'Missing commentary recording must fall back to subtitle + speechSynthesis');
+}
+
+console.log(`  - ${manifestTotalFiles} files (${(manifestTotalBytes / 1024).toFixed(1)} KB), dry bus, constant-pitch floor thud, no shoe chirp, no synth whoosh/shout, SMASH_JUMP apex=${sjApex.pelvisOffset.y.toFixed(2)}m & 13 comm_* slots (PASSED)`);
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

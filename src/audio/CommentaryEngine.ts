@@ -13,6 +13,22 @@ export type CommentaryEvent =
   | 'opponent_error'
   | 'player_error';
 
+export const COMMENTARY_SLOTS: Record<CommentaryEvent, string> = {
+  match_over: 'comm_match_end',
+  match_point: 'comm_match_point',
+  game_point: 'comm_game_point',
+  diving_save: 'comm_dive_save',
+  long_rally: 'comm_long_rally',
+  streak: 'comm_streak',
+  tied: 'comm_tie',
+  net_clip: 'comm_net_cord',
+  out: 'comm_out',
+  smash_winner: 'comm_smash_win',
+  net_winner: 'comm_net_win',
+  opponent_error: 'comm_opp_error',
+  player_error: 'comm_my_error',
+};
+
 /** 100% original Traditional Chinese short commentary lines (3–8 chars each). */
 export const COMMENTARY_LINES: Record<CommentaryEvent, readonly string[]> = {
   match_over: [
@@ -146,6 +162,10 @@ export class CommentaryEngine {
   public masterVolume = 0.85;
   public muted = false;
   public onSubtitle?: (text: string) => void;
+  public playRecordedSlot?: (slot: string, volume: number) => boolean;
+  public stopRecordedSlot?: () => void;
+  /** Default false: recorded human voice plays cleanly without subtitle (like real broadcast). */
+  public showSubtitleForRecording = false;
 
   private lastLineIdx = new Map<CommentaryEvent, number>();
   private timerId: ReturnType<typeof setTimeout> | null = null;
@@ -224,6 +244,15 @@ export class CommentaryEngine {
       this.timerId = null;
       if (!this.enabled) return;
       const line = this.pickLine(event);
+      const slot = COMMENTARY_SLOTS[event];
+      const canPlayAudio = !this.muted && this.volume > 0.01 && this.masterVolume > 0.01;
+      const playedRecording = canPlayAudio && Boolean(this.playRecordedSlot?.(slot, this.volume));
+      if (playedRecording) {
+        if (this.showSubtitleForRecording) {
+          this.onSubtitle?.(line);
+        }
+        return;
+      }
       this.onSubtitle?.(line);
       this.speakLine(line);
     }, delayMs);
@@ -257,6 +286,7 @@ export class CommentaryEngine {
       clearTimeout(this.timerId);
       this.timerId = null;
     }
+    this.stopRecordedSlot?.();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();

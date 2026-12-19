@@ -252,7 +252,7 @@ export class GameEngine {
     this.commentary.setVolume(this.careerData.settings.commentaryVolume ?? 0.85);
     this.commentary.setMasterVolume(this.careerData.settings.masterVolume ?? 0.85);
     this.commentary.setMuted(this.sound.muted);
-    this.online.setServerUrl('ws://localhost:8787');
+    this.online.setServerUrl(this.careerData.settings.onlineServerUrl ?? 'ws://localhost:8787');
     this.wireOnlineCallbacks();
     const savedRival = RIVALS.find((r) => r.id === this.careerData.selectedRivalId) ?? RIVALS[0];
     this.ai.rival = savedRival;
@@ -848,6 +848,13 @@ export class GameEngine {
     this.remoteInterp.clear();
     this.callbacks.onOnlineBanner?.(null);
     this.online.disconnect();
+  }
+
+  public setOnlineServerUrl(raw: string): string {
+    const normalized = this.online.setServerUrl(raw);
+    this.careerData.settings.onlineServerUrl = normalized;
+    this.saveManager.save(this.careerData);
+    return normalized;
   }
 
   private handleRemoteShot(serverTimeMs: number, shot: OnlineShotPayload): void {

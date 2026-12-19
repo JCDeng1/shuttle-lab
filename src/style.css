@@ -2213,3 +2213,225 @@ body,
   text-align: center;
   line-height: 1.4;
 }
+
+/* Online Room-Code Lobby & In-Match Ping HUD (Round 13) */
+.online-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.online-server-pill {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.online-server-pill code {
+  color: #38bdf8;
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.online-divider {
+  text-align: center;
+  font-size: 11.5px;
+  color: #94a3b8;
+  padding-top: 2px;
+}
+
+.online-join-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.online-code-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-align: center;
+  text-transform: uppercase;
+  padding: 6px 10px;
+}
+
+.online-join-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  background: rgba(16, 185, 129, 0.22);
+  border-color: #10b981;
+  color: #ecfdf5;
+}
+
+.online-room-hero {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 14px;
+  padding: 12px;
+  text-align: center;
+}
+
+.online-room-label {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.online-room-code {
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 0.26em;
+  color: #fde047;
+  margin: 6px 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.online-share-row {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.online-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.online-slot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 9px 12px;
+  color: #f8fafc;
+  font-size: 13px;
+}
+
+.online-slot.ready {
+  border-color: rgba(16, 185, 129, 0.7);
+}
+
+.online-slot-tag {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #94a3b8;
+  margin-right: 6px;
+}
+
+.online-ready-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
+.online-ready-pill.is-ready {
+  background: rgba(16, 185, 129, 0.28);
+  color: #6ee7b7;
+}
+
+.online-spec-note {
+  text-align: center;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.online-countdown-box {
+  text-align: center;
+  font-size: 18px;
+  font-weight: 900;
+  color: #fde047;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+}
+
+.online-lobby-actions {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.online-lobby-actions .primary-btn {
+  flex: 1 1 auto;
+  padding: 11px;
+}
+
+.online-leave-btn {
+  min-height: 44px;
+  padding: 0 12px;
+}
+
+.online-status-msg {
+  min-height: 18px;
+  font-size: 11.5px;
+  color: #fde047;
+  text-align: center;
+}
+
+.online-ping-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(8, 16, 30, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.online-ping-badge.good {
+  border-color: rgba(16, 185, 129, 0.7);
+  color: #6ee7b7;
+}
+
+.online-ping-badge.warn {
+  border-color: rgba(250, 204, 21, 0.75);
+  color: #fde047;
+}
+
+.online-ping-badge.bad {
+  border-color: rgba(248, 113, 113, 0.85);
+  color: #fca5a5;
+}
+
+.online-reconnect-banner {
+  position: absolute;
+  top: max(68px, calc(env(safe-area-inset-top, 0px) + 58px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 42;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1.5px solid #f59e0b;
+  color: #fde68a;
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}

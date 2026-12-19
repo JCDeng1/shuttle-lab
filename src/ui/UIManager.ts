@@ -36,6 +36,13 @@ import {
 import { ControlScheme, ShotIntent } from '../game/InputController';
 import { DRILL_LABELS_ZH, GameMode, SetSummary, TrainingDrill, analyzeMatchLosses } from '../game/MatchManager';
 import { exportSaveJson } from '../storage/SaveManager';
+import {
+  DEFAULT_ONLINE_SERVER_URL,
+  OnlineMatchConfig,
+  RoomStatePayload,
+  isValidRoomCode,
+  normalizeRoomCode,
+} from '../network/OnlineProtocol';
 import { ARENA_THEMES, ArenaThemeId } from '../scene/ArenaScene';
 import { CAMERA_PRESET_LABELS } from '../scene/CameraRig';
 
@@ -54,6 +61,13 @@ export class UIManager {
   private selectedAssist: boolean;
   private rankingsFilter: 'top20' | 'near' | 'all' = 'near';
   private shopCategory: CosmeticCategory = 'jersey';
+  private onlinePoints: 11 | 15 | 21 = 11;
+  private onlineBestOf: 1 | 3 = 1;
+  private onlineReady = false;
+  private onlineStatusMsg = '';
+  private onlineCountdownTimer: number | null = null;
+  private onlinePingBadgeEl!: HTMLElement;
+  private onlineReconnectBannerEl!: HTMLElement;
 
   // Cached DOM references
   private scoreboardEl!: HTMLElement;
@@ -172,7 +186,21 @@ export class UIManager {
     this.renderShell();
     this.renderControlsLegend();
     this.renderCareerPanel();
+    this.wireOnlineLobbyCallbacks();
+    this.renderOnlinePanel();
     this.bindEvents();
+
+    // Auto-open Online tab if URL contains ?room=XXXXX deep-link
+    const roomParam =
+      typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('room') : null;
+    if (roomParam) {
+      const code = normalizeRoomCode(roomParam);
+      if (isValidRoomCode(code)) {
+        (this.root.querySelector('#nav-online') as HTMLElement | null)?.click();
+        const inp = this.root.querySelector('#input-room-code') as HTMLInputElement | null;
+        if (inp) inp.value = code;
+      }
+    }
 
     if (!this.engine.careerData.tutorialCompleted) {
       this.menuModalEl.classList.add('hidden');
@@ -242,6 +270,7 @@ export class UIManager {
       <!-- Top-Right Settings Entry & Pause + Shot Telemetry -->
       <div class="telemetry-stack interactive">
         <div class="quick-actions">
+          <div id="online-ping-badge" class="online-ping-badge hidden">🌐 --ms</div>
           <button id="btn-settings" class="icon-btn" title="設定">⚙ 設定</button>
           <button id="btn-pause" class="icon-btn hidden" title="暫停 (P)">⏸</button>
         </div>
@@ -446,14 +475,8 @@ export class UIManager {
               </div>
             </div>
 
-            <!-- Panel 5: Online Multiplayer Preview -->
-            <div id="tab-online-panel" class="hidden">
-              <div class="hub-info-card" style="text-align:center;padding:24px 16px;">
-                <div style="font-size:28px;margin-bottom:8px;">🌐</div>
-                <b>房間碼好友對戰</b>
-                <p style="margin-top:6px;">預計第 13 輪開放！將採用事件同步與低延遲仲裁機制，支援手機／平板與電腦跨裝置好友對戰。</p>
-              </div>
-            </div>
+            <!-- Panel 5: Online Room-Code PvP Lobby -->
+            <div id="tab-online-panel" class="online-panel hidden"></div>
           </div>
 
           <div class="menu-footer-bar">
@@ -554,6 +577,15 @@ export class UIManager {
               <button id="btn-setting-tutorial" class="mini-btn">重玩教學</button>
             </div>
             <div class="save-io-box">
+              <div class="save-io-head">🌐 聯機伺服器位址</div>
+              <input id="setting-online-url" class="save-json-textarea" type="text" style="min-height:36px;padding:7px 9px;" placeholder="ws://localhost:8787" value="${this.engine.online.serverUrl}" />
+              <div class="save-io-actions">
+                <button id="btn-save-online-url" type="button" class="mini-btn">套用位址</button>
+                <button id="btn-reset-online-url" type="button" class="mini-btn">重設本機</button>
+              </div>
+              <div id="online-url-status" class="save-io-status"></div>
+            </div>
+            <div class="save-io-box">
               <div class="save-io-head">💾 存檔匯出／匯入（JSON）</div>
               <textarea id="save-json-input" class="save-json-textarea" rows="3" placeholder="點「匯出」產生存檔文字，或貼上後點「匯入」"></textarea>
               <div class="save-io-actions">
@@ -568,6 +600,7 @@ export class UIManager {
       </div>
 
       <!-- Tournament Bracket Modal (8 / 16 Single-Elimination) -->
+      <div id="online-reconnect-banner" class="online-reconnect-banner hidden"></div>
       <div id="bracket-modal" class="modal-backdrop interactive hidden">
         <div class="modal-card bracket-modal-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -768,6 +801,8 @@ export class UIManager {
     this.setBreakModalEl = this.root.querySelector('#set-break-modal')!;
     this.changeEndsBannerEl = this.root.querySelector('#change-ends-banner')!;
     this.bracketModalEl = this.root.querySelector('#bracket-modal')!;
+    this.onlinePingBadgeEl = this.root.querySelector('#online-ping-badge')!;
+    this.onlineReconnectBannerEl = this.root.querySelector('#online-reconnect-banner')!;
     this.diagHeadlineEl = this.root.querySelector('#diag-headline')!;
     this.diagAdviceEl = this.root.querySelector('#diag-advice')!;
     this.trainWeaknessBtnEl = this.root.querySelector('#btn-train-weakness')!;
@@ -1123,6 +1158,282 @@ export class UIManager {
     });
   }
 
+  private wireOnlineLobbyCallbacks(): void {
+    const oc = this.engine.online.callbacks;
+    oc.onJoined = (_role, code) => {
+      this.onlineReady = false;
+      this.onlineStatusMsg = `已進入房間 ${code}`;
+      this.renderOnlinePanel();
+    };
+    oc.onRoomState = () => {
+      if (!this.engine.onlineActive) {
+        this.renderOnlinePanel();
+      }
+    };
+    oc.onCountdown = (countdownSec, startAtServerMs, config) => {
+      this.startOnlineCountdown(countdownSec, startAtServerMs, config);
+    };
+    oc.onError = (code, message) => {
+      this.onlineStatusMsg = `⚠️ ${message} (${code})`;
+      this.renderOnlinePanel();
+    };
+    oc.onClose = (intentional) => {
+      if (intentional) {
+        this.clearOnlineCountdown();
+        this.onlineReady = false;
+        this.onlineStatusMsg = '';
+        this.renderOnlinePanel();
+      }
+    };
+  }
+
+  private clearOnlineCountdown(): void {
+    if (this.onlineCountdownTimer !== null) {
+      window.clearInterval(this.onlineCountdownTimer);
+      this.onlineCountdownTimer = null;
+    }
+  }
+
+  private startOnlineCountdown(
+    countdownSec: number,
+    startAtServerMs: number,
+    config: OnlineMatchConfig
+  ): void {
+    this.clearOnlineCountdown();
+    this.renderOnlinePanel();
+    const box = this.root.querySelector('#online-countdown-box') as HTMLElement | null;
+    const tick = () => {
+      const serverNow = this.engine.online.clock.getServerNowMs();
+      const remainMs = startAtServerMs - serverNow;
+      if (remainMs <= 0) {
+        this.clearOnlineCountdown();
+        const room = this.engine.online.currentRoom;
+        const role = this.engine.online.role ?? 'host';
+        const oppName =
+          role === 'guest'
+            ? room?.host?.name ?? '房主'
+            : room?.guest?.name ?? '挑戰者';
+        this.menuModalEl.classList.add('hidden');
+        this.engine.startOnlineMatch(config, role, oppName);
+        this.syncHUDVisibility(true);
+        return;
+      }
+      const sec = Math.max(1, Math.min(countdownSec, Math.ceil(remainMs / 1000)));
+      if (box) {
+        box.classList.remove('hidden');
+        box.textContent = `比賽即將開始：${sec}`;
+      }
+    };
+    tick();
+    this.onlineCountdownTimer = window.setInterval(tick, 120);
+  }
+
+  private renderOnlinePanel(): void {
+    const panel = this.root.querySelector('#tab-online-panel');
+    if (!panel) return;
+    const client = this.engine.online;
+    const room: RoomStatePayload | null = client.currentRoom;
+
+    if (room && client.roomCode) {
+      const myRole = client.role ?? 'spectator';
+      const hostReady = Boolean(room.host?.ready);
+      const guestReady = Boolean(room.guest?.ready);
+      const canReady = myRole === 'host' || myRole === 'guest';
+      const roleLabel =
+        myRole === 'host' ? '房主' : myRole === 'guest' ? '挑戰者' : '觀戰者';
+      const fmtLabel = `${room.config.pointsPerSet} 分制・${room.config.bestOf === 3 ? '三戰兩勝' : '一局決勝'}`;
+
+      panel.innerHTML = `
+        <div class="online-room-hero">
+          <div class="online-room-label">房間碼（${roleLabel}・${fmtLabel}）</div>
+          <div id="online-room-code" class="online-room-code">${room.roomCode}</div>
+          <div class="online-share-row">
+            <button id="btn-online-copy" type="button" class="mini-btn">📋 複製房間碼</button>
+            <button id="btn-online-share" type="button" class="mini-btn">📤 分享邀請</button>
+          </div>
+        </div>
+        <div class="online-slots">
+          <div class="online-slot ${hostReady ? 'ready' : ''}">
+            <div>
+              <span class="online-slot-tag">房主</span>
+              <b>${room.host ? room.host.name : '等待中...'}</b>
+            </div>
+            <span class="online-ready-pill ${hostReady ? 'is-ready' : ''}">${room.host ? (hostReady ? '已準備' : '準備中') : '空位'}</span>
+          </div>
+          <div class="online-slot ${guestReady ? 'ready' : ''}">
+            <div>
+              <span class="online-slot-tag">對手</span>
+              <b>${room.guest ? room.guest.name : '等待加入...'}</b>
+            </div>
+            <span class="online-ready-pill ${guestReady ? 'is-ready' : ''}">${room.guest ? (guestReady ? '已準備' : '準備中') : '空位'}</span>
+          </div>
+        </div>
+        ${room.spectatorCount > 0 ? `<div class="online-spec-note">👀 目前觀戰人數：${room.spectatorCount}</div>` : ''}
+        <div id="online-countdown-box" class="online-countdown-box hidden">比賽即將開始：3</div>
+        <div class="online-lobby-actions">
+          ${canReady ? `<button id="btn-online-ready" type="button" class="primary-btn">${this.onlineReady ? '取消準備' : '準備開戰'}</button>` : ''}
+          <button id="btn-online-leave" type="button" class="mini-btn online-leave-btn">離開房間</button>
+        </div>
+        <div id="online-status-msg" class="online-status-msg">${this.onlineStatusMsg}</div>
+      `;
+
+      panel.querySelector('#btn-online-copy')?.addEventListener('click', () => {
+        const code = room.roomCode;
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(code).catch(() => {});
+        }
+        this.onlineStatusMsg = `✅ 已複製房間碼 ${code}`;
+        const st = panel.querySelector('#online-status-msg');
+        if (st) st.textContent = this.onlineStatusMsg;
+      });
+      panel.querySelector('#btn-online-share')?.addEventListener('click', () => {
+        const url = `${window.location.origin}${window.location.pathname}?room=${room.roomCode}`;
+        const text = `來一場羽球好友對戰！房間碼：${room.roomCode}`;
+        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+          void navigator.share({ title: 'Shuttle Lab 好友對戰', text, url }).catch(() => {});
+        } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(`${text} ${url}`).catch(() => {});
+          this.onlineStatusMsg = `✅ 已複製邀請連結`;
+          const st = panel.querySelector('#online-status-msg');
+          if (st) st.textContent = this.onlineStatusMsg;
+        }
+      });
+      panel.querySelector('#btn-online-ready')?.addEventListener('click', () => {
+        this.onlineReady = !this.onlineReady;
+        client.setReady(this.onlineReady);
+        this.renderOnlinePanel();
+      });
+      panel.querySelector('#btn-online-leave')?.addEventListener('click', () => {
+        this.clearOnlineCountdown();
+        this.onlineReady = false;
+        this.engine.leaveOnlineMatch();
+        this.renderOnlinePanel();
+      });
+      return;
+    }
+
+    const prevInput = (panel.querySelector('#input-room-code') as HTMLInputElement | null)?.value ?? '';
+    panel.innerHTML = `
+      <div class="online-server-pill">
+        <span>🔌 伺服器：<code>${client.serverUrl}</code></span>
+        <button id="btn-online-open-settings" type="button" class="link-btn">修改</button>
+      </div>
+      <div class="option-group">
+        <span class="option-label">建立房間賽制（預設 11 分一局）</span>
+        <div class="segmented" style="grid-template-columns:repeat(3,1fr);">
+          <button type="button" class="seg-btn ${this.onlinePoints === 11 ? 'selected' : ''}" data-online-pts="11">11 分</button>
+          <button type="button" class="seg-btn ${this.onlinePoints === 15 ? 'selected' : ''}" data-online-pts="15">15 分</button>
+          <button type="button" class="seg-btn ${this.onlinePoints === 21 ? 'selected' : ''}" data-online-pts="21">21 分</button>
+        </div>
+        <div class="segmented" style="grid-template-columns:repeat(2,1fr);margin-top:6px;">
+          <button type="button" class="seg-btn ${this.onlineBestOf === 1 ? 'selected' : ''}" data-online-bo="1">一局決勝</button>
+          <button type="button" class="seg-btn ${this.onlineBestOf === 3 ? 'selected' : ''}" data-online-bo="3">三戰兩勝</button>
+        </div>
+      </div>
+      <button id="btn-online-create" type="button" class="primary-btn" style="padding:12px;">建立房間</button>
+      <div class="online-divider">或輸入好友 5 碼房間碼</div>
+      <div class="online-join-row">
+        <input id="input-room-code" class="online-code-input" type="text" maxlength="5" autocapitalize="characters" placeholder="例如 7K9MX" value="${prevInput}" />
+        <button id="btn-online-join" type="button" class="mini-btn online-join-btn">加入房間</button>
+        <button id="btn-online-spectate" type="button" class="mini-btn">觀戰</button>
+      </div>
+      <div id="online-status-msg" class="online-status-msg">${this.onlineStatusMsg}</div>
+    `;
+
+    panel.querySelector('#btn-online-open-settings')?.addEventListener('click', () => {
+      this.settingsModalEl.classList.remove('hidden');
+      this.syncSettingsUI();
+    });
+    panel.querySelectorAll('[data-online-pts]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.onlinePoints = Number((btn as HTMLElement).dataset.onlinePts) as 11 | 15 | 21;
+        this.renderOnlinePanel();
+      });
+    });
+    panel.querySelectorAll('[data-online-bo]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.onlineBestOf = Number((btn as HTMLElement).dataset.onlineBo) as 1 | 3;
+        this.renderOnlinePanel();
+      });
+    });
+    panel.querySelector('#btn-online-create')?.addEventListener('click', async () => {
+      this.onlineStatusMsg = '建立房間中...';
+      const st = panel.querySelector('#online-status-msg');
+      if (st) st.textContent = this.onlineStatusMsg;
+      try {
+        await client.createRoom(this.engine.careerData.playerName, {
+          pointsPerSet: this.onlinePoints,
+          bestOf: this.onlineBestOf,
+        });
+      } catch (err) {
+        this.onlineStatusMsg = `⚠️ ${err instanceof Error ? err.message : '建立失敗'}`;
+        this.renderOnlinePanel();
+      }
+    });
+
+    const codeInp = panel.querySelector('#input-room-code') as HTMLInputElement;
+    codeInp?.addEventListener('input', () => {
+      codeInp.value = normalizeRoomCode(codeInp.value);
+    });
+
+    panel.querySelector('#btn-online-join')?.addEventListener('click', async () => {
+      const code = normalizeRoomCode(codeInp.value);
+      if (!isValidRoomCode(code)) {
+        this.onlineStatusMsg = '⚠️ 請輸入有效的 5 碼房間碼（不含 0/O/1/I/L）';
+        const st = panel.querySelector('#online-status-msg');
+        if (st) st.textContent = this.onlineStatusMsg;
+        return;
+      }
+      this.onlineStatusMsg = `連線房間 ${code}...`;
+      const st = panel.querySelector('#online-status-msg');
+      if (st) st.textContent = this.onlineStatusMsg;
+      try {
+        await client.joinRoom(code, this.engine.careerData.playerName);
+      } catch (err) {
+        this.onlineStatusMsg = `⚠️ ${err instanceof Error ? err.message : '加入失敗'}`;
+        this.renderOnlinePanel();
+      }
+    });
+
+    panel.querySelector('#btn-online-spectate')?.addEventListener('click', async () => {
+      const code = normalizeRoomCode(codeInp.value);
+      if (!isValidRoomCode(code)) {
+        this.onlineStatusMsg = '⚠️ 請輸入有效的 5 碼房間碼';
+        const st = panel.querySelector('#online-status-msg');
+        if (st) st.textContent = this.onlineStatusMsg;
+        return;
+      }
+      try {
+        await client.spectateRoom(code, this.engine.careerData.playerName);
+      } catch (err) {
+        this.onlineStatusMsg = `⚠️ ${err instanceof Error ? err.message : '觀戰連線失敗'}`;
+        this.renderOnlinePanel();
+      }
+    });
+  }
+
+  public updateOnlineLatency(_selfRttMs: number, opponentRttMs: number): void {
+    if (!this.engine.onlineActive) {
+      this.onlinePingBadgeEl.classList.add('hidden');
+      return;
+    }
+    this.onlinePingBadgeEl.classList.remove('hidden');
+    const ms = Math.max(0, Math.round(opponentRttMs || _selfRttMs));
+    this.onlinePingBadgeEl.textContent = `🌐 對手 ${ms}ms`;
+    this.onlinePingBadgeEl.classList.toggle('good', ms < 80);
+    this.onlinePingBadgeEl.classList.toggle('warn', ms >= 80 && ms <= 150);
+    this.onlinePingBadgeEl.classList.toggle('bad', ms > 150);
+  }
+
+  public showOnlineBanner(text: string | null): void {
+    if (!text) {
+      this.onlineReconnectBannerEl.classList.add('hidden');
+      return;
+    }
+    this.onlineReconnectBannerEl.textContent = text;
+    this.onlineReconnectBannerEl.classList.remove('hidden');
+  }
+
   private bindEvents(): void {
     // 6-Entry Main Menu Hub Navigation
     const navButtons = {
@@ -1159,6 +1470,7 @@ export class UIManager {
       }
       if (key === 'career') this.renderCareerPanel();
       if (key === 'tournament') this.renderTournamentPanel();
+      if (key === 'online') this.renderOnlinePanel();
     };
 
     navButtons.quick.addEventListener('click', () => activateHub('quick'));
@@ -1285,14 +1597,27 @@ export class UIManager {
 
     this.root.querySelector('#btn-quit')!.addEventListener('click', () => {
       this.pauseModalEl.classList.add('hidden');
+      if (this.engine.onlineActive) {
+        this.engine.leaveOnlineMatch();
+      }
       this.syncHUDVisibility(false);
       this.renderCareerPanel();
+      this.renderOnlinePanel();
       this.menuModalEl.classList.remove('hidden');
       this.engine.returnToMenu();
     });
 
     this.root.querySelector('#btn-rematch')!.addEventListener('click', () => {
       this.analyticsModalEl.classList.add('hidden');
+      if (this.engine.onlineActive) {
+        this.engine.leaveOnlineMatch();
+        this.syncHUDVisibility(false);
+        this.renderOnlinePanel();
+        this.menuModalEl.classList.remove('hidden');
+        (this.root.querySelector('#nav-online') as HTMLElement | null)?.click();
+        this.engine.returnToMenu();
+        return;
+      }
       this.engine.startGame(
         this.selectedMode,
         this.selectedDiff,
@@ -1304,8 +1629,12 @@ export class UIManager {
 
     this.root.querySelector('#btn-back-menu')!.addEventListener('click', () => {
       this.analyticsModalEl.classList.add('hidden');
+      if (this.engine.onlineActive) {
+        this.engine.leaveOnlineMatch();
+      }
       this.syncHUDVisibility(false);
       this.renderCareerPanel();
+      this.renderOnlinePanel();
       this.menuModalEl.classList.remove('hidden');
       this.engine.returnToMenu();
     });
@@ -1526,6 +1855,24 @@ export class UIManager {
       this.syncSettingsUI();
     });
 
+    this.root.querySelector('#btn-save-online-url')?.addEventListener('click', () => {
+      const inp = this.root.querySelector('#setting-online-url') as HTMLInputElement;
+      const status = this.root.querySelector('#online-url-status')!;
+      const saved = this.engine.setOnlineServerUrl(inp.value);
+      inp.value = saved;
+      status.textContent = `✅ 已套用伺服器：${saved}`;
+      this.renderOnlinePanel();
+    });
+
+    this.root.querySelector('#btn-reset-online-url')?.addEventListener('click', () => {
+      const inp = this.root.querySelector('#setting-online-url') as HTMLInputElement;
+      const status = this.root.querySelector('#online-url-status')!;
+      const saved = this.engine.setOnlineServerUrl(DEFAULT_ONLINE_SERVER_URL);
+      inp.value = saved;
+      status.textContent = `↩ 已重設為本機：${saved}`;
+      this.renderOnlinePanel();
+    });
+
     this.root.querySelector('#btn-export-save')?.addEventListener('click', () => {
       const json = exportSaveJson(this.engine.careerData);
       const area = this.root.querySelector('#save-json-input') as HTMLTextAreaElement;
@@ -1654,6 +2001,8 @@ export class UIManager {
     const comv = Math.round((this.engine.careerData.settings.commentaryVolume ?? 0.85) * 100);
     this.settingCommentaryVolEl.value = String(comv);
     this.settingCommentaryValEl.textContent = `${comv}%`;
+    const urlInp = this.root.querySelector('#setting-online-url') as HTMLInputElement | null;
+    if (urlInp) urlInp.value = this.engine.online.serverUrl;
     const commSubOn = Boolean(this.engine.careerData.settings.commentarySubtitles);
     this.settingCommentarySubBtnEl.textContent = commSubOn ? '開啟' : '關閉';
     this.settingCommentarySubBtnEl.classList.toggle('off', !commSubOn);
@@ -2066,7 +2415,11 @@ export class UIManager {
   private syncHUDVisibility(playing: boolean): void {
     this.scoreboardEl.classList.toggle('hidden', !playing);
     this.root.querySelector('#player-status')!.classList.toggle('hidden', !playing);
-    this.root.querySelector('#btn-pause')!.classList.toggle('hidden', !playing);
+    this.root.querySelector('#btn-pause')!.classList.toggle('hidden', !playing || this.engine.onlineActive);
+    this.onlinePingBadgeEl.classList.toggle('hidden', !playing || !this.engine.onlineActive);
+    if (!playing || !this.engine.onlineActive) {
+      this.onlineReconnectBannerEl.classList.add('hidden');
+    }
     this.labToolbarEl.classList.toggle('hidden', !playing || this.engine.match.mode !== 'training');
     if (!playing) {
       this.lineCallCardEl.classList.add('hidden');
@@ -2082,9 +2435,14 @@ export class UIManager {
           ? '動作實驗室'
           : m.mode === 'tutorial'
             ? '新手教學'
-            : `${m.targetPoints} 分・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`;
+            : m.mode === 'online'
+              ? `聯機 ${m.targetPoints} 分・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`
+              : `${m.targetPoints} 分・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`;
       this.playerLabelEl.textContent = this.engine.careerData.playerName;
-      this.rivalLabelEl.textContent = `${this.engine.ai.rival.name} (${this.engine.ai.rival.styleLabel})`;
+      this.rivalLabelEl.textContent =
+        m.mode === 'online'
+          ? this.engine.onlineOpponentName
+          : `${this.engine.ai.rival.name} (${this.engine.ai.rival.styleLabel})`;
       const labDrill = this.root.querySelector('#lab-drill') as HTMLSelectElement;
       labDrill.value = this.selectedDrill;
       this.slowMoSelectEl.value = '1';
@@ -2099,7 +2457,9 @@ export class UIManager {
         ? '動作實驗室'
         : m.mode === 'tutorial'
           ? '新手教學'
-          : `${m.targetPoints} 分・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`;
+          : m.mode === 'online'
+            ? `聯機 ${m.targetPoints} 分・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`
+            : `${m.targetPoints} 分・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`;
     this.labToolbarEl.classList.toggle('hidden', m.mode !== 'training' || this.scoreboardEl.classList.contains('hidden'));
     this.pRegionBarEl.style.background = `linear-gradient(180deg, ${PLAYER_REGION.colors[0]} 0 50%, ${PLAYER_REGION.colors[1]} 50% 100%)`;
     const rCol = this.engine.ai.rival.region.colors;

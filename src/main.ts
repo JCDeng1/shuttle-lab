@@ -23,6 +23,8 @@ const engine = new GameEngine(canvas, {
   onSetBreak: (summary) => ui?.showSetBreak(summary),
   onChangeEnds: () => ui?.showChangeEnds(),
   onCommentary: (text) => ui?.showCommentarySubtitle(text),
+  onOnlineLatency: (selfRtt, oppRtt) => ui?.updateOnlineLatency(selfRtt, oppRtt),
+  onOnlineBanner: (text) => ui?.showOnlineBanner(text),
 });
 
 ui = new UIManager(hudRoot, engine);

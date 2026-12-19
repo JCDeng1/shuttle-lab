@@ -38,6 +38,7 @@ export interface SaveSettings {
   arenaTheme?: ArenaThemeId;
   matchPoints?: 7 | 11 | 15 | 21;
   matchBestOf?: 1 | 3;
+  onlineServerUrl?: string;
 }
 
 export const CURRENT_SAVE_VERSION = 4;
@@ -127,6 +128,7 @@ export function createDefaultSave(): CareerSaveData {
       arenaTheme: 'shuttle_lab_arena',
       matchPoints: 21,
       matchBestOf: 3,
+      onlineServerUrl: 'ws://localhost:8787',
     },
     savedAtIso: new Date().toISOString(),
     tutorialCompleted: false,
@@ -208,6 +210,10 @@ export function migrateSaveData(raw: unknown): CareerSaveData | null {
     arenaTheme: newest.settings?.arenaTheme ?? 'shuttle_lab_arena',
     matchPoints: newest.settings?.matchPoints ?? 21,
     matchBestOf: newest.settings?.matchBestOf ?? 3,
+    onlineServerUrl:
+      typeof newest.settings?.onlineServerUrl === 'string' && newest.settings.onlineServerUrl.trim()
+        ? newest.settings.onlineServerUrl.trim()
+        : 'ws://localhost:8787',
   };
   if (typeof candidate.tutorialCompleted !== 'boolean') {
     newest.tutorialCompleted = (newest.wins + newest.losses) > 0;

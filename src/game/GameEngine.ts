@@ -993,6 +993,7 @@ export class GameEngine {
       resolved.shotType === 'NET_KILL' ||
       resolved.shotType === 'JUMP_SMASH';
     if (this.phase !== 'MENU_DEMO') {
+      this.match.recordShotTelemetry(actor, resolved.shotType, resolved.speedKmh);
       const hapticsOn = this.careerData.settings.hapticsEnabled ?? true;
       this.sound.playRacketHit(resolved.shotType, resolved.powerFactor, resolved.timingGrade === 'PERFECT', {
         actor,
@@ -1413,6 +1414,9 @@ export class GameEngine {
 
   private triggerDivingSave(actor: 'player' | 'ai', _reachRadius: number): void {
     this.rallyHadDivingSave = true;
+    if (this.phase !== 'MENU_DEMO') {
+      this.match.recordDivingSave(actor);
+    }
     const pos = actor === 'player' ? this.playerPos : this.aiPos;
     const dx = this.shuttle.pos.x - pos.x;
     const dz = this.shuttle.pos.z - pos.z;

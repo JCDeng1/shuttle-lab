@@ -163,6 +163,25 @@ export interface SetSummary {
   maxSpeedKmh: number;
 }
 
+export interface PlayerMatchMetrics {
+  smashWinners: number;
+  netWinners: number;
+  otherWinners: number;
+  opponentErrors: number;
+  opponentOuts: number;
+  maxSpeedKmh: number;
+  divingSaves: number;
+  challengesWon: number;
+  challengesAttempted: number;
+}
+
+export interface BestShotRecord {
+  actor: 'player' | 'ai';
+  shotType: ShotType;
+  speedKmh: number;
+  rallyHits: number;
+}
+
 export interface MatchStats {
   maxSmashKmh: number;
   totalPlayerShots: number;
@@ -170,6 +189,11 @@ export interface MatchStats {
   winners: number;
   unforcedErrors: number;
   longestRally: number;
+  totalRallies: number;
+  totalRallyHits: number;
+  bestShot: BestShotRecord | null;
+  player: PlayerMatchMetrics;
+  ai: PlayerMatchMetrics;
   shotCounts: Partial<Record<ShotType, number>>;
   landings: LandingRecord[];
   lostPoints: LostPointRecord[];
@@ -209,6 +233,20 @@ export class MatchManager {
     };
   }
 
+  private createEmptyMetrics(): PlayerMatchMetrics {
+    return {
+      smashWinners: 0,
+      netWinners: 0,
+      otherWinners: 0,
+      opponentErrors: 0,
+      opponentOuts: 0,
+      maxSpeedKmh: 0,
+      divingSaves: 0,
+      challengesWon: 0,
+      challengesAttempted: 0,
+    };
+  }
+
   private createEmptyStats(): MatchStats {
     return {
       maxSmashKmh: 0,
@@ -217,10 +255,38 @@ export class MatchManager {
       winners: 0,
       unforcedErrors: 0,
       longestRally: 0,
+      totalRallies: 0,
+      totalRallyHits: 0,
+      bestShot: null,
+      player: this.createEmptyMetrics(),
+      ai: this.createEmptyMetrics(),
       shotCounts: {},
       landings: [],
       lostPoints: [],
     };
+  }
+
+  public getAverageRallyHits(): number {
+    if (this.stats.totalRallies <= 0) return 0;
+    return Number((this.stats.totalRallyHits / this.stats.totalRallies).toFixed(1));
+  }
+
+  public recordShotTelemetry(actor: 'player' | 'ai', shotType: ShotType, speedKmh: number): void {
+    const m = actor === 'player' ? this.stats.player : this.stats.ai;
+    if (speedKmh > m.maxSpeedKmh) {
+      m.maxSpeedKmh = speedKmh;
+    }
+    if (speedKmh > this.currentSetStats.maxSpeedKmh) {
+      this.currentSetStats.maxSpeedKmh = speedKmh;
+    }
+    if (!this.stats.bestShot || speedKmh > this.stats.bestShot.speedKmh) {
+      this.stats.bestShot = { actor, shotType, speedKmh, rallyHits: Math.max(1, this.rallyHits) };
+    }
+  }
+
+  public recordDivingSave(actor: 'player' | 'ai'): void {
+    const m = actor === 'player' ? this.stats.player : this.stats.ai;
+    m.divingSaves++;
   }
 
   public startNewMatch(mode: GameMode, drill: TrainingDrill = 'mixed'): void {
@@ -246,7 +312,11 @@ export class MatchManager {
   }
 
   public consumeChallenge(challenger: 'player' | 'ai', succeeded: boolean): number {
-    if (!succeeded) {
+    const m = challenger === 'player' ? this.stats.player : this.stats.ai;
+    m.challengesAttempted++;
+    if (succeeded) {
+      m.challengesWon++;
+    } else {
       if (challenger === 'player') {
         this.playerChallengesLeft = Math.max(0, this.playerChallengesLeft - 1);
       } else {
@@ -304,6 +374,10 @@ export class MatchManager {
     if (this.rallyHits > this.currentSetStats.longestRally) {
       this.currentSetStats.longestRally = this.rallyHits;
     }
+    if (this.mode !== 'training' && this.mode !== 'tutorial') {
+      this.stats.totalRallies++;
+      this.stats.totalRallyHits += this.rallyHits;
+    }
 
     if (landingX !== undefined && landingZ !== undefined && lastHitter) {
       this.stats.landings.push({
@@ -312,6 +386,23 @@ export class MatchManager {
         by: lastHitter,
         isIn: reason === 'winner',
       });
+    }
+
+    const winMetrics = winner === 'player' ? this.stats.player : this.stats.ai;
+    const winShot = lossMeta?.shotType;
+    const isSmashShot =
+      winShot === 'SMASH' || winShot === 'STICK_SMASH' || winShot === 'JUMP_SMASH';
+    const isNetShot =
+      winShot === 'NET_SHOT' || winShot === 'NET_SPIN' || winShot === 'NET_KILL' || winShot === 'NET_PUSH' || winShot === 'BLOCK_NET';
+
+    if (reason === 'winner') {
+      if (isSmashShot) winMetrics.smashWinners++;
+      else if (isNetShot) winMetrics.netWinners++;
+      else winMetrics.otherWinners++;
+    } else if (reason === 'out') {
+      winMetrics.opponentOuts++;
+    } else if (reason === 'net' || reason === 'serve_fault') {
+      winMetrics.opponentErrors++;
     }
 
     if (winner === 'player' && reason === 'winner') {

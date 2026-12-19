@@ -514,13 +514,18 @@ export class UIManager {
         <div class="ce-zh">雙方換邊・下半場開始</div>
       </div>
 
-      <!-- Pause Modal -->
+      <!-- Pause Modal (with Live Broadcast Match Stats) -->
       <div id="pause-modal" class="modal-backdrop interactive hidden">
-        <div class="modal-card" style="max-width:360px;text-align:center;">
-          <div class="brand-eyebrow">MATCH PAUSED</div>
-          <h2 class="modal-title" style="font-size:24px;">比賽暫停</h2>
-          <button id="btn-resume" class="primary-btn" style="margin-top:18px;">繼續比賽</button>
-          <button id="btn-quit" class="seg-btn" style="width:100%;margin-top:10px;padding:12px;">返回主選單</button>
+        <div class="modal-card pause-modal-card">
+          <div class="brand-eyebrow">MATCH PAUSED • LIVE STATS</div>
+          <h2 class="modal-title" style="font-size:22px;text-align:center;">比賽暫停</h2>
+          <div class="modal-scroll-body">
+            <div id="pause-live-stats" class="compare-stats-box"></div>
+          </div>
+          <div class="modal-sticky-footer">
+            <button id="btn-resume" class="primary-btn">繼續比賽</button>
+            <button id="btn-quit" class="seg-btn" style="width:100%;margin-top:8px;padding:10px;">返回主選單</button>
+          </div>
         </div>
       </div>
 
@@ -1949,10 +1954,38 @@ export class UIManager {
     }, 2000);
   }
 
+  private renderStatsComparisonHtml(): string {
+    const s = this.engine.match.stats;
+    const p = s.player;
+    const a = s.ai;
+    const avgRally = this.engine.match.getAverageRallyHits();
+    const rows: Array<[string, string, string]> = [
+      [String(p.smashWinners), '殺球致勝', String(a.smashWinners)],
+      [String(p.netWinners), '網前致勝', String(a.netWinners)],
+      [String(p.opponentErrors), '對手失誤', String(a.opponentErrors)],
+      [String(p.opponentOuts), '對手出界', String(a.opponentOuts)],
+      [`${p.maxSpeedKmh} km/h`, '最高球速', `${a.maxSpeedKmh} km/h`],
+      [String(p.divingSaves), '魚躍救球', String(a.divingSaves)],
+      [`${p.challengesWon}/${p.challengesAttempted}`, '挑戰成功', `${a.challengesWon}/${a.challengesAttempted}`],
+    ];
+    return `
+      <div class="cs-head">
+        <span>我方</span>
+        <span class="cs-meta">平均 ${avgRally} 拍 · 最長 ${s.longestRally} 拍</span>
+        <span>${this.engine.ai.rival.name}</span>
+      </div>
+      ${rows.map(([lv, lbl, rv]) => `<div class="cs-row"><b>${lv}</b><span>${lbl}</span><b>${rv}</b></div>`).join('')}
+    `;
+  }
+
   public updatePhase(phase: string): void {
     const showServeHint = phase === 'SERVING' && this.engine.match.server === 'player';
     this.servePromptEl.classList.toggle('faded', !showServeHint);
     this.pauseModalEl.classList.toggle('hidden', phase !== 'PAUSED');
+    if (phase === 'PAUSED') {
+      const box = this.root.querySelector('#pause-live-stats');
+      if (box) box.innerHTML = this.renderStatsComparisonHtml();
+    }
     this.hawkEyeSkipEl?.classList.toggle('hidden', phase !== 'HAWKEYE');
     if (phase !== 'MATCH_INTRO') {
       this.matchIntroEl.classList.add('hidden');

@@ -2332,4 +2332,38 @@ console.log('\n[Test 27] Set History Summary & Set 3 11-Point Change Ends:');
   assert(swapCount === 1, `Set 3 Change ends must trigger exactly once, got ${swapCount}`);
 }
 console.log('  - Set history recorded & Set 3 Change ends triggers once at 11 points (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 28: Live Per-Player Match Metrics (Pause Menu Comparison Stats)
+// ---------------------------------------------------------------------------
+console.log('\n[Test 28] Live Per-Player Match Metrics Accumulation:');
+{
+  const mm = new MatchManager();
+  mm.startNewMatch('pro21');
+  mm.rallyHits = 6;
+  mm.recordShotTelemetry('player', 'JUMP_SMASH', 342);
+  mm.recordDivingSave('player');
+  mm.awardPoint('player', 'winner', 1.2, -3.5, 'player', { shotType: 'JUMP_SMASH' });
+
+  mm.rallyHits = 4;
+  mm.recordShotTelemetry('ai', 'NET_KILL', 120);
+  mm.awardPoint('ai', 'winner', -0.8, 1.4, 'ai', { shotType: 'NET_KILL' });
+
+  mm.rallyHits = 2;
+  mm.awardPoint('player', 'out');
+  mm.rallyHits = 2;
+  mm.awardPoint('ai', 'net');
+  mm.consumeChallenge('player', true);
+  mm.consumeChallenge('player', false);
+
+  assert(mm.stats.player.smashWinners === 1, 'Expected 1 player smash winner');
+  assert(mm.stats.player.divingSaves === 1, 'Expected 1 player diving save');
+  assert(mm.stats.player.maxSpeedKmh === 342, 'Expected player max speed 342');
+  assert(mm.stats.player.opponentOuts === 1, 'Expected 1 opponent out for player');
+  assert(mm.stats.player.challengesWon === 1 && mm.stats.player.challengesAttempted === 2, 'Challenge stats mismatch');
+  assert(mm.stats.ai.netWinners === 1, 'Expected 1 AI net winner');
+  assert(mm.stats.ai.opponentErrors === 1, 'Expected 1 opponent net error for AI');
+  assert(mm.getAverageRallyHits() === 3.5, `Expected avg rally 3.5, got ${mm.getAverageRallyHits()}`);
+}
+console.log('  - Smash/net winners, outs/errors, diving saves, peak speed, avg rally & challenges verified (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

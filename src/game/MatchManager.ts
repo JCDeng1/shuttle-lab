@@ -230,6 +230,23 @@ export class MatchManager {
     return score % 2 === 0 ? 'right' : 'left';
   }
 
+  public getPointStatus(): 'GAME_POINT' | 'MATCH_POINT' | null {
+    if (this.mode === 'training' || this.mode === 'tutorial' || this.matchOver) {
+      return null;
+    }
+    const setsToWin = this.mode === 'quick7' ? 1 : 2;
+    const cap = this.targetPoints === 21 ? 30 : this.targetPoints === 15 ? 21 : this.targetPoints === 11 ? 15 : 11;
+    const p = this.playerScore;
+    const a = this.aiScore;
+    const pCanWin = (p + 1 >= this.targetPoints && p + 1 - a >= 2) || p + 1 >= cap;
+    const aCanWin = (a + 1 >= this.targetPoints && a + 1 - p >= 2) || a + 1 >= cap;
+    if (!pCanWin && !aCanWin) return null;
+    const isMatchPoint =
+      (pCanWin && this.playerSets >= setsToWin - 1) ||
+      (aCanWin && this.aiSets >= setsToWin - 1);
+    return isMatchPoint ? 'MATCH_POINT' : 'GAME_POINT';
+  }
+
   public recordPlayerShot(shotType: ShotType, speedKmh: number, isPerfect: boolean): void {
     this.stats.totalPlayerShots++;
     if (isPerfect) this.stats.sweetSpotHits++;

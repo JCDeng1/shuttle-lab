@@ -2272,4 +2272,30 @@ console.log('\n[Test 25] Match Intro Fictional Regions, 5-Axis Radar & recentRes
   }
 }
 console.log('  - 7 unique fictional regions, 5-axis radar in [0,100], legacy recentResults migration (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 26: Broadcast Scoreboard Game Point / Match Point Detection
+// ---------------------------------------------------------------------------
+console.log('\n[Test 26] Broadcast Scoreboard Game Point / Match Point Detection:');
+{
+  const mm = new MatchManager();
+  mm.startNewMatch('pro21');
+  assert(mm.getPointStatus() === null, '0-0 should have null point status');
+  mm.playerScore = 20;
+  mm.aiScore = 19;
+  assert(mm.getPointStatus() === 'GAME_POINT', '20-19 in Set 1 must be GAME_POINT');
+  mm.aiScore = 20;
+  assert(mm.getPointStatus() === null, '20-20 deuce must be null');
+  mm.playerScore = 29;
+  mm.aiScore = 29;
+  assert(mm.getPointStatus() === 'GAME_POINT', '29-29 sudden death in Set 1 must be GAME_POINT');
+  mm.playerSets = 1;
+  assert(mm.getPointStatus() === 'MATCH_POINT', '29-29 with 1 set won must be MATCH_POINT');
+
+  mm.startNewMatch('quick7');
+  mm.playerScore = 6;
+  mm.aiScore = 3;
+  assert(mm.getPointStatus() === 'MATCH_POINT', '6-3 in 1-set quick7 must be MATCH_POINT');
+}
+console.log('  - Normal/deuce/cap/game-point/match-point states verified (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

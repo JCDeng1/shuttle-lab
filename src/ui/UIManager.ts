@@ -1,5 +1,11 @@
 import { COURT } from '../constants/court';
-import { AthleteStats, FictionalRegion, RIVALS, RadarStats } from '../game/AthleteProfile';
+import {
+  AthleteStats,
+  FictionalRegion,
+  PLAYER_REGION,
+  RIVALS,
+  RadarStats,
+} from '../game/AthleteProfile';
 import { AIDifficulty } from '../game/BadmintonAI';
 import { HawkEyeVerdict } from '../game/HawkEyeSystem';
 import {
@@ -36,6 +42,11 @@ export class UIManager {
   private aServeDot!: HTMLElement;
   private playerLabelEl!: HTMLElement;
   private rivalLabelEl!: HTMLElement;
+  private pointStatusBadgeEl!: HTMLElement;
+  private pRegionBarEl!: HTMLElement;
+  private aRegionBarEl!: HTMLElement;
+  private lastPlayerScore = 0;
+  private lastAiScore = 0;
 
   private telemetryEl!: HTMLElement;
   private telemetrySpeedEl!: HTMLElement;
@@ -149,8 +160,10 @@ export class UIManager {
           <span id="mode-label">21 分單打</span>
           <span id="rally-count">來回 0 拍</span>
         </div>
+        <div id="point-status-badge" class="point-status-badge hidden">局點 GAME POINT</div>
         <div class="score-row">
           <div class="score-name">
+            <span id="p-region-bar" class="sb-region-bar"></span>
             <span id="p-serve-dot" class="serve-dot active"></span>
             <span id="p-label-name">YOU 我方</span>
           </div>
@@ -161,6 +174,7 @@ export class UIManager {
         </div>
         <div class="score-row">
           <div class="score-name">
+            <span id="a-region-bar" class="sb-region-bar"></span>
             <span id="a-serve-dot" class="serve-dot"></span>
             <span id="a-label-name">對手</span>
           </div>
@@ -537,6 +551,9 @@ export class UIManager {
     this.aServeDot = this.root.querySelector('#a-serve-dot')!;
     this.playerLabelEl = this.root.querySelector('#p-label-name')!;
     this.rivalLabelEl = this.root.querySelector('#a-label-name')!;
+    this.pointStatusBadgeEl = this.root.querySelector('#point-status-badge')!;
+    this.pRegionBarEl = this.root.querySelector('#p-region-bar')!;
+    this.aRegionBarEl = this.root.querySelector('#a-region-bar')!;
 
     this.telemetryEl = this.root.querySelector('#telemetry-pill')!;
     this.telemetrySpeedEl = this.root.querySelector('#tel-speed')!;
@@ -1606,6 +1623,23 @@ export class UIManager {
             ? '7 分快速賽'
             : '21 分正規賽';
     this.labToolbarEl.classList.toggle('hidden', m.mode !== 'training' || this.scoreboardEl.classList.contains('hidden'));
+    this.pRegionBarEl.style.background = `linear-gradient(180deg, ${PLAYER_REGION.colors[0]} 0 50%, ${PLAYER_REGION.colors[1]} 50% 100%)`;
+    const rCol = this.engine.ai.rival.region.colors;
+    this.aRegionBarEl.style.background = `linear-gradient(180deg, ${rCol[0]} 0 50%, ${rCol[1]} 50% 100%)`;
+
+    if (m.playerScore !== this.lastPlayerScore) {
+      this.pScoreEl.classList.remove('score-pop');
+      void this.pScoreEl.offsetWidth;
+      this.pScoreEl.classList.add('score-pop');
+      this.lastPlayerScore = m.playerScore;
+    }
+    if (m.aiScore !== this.lastAiScore) {
+      this.aScoreEl.classList.remove('score-pop');
+      void this.aScoreEl.offsetWidth;
+      this.aScoreEl.classList.add('score-pop');
+      this.lastAiScore = m.aiScore;
+    }
+
     this.pScoreEl.textContent = String(m.playerScore);
     this.aScoreEl.textContent = String(m.aiScore);
     this.pSetsEl.textContent = `${m.playerSets} 局`;
@@ -1613,6 +1647,17 @@ export class UIManager {
     this.rallyCountEl.textContent = `來回 ${m.rallyHits} 拍`;
     this.pServeDot.classList.toggle('active', m.server === 'player');
     this.aServeDot.classList.toggle('active', m.server === 'ai');
+
+    const status = m.getPointStatus();
+    if (status === 'MATCH_POINT') {
+      this.pointStatusBadgeEl.textContent = '賽點 MATCH POINT';
+      this.pointStatusBadgeEl.className = 'point-status-badge match-point';
+    } else if (status === 'GAME_POINT') {
+      this.pointStatusBadgeEl.textContent = '局點 GAME POINT';
+      this.pointStatusBadgeEl.className = 'point-status-badge game-point';
+    } else {
+      this.pointStatusBadgeEl.classList.add('hidden');
+    }
   }
 
   public showTelemetry(ev: TelemetryEvent): void {

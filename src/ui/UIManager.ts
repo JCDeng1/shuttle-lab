@@ -14,6 +14,7 @@ import {
   createDefaultCareerProgress,
 } from '../game/CareerSystem';
 import { getNextPlayerMatch, getRoundLabelZh } from '../game/TournamentSystem';
+import { computeWorldRankings } from '../game/WorldRankings';
 import { AIDifficulty } from '../game/BadmintonAI';
 import { HawkEyeVerdict } from '../game/HawkEyeSystem';
 import {
@@ -41,6 +42,7 @@ export class UIManager {
   private selectedDrill: TrainingDrill = 'mixed';
   private selectedScheme: ControlScheme;
   private selectedAssist: boolean;
+  private rankingsFilter: 'top20' | 'near' | 'all' = 'near';
 
   // Cached DOM references
   private scoreboardEl!: HTMLElement;
@@ -832,6 +834,8 @@ export class UIManager {
         `
         ).join('')}
       </div>
+
+      ${this.renderWorldRankingsSectionHtml()}
     `;
 
     const nameInput = panel.querySelector('#career-name-input') as HTMLInputElement;
@@ -902,7 +906,54 @@ export class UIManager {
       });
     });
 
+    panel.querySelectorAll('[data-rank-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.rankingsFilter = (btn as HTMLElement).dataset.rankFilter as 'top20' | 'near' | 'all';
+        this.renderCareerPanel();
+      });
+    });
+
     this.updateSaveBadge();
+  }
+
+  private renderWorldRankingsSectionHtml(): string {
+    const cd = this.engine.careerData;
+    const pts = cd.career?.rankingPoints ?? 0;
+    const { playerRank, totalEntrants, entries } = computeWorldRankings(
+      cd.playerName,
+      pts,
+      cd.wins,
+      cd.losses
+    );
+    const slice =
+      this.rankingsFilter === 'top20'
+        ? entries.slice(0, 20)
+        : this.rankingsFilter === 'near'
+          ? entries.slice(Math.max(0, playerRank - 5), Math.min(entries.length, playerRank + 5))
+          : entries;
+    return `
+      <div class="option-label" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;">
+        <span>世界排名（我方 #${playerRank} / ${totalEntrants} · ${pts} 分）</span>
+      </div>
+      <div class="segmented" style="grid-template-columns:repeat(3,1fr);margin-top:4px;">
+        <button type="button" class="seg-btn ${this.rankingsFilter === 'top20' ? 'selected' : ''}" data-rank-filter="top20">前 20 名</button>
+        <button type="button" class="seg-btn ${this.rankingsFilter === 'near' ? 'selected' : ''}" data-rank-filter="near">我方附近</button>
+        <button type="button" class="seg-btn ${this.rankingsFilter === 'all' ? 'selected' : ''}" data-rank-filter="all">全部 100</button>
+      </div>
+      <div class="rankings-table">
+        ${slice
+          .map(
+            (e) => `
+          <div class="rank-row ${e.isPlayer ? 'is-player' : ''}">
+            <span class="rr-num">#${e.rank}</span>
+            <span class="rr-name">${e.name} <small>${e.region.code}</small></span>
+            <span class="rr-pts">${e.points} 分</span>
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    `;
   }
 
   private updateSaveBadge(): void {

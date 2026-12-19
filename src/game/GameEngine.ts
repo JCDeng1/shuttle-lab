@@ -1510,6 +1510,9 @@ export class GameEngine {
             }
           }
           this.tournamentMatchActive = false;
+        } else {
+          if (!this.careerData.career) this.careerData.career = createDefaultCareerProgress();
+          this.careerData.career.rankingPoints += won ? 15 : 5;
         }
 
         this.careerData.fatigue = Math.min(100, this.careerData.fatigue + (this.match.mode === 'pro21' ? 22 : 12));

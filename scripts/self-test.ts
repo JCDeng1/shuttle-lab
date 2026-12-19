@@ -12,6 +12,7 @@ import {
   getNextPlayerMatch,
   recordPlayerMatchResult,
 } from '../src/game/TournamentSystem';
+import { computeWorldRankings } from '../src/game/WorldRankings';
 import { MatchManager, analyzeMatchLosses } from '../src/game/MatchManager';
 import { SaveManager, computeMatchRewards } from '../src/storage/SaveManager';
 import { InterceptPlanner } from '../src/game/InterceptPlanner';
@@ -2649,4 +2650,24 @@ console.log('\n[Test 33] 8/16-Player Tournament Brackets & AI Match Simulation:'
   assert(t16.status === 'ELIMINATED' && t16.pointsAwarded === 60, `Expected ELIMINATED with 60 pts, got ${t16.status}/${t16.pointsAwarded}`);
 }
 console.log('  - 8/16 brackets, AI simulation, escalating difficulty & placement points verified (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 34: 100-Player Fictional World Rankings & Monotonic Rank Climbing
+// ---------------------------------------------------------------------------
+console.log('\n[Test 34] 100-Player Fictional World Rankings & Point Climb:');
+{
+  const low = computeWorldRankings('測試選手', 0, 0, 0);
+  const mid = computeWorldRankings('測試選手', 3500, 12, 3);
+  const high = computeWorldRankings('測試選手', 9500, 45, 2);
+  assert(low.totalEntrants === 101, `Expected 100 AI + 1 player = 101 entries, got ${low.totalEntrants}`);
+  const aiNames = new Set(low.entries.filter((e) => !e.isPlayer).map((e) => e.name));
+  assert(aiNames.size === 100, `Expected 100 unique fictional AI players, got ${aiNames.size}`);
+  const banned = ['axelsen', 'momota', 'lee chong wei', 'lin dan', 'tai tzu', 'viktor', 'kento'];
+  for (const name of aiNames) {
+    for (const b of banned) assert(!name.toLowerCase().includes(b), `Real name detected in rankings: ${name}`);
+  }
+  assert(high.playerRank === 1, `Expected rank #1 at 9500 pts, got #${high.playerRank}`);
+  assert(high.playerRank < mid.playerRank && mid.playerRank < low.playerRank, 'Rank must improve monotonically with points');
+}
+console.log('  - 100 unique fictional entrants, zero real names & monotonic rank climbing (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

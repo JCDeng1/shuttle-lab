@@ -8,10 +8,12 @@ import {
 } from '../game/AthleteProfile';
 import {
   CAREER_TIERS,
+  CareerTierId,
   DEFAULT_APPEARANCE,
   DominantHand,
   createDefaultCareerProgress,
 } from '../game/CareerSystem';
+import { getNextPlayerMatch, getRoundLabelZh } from '../game/TournamentSystem';
 import { AIDifficulty } from '../game/BadmintonAI';
 import { HawkEyeVerdict } from '../game/HawkEyeSystem';
 import {
@@ -133,6 +135,7 @@ export class UIManager {
   private matchIntroEl!: HTMLElement;
   private setBreakModalEl!: HTMLElement;
   private changeEndsBannerEl!: HTMLElement;
+  private bracketModalEl!: HTMLElement;
   private changeEndsTimeout: number | null = null;
   private quickCallTimeout: number | null = null;
   private diagHeadlineEl!: HTMLElement;
@@ -531,6 +534,26 @@ export class UIManager {
         </div>
       </div>
 
+      <!-- Tournament Bracket Modal (8 / 16 Single-Elimination) -->
+      <div id="bracket-modal" class="modal-backdrop interactive hidden">
+        <div class="modal-card bracket-modal-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <div>
+              <div class="brand-eyebrow">TOURNAMENT BRACKET</div>
+              <h2 id="bracket-title" class="modal-title" style="font-size:20px;">錦標賽賽程圖</h2>
+            </div>
+            <button id="btn-close-bracket" class="icon-btn" style="padding:7px 12px;">✕ 關閉</button>
+          </div>
+          <div id="bracket-status" class="bracket-status-bar"></div>
+          <div class="modal-scroll-body">
+            <div id="bracket-rounds" class="bracket-rounds"></div>
+          </div>
+          <div class="modal-sticky-footer">
+            <button id="btn-play-next-bracket" class="primary-btn">開始本輪比賽</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Set Break Summary Modal -->
       <div id="set-break-modal" class="modal-backdrop interactive hidden">
         <div class="modal-card" style="max-width:420px;text-align:center;">
@@ -612,6 +635,7 @@ export class UIManager {
             </div>
           </div>
           <div class="modal-sticky-footer">
+            <button id="btn-view-bracket" class="seg-btn hidden" style="width:100%;margin-bottom:8px;padding:9px;border-color:#38bdf8;color:#7dd3fc;">🗓 查看賽程圖</button>
             <button id="btn-train-weakness" class="primary-btn hidden" style="background:linear-gradient(135deg,#facc15,#f59e0b);">🎯 練這個</button>
             <div class="report-footer-btns">
               <button id="btn-rematch" class="primary-btn">再來一局</button>
@@ -710,6 +734,7 @@ export class UIManager {
     this.matchIntroEl = this.root.querySelector('#match-intro-overlay')!;
     this.setBreakModalEl = this.root.querySelector('#set-break-modal')!;
     this.changeEndsBannerEl = this.root.querySelector('#change-ends-banner')!;
+    this.bracketModalEl = this.root.querySelector('#bracket-modal')!;
     this.diagHeadlineEl = this.root.querySelector('#diag-headline')!;
     this.diagAdviceEl = this.root.querySelector('#diag-advice')!;
     this.trainWeaknessBtnEl = this.root.querySelector('#btn-train-weakness')!;
@@ -760,10 +785,10 @@ export class UIManager {
           const unlocked = idx <= career.unlockedTierIndex;
           const titles = career.titlesWon[tier.id] ?? 0;
           return `
-            <div class="career-tier-card ${unlocked ? 'unlocked' : 'locked'}">
+            <div class="career-tier-card ${unlocked ? 'unlocked' : 'locked'}" ${unlocked ? `data-start-tier="${tier.id}" style="cursor:pointer;"` : ''}>
               <div class="ct-head">
                 <b>${tier.nameZh}</b>
-                <span>${unlocked ? (titles > 0 ? `🏆 ${titles} 冠` : '可參賽') : '🔒 未解鎖'}</span>
+                <span>${unlocked ? (titles > 0 ? `🏆 ${titles} 冠` : '點此開賽') : '🔒 未解鎖'}</span>
               </div>
               <div class="ct-sub">${tier.subtitle}</div>
             </div>
@@ -832,6 +857,14 @@ export class UIManager {
         const hand = (btn as HTMLElement).dataset.hand as DominantHand;
         this.engine.setDominantHand(hand);
         this.renderCareerPanel();
+      });
+    });
+
+    panel.querySelectorAll('[data-start-tier]').forEach((card) => {
+      card.addEventListener('click', () => {
+        const tierId = (card as HTMLElement).dataset.startTier as CareerTierId;
+        this.engine.startTournament(tierId);
+        this.showBracketModal();
       });
     });
 
@@ -1289,6 +1322,23 @@ export class UIManager {
 
     this.root.querySelector('#btn-next-set')!.addEventListener('click', () => {
       this.engine.continueFromSetBreak();
+    });
+
+    this.root.querySelector('#btn-close-bracket')!.addEventListener('click', () => {
+      this.bracketModalEl.classList.add('hidden');
+    });
+
+    this.root.querySelector('#btn-view-bracket')!.addEventListener('click', () => {
+      this.analyticsModalEl.classList.add('hidden');
+      this.showBracketModal();
+    });
+
+    this.root.querySelector('#btn-play-next-bracket')!.addEventListener('click', () => {
+      this.bracketModalEl.classList.add('hidden');
+      this.menuModalEl.classList.add('hidden');
+      if (this.engine.playNextTournamentMatch()) {
+        this.syncHUDVisibility(true);
+      }
     });
 
     // Training Lab controls
@@ -2080,6 +2130,55 @@ export class UIManager {
     this.matchIntroEl.classList.remove('hidden');
   }
 
+  public showBracketModal(): void {
+    const t = this.engine.careerData.activeTournament;
+    if (!t) return;
+    this.root.querySelector('#bracket-title')!.textContent = `${t.tierName}（${t.size} 人單淘汰）`;
+    const statusEl = this.root.querySelector('#bracket-status')!;
+    const playBtn = this.root.querySelector('#btn-play-next-bracket') as HTMLButtonElement;
+    const nextMatch = getNextPlayerMatch(t);
+
+    if (t.status === 'CHAMPION') {
+      statusEl.textContent = `🏆 恭喜奪冠！獲得積分 +${t.pointsAwarded}`;
+      playBtn.classList.add('hidden');
+    } else if (t.status === 'ELIMINATED') {
+      statusEl.textContent = `止步${getRoundLabelZh(t.eliminatedRound ?? 0, t.totalRounds)}・獲得積分 +${t.pointsAwarded}`;
+      playBtn.classList.add('hidden');
+    } else if (nextMatch) {
+      const opp = nextMatch.entrantA?.isPlayer ? nextMatch.entrantB : nextMatch.entrantA;
+      statusEl.textContent = `下一輪：${getRoundLabelZh(nextMatch.round, t.totalRounds)} vs ${opp?.name ?? '待定'}（${t.pointsPerSet}分・${t.bestOf === 3 ? '三戰兩勝' : '一局'}）`;
+      playBtn.classList.remove('hidden');
+    }
+
+    const roundsHtml: string[] = [];
+    for (let r = 0; r < t.totalRounds; r++) {
+      const rMatches = t.matches.filter((m) => m.round === r).sort((a, b) => a.slot - b.slot);
+      roundsHtml.push(`
+        <div class="bracket-round-col">
+          <div class="bracket-round-title">${getRoundLabelZh(r, t.totalRounds)}</div>
+          ${rMatches.map((m) => {
+            const aWin = m.winnerId && m.entrantA && m.winnerId === m.entrantA.id;
+            const bWin = m.winnerId && m.entrantB && m.winnerId === m.entrantB.id;
+            const isPlayerMatch = Boolean(m.entrantA?.isPlayer || m.entrantB?.isPlayer);
+            return `
+              <div class="bracket-match-card ${isPlayerMatch ? 'player-match' : ''}">
+                <div class="bm-row ${m.entrantA?.isPlayer ? 'is-player' : ''} ${aWin ? 'winner' : ''}">
+                  <span>${m.entrantA?.name ?? '待定'}</span>
+                </div>
+                <div class="bm-row ${m.entrantB?.isPlayer ? 'is-player' : ''} ${bWin ? 'winner' : ''}">
+                  <span>${m.entrantB?.name ?? '待定'}</span>
+                </div>
+                <div class="bm-score">${m.scoreText || (m.simulated ? '模擬' : isPlayerMatch ? '待戰' : '未開始')}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `);
+    }
+    this.root.querySelector('#bracket-rounds')!.innerHTML = roundsHtml.join('');
+    this.bracketModalEl.classList.remove('hidden');
+  }
+
   public showSetBreak(summary: SetSummary | null): void {
     if (!summary) {
       this.setBreakModalEl.classList.add('hidden');
@@ -2282,6 +2381,9 @@ export class UIManager {
     } else {
       this.trainWeaknessBtnEl.classList.add('hidden');
     }
+
+    const vbBtn = this.root.querySelector('#btn-view-bracket');
+    if (vbBtn) vbBtn.classList.toggle('hidden', !this.engine.careerData.activeTournament);
 
     this.drawCourtHeatmap();
     this.analyticsModalEl.classList.remove('hidden');

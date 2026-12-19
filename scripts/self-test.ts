@@ -6,6 +6,12 @@ import { ShuttlePhysics } from '../src/physics/ShuttlePhysics';
 import { ShotSystem } from '../src/game/ShotSystem';
 import { AIDifficulty, BadmintonAI, DIFFICULTY_LABELS_ZH } from '../src/game/BadmintonAI';
 import { CAREER_TIERS, DEFAULT_APPEARANCE, createDefaultCareerProgress } from '../src/game/CareerSystem';
+import {
+  createTournament,
+  getDifficultyForRound,
+  getNextPlayerMatch,
+  recordPlayerMatchResult,
+} from '../src/game/TournamentSystem';
 import { MatchManager, analyzeMatchLosses } from '../src/game/MatchManager';
 import { SaveManager, computeMatchRewards } from '../src/storage/SaveManager';
 import { InterceptPlanner } from '../src/game/InterceptPlanner';
@@ -2613,4 +2619,34 @@ console.log('\n[Test 32] Career Profile, 4 Original Tiers & Left-Hand Mirroring:
   }
 }
 console.log('  - 4 original tiers, left-hand FH/BH mirroring & legacy career/appearance migration (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 33: 8/16-Player Single-Elimination Tournament & AI Simulation
+// ---------------------------------------------------------------------------
+console.log('\n[Test 33] 8/16-Player Tournament Brackets & AI Match Simulation:');
+{
+  const t8 = createTournament({ tierId: 'community', size: 8, playerName: '挑戰者', playerRating: 76, seed: 42 });
+  assert(t8.totalRounds === 3 && t8.matches.length === 7, `8-player bracket must have 3 rounds & 7 matches, got ${t8.totalRounds}/${t8.matches.length}`);
+  const diffOrder: Record<string, number> = { amateur: 0, club: 1, pro: 2 };
+  const d0 = getDifficultyForRound('regional', 0, 3);
+  const d1 = getDifficultyForRound('regional', 1, 3);
+  const d2 = getDifficultyForRound('regional', 2, 3);
+  assert(diffOrder[d0] <= diffOrder[d1] && diffOrder[d1] <= diffOrder[d2], 'Round difficulty must not decrease');
+
+  // Win all 3 rounds to become Champion
+  for (let r = 0; r < 3; r++) {
+    assert(getNextPlayerMatch(t8) !== null, `Round ${r} must have a pending player match`);
+    recordPlayerMatchResult(t8, true, '11-6', 100 + r);
+    const simulatedInRound = t8.matches.filter((m) => m.round === r && m.simulated);
+    assert(simulatedInRound.every((m) => Boolean(m.winnerId && m.scoreText)), `All AI matches in round ${r} must be simulated`);
+  }
+  assert(t8.status === 'CHAMPION' && t8.pointsAwarded === 120, `Expected CHAMPION with 120 pts, got ${t8.status}/${t8.pointsAwarded}`);
+
+  // 16-player national tournament, eliminated in round 0
+  const t16 = createTournament({ tierId: 'national', size: 16, playerName: '挑戰者', playerRating: 80, seed: 99 });
+  assert(t16.totalRounds === 4 && t16.matches.length === 15, '16-player bracket must have 4 rounds & 15 matches');
+  recordPlayerMatchResult(t16, false, '11-15, 9-15', 200);
+  assert(t16.status === 'ELIMINATED' && t16.pointsAwarded === 60, `Expected ELIMINATED with 60 pts, got ${t16.status}/${t16.pointsAwarded}`);
+}
+console.log('  - 8/16 brackets, AI simulation, escalating difficulty & placement points verified (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

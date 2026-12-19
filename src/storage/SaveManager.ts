@@ -6,6 +6,7 @@ import {
   PlayerAppearance,
   createDefaultCareerProgress,
 } from '../game/CareerSystem';
+import { TournamentState } from '../game/TournamentSystem';
 import { ArenaThemeId } from '../scene/ArenaScene';
 import { CameraPreset } from '../scene/CameraRig';
 
@@ -52,6 +53,7 @@ export interface CareerSaveData {
   coins?: number;
   career?: CareerProgress;
   appearance?: PlayerAppearance;
+  activeTournament?: TournamentState | null;
 }
 
 export function computeMatchRewards(
@@ -125,6 +127,7 @@ export function createDefaultSave(): CareerSaveData {
     coins: 0,
     career: createDefaultCareerProgress(),
     appearance: { ...DEFAULT_APPEARANCE },
+    activeTournament: null,
   };
 }
 
@@ -242,6 +245,9 @@ export class SaveManager {
           shoeHex: newest.appearance.shoeHex || DEFAULT_APPEARANCE.shoeHex,
           headbandHex: newest.appearance.headbandHex || DEFAULT_APPEARANCE.headbandHex,
         };
+      }
+      if (newest.activeTournament === undefined) {
+        newest.activeTournament = null;
       }
       return newest;
     }

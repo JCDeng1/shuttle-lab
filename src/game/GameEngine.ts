@@ -22,11 +22,20 @@ import {
   getRadarStats,
 } from './AthleteProfile';
 import {
+  CAREER_TIERS,
+  CareerTierId,
   DEFAULT_APPEARANCE,
   DominantHand,
   PlayerAppearance,
   createDefaultCareerProgress,
+  getCareerTier,
 } from './CareerSystem';
+import {
+  TournamentState,
+  createTournament,
+  getNextPlayerMatch,
+  recordPlayerMatchResult,
+} from './TournamentSystem';
 import { HitAuthorityArbiter } from '../network/SyncProtocol';
 import { CareerSaveData, SaveManager, computeMatchRewards } from '../storage/SaveManager';
 import { HawkEyeSystem, HawkEyeVerdict } from './HawkEyeSystem';
@@ -115,6 +124,7 @@ export class GameEngine {
   public readonly arbiter = new HitAuthorityArbiter();
   public careerData: CareerSaveData;
   public lastMatchRewards: { xp: number; coins: number } | null = null;
+  public tournamentMatchActive = false;
 
   private playerRig: HumanRig;
   private aiRig: HumanRig;
@@ -508,6 +518,37 @@ export class GameEngine {
     this.careerData.career.dominantHand = hand;
     this.careerData.career.created = true;
     this.saveManager.save(this.careerData);
+  }
+
+  public startTournament(tierId: CareerTierId, sizeOverride?: 8 | 16): TournamentState {
+    const stats = this.careerData.stats;
+    const avgRating = Math.round((stats.power + stats.control + stats.footwork + stats.stamina) / 4);
+    const t = createTournament({
+      tierId,
+      size: sizeOverride,
+      playerName: this.careerData.playerName,
+      playerRating: avgRating,
+    });
+    this.careerData.activeTournament = t;
+    this.saveManager.save(this.careerData);
+    return t;
+  }
+
+  public playNextTournamentMatch(): boolean {
+    const t = this.careerData.activeTournament;
+    if (!t || t.status !== 'IN_PROGRESS') return false;
+    const nextMatch = getNextPlayerMatch(t);
+    if (!nextMatch || !nextMatch.entrantA || !nextMatch.entrantB) return false;
+    const opp = nextMatch.entrantA.isPlayer ? nextMatch.entrantB : nextMatch.entrantA;
+    const rival = RIVALS.find((r) => r.id === opp.rivalId) ?? RIVALS[0];
+    this.ai.rival = { ...rival, name: opp.name, region: opp.region };
+    this.setArenaTheme(t.arenaTheme as ArenaThemeId);
+    this.tournamentMatchActive = true;
+    this.startGame('pro21', nextMatch.difficulty, 'mixed', {
+      pointsPerSet: t.pointsPerSet,
+      bestOf: t.bestOf,
+    });
+    return true;
   }
 
   public setArenaTheme(id: ArenaThemeId): void {
@@ -1448,6 +1489,29 @@ export class GameEngine {
         const hist = Array.isArray(this.careerData.recentResults) ? [...this.careerData.recentResults] : [];
         hist.push(won ? 'W' : 'L');
         this.careerData.recentResults = hist.slice(-5);
+
+        // Update active tournament bracket & career tier unlocks
+        if (this.tournamentMatchActive && this.careerData.activeTournament) {
+          const scoreStr = this.match.setHistory.length > 0
+            ? this.match.setHistory.map((s) => `${s.playerScore}-${s.aiScore}`).join(', ')
+            : `${this.match.playerScore}-${this.match.aiScore}`;
+          const updated = recordPlayerMatchResult(this.careerData.activeTournament, won, scoreStr);
+          this.careerData.activeTournament = updated;
+          if (!this.careerData.career) this.careerData.career = createDefaultCareerProgress();
+          if (updated.status !== 'IN_PROGRESS') {
+            this.careerData.career.rankingPoints += updated.pointsAwarded;
+            if (updated.status === 'CHAMPION') {
+              const tIdx = CAREER_TIERS.findIndex((x) => x.id === updated.tierId);
+              const tier = getCareerTier(updated.tierId);
+              this.careerData.career.titlesWon[tier.id] = (this.careerData.career.titlesWon[tier.id] ?? 0) + 1;
+              if (tIdx >= 0 && tIdx + 1 > this.careerData.career.unlockedTierIndex) {
+                this.careerData.career.unlockedTierIndex = Math.min(CAREER_TIERS.length - 1, tIdx + 1);
+              }
+            }
+          }
+          this.tournamentMatchActive = false;
+        }
+
         this.careerData.fatigue = Math.min(100, this.careerData.fatigue + (this.match.mode === 'pro21' ? 22 : 12));
         this.saveManager.save(this.careerData);
       } else {

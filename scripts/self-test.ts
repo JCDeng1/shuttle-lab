@@ -58,6 +58,14 @@ import {
   isValidScorePayload,
   validateShotEvent,
 } from '../server/src/protocol';
+import {
+  FeederPattern,
+  computeFeederFeed,
+  createDefaultTrainingRecords,
+  generateFootworkSequence,
+  getFeederIntervalSec,
+  updateTrainingRecords,
+} from '../src/game/TrainingSystem';
 import { ShotIntent } from '../src/game/InputController';
 import { ARENA_THEMES, ArenaThemeId } from '../src/scene/ArenaScene';
 import { CameraPreset, CameraRig } from '../src/scene/CameraRig';
@@ -2982,4 +2990,38 @@ console.log('\n[Test 40] Online Server URL Setting Default & v3->v4 Preservation
   }
 }
 console.log('  - onlineServerUrl default (ws://localhost:8787), migration & persistence (PASSED)');
+
+// TEST 41: Training Modes (Feeder, Footwork Timer, Smash Challenge) & Best Records
+console.log('\n[Test 41] Training Modes (Feeder, Footwork, Smash Challenge) & Best Records:');
+{
+  const patterns: FeederPattern[] = ['clear', 'smash', 'net', 'drive', 'mixed'];
+  for (const p of patterns) {
+    for (let i = 0; i < 6; i++) {
+      const f = computeFeederFeed(p, 'normal', i);
+      assert(f.targetZ > 0.8 && f.targetZ < 6.7, `Feeder targetZ OOB for ${p}: ${f.targetZ}`);
+      assert(Math.abs(f.targetX) < 2.6, `Feeder targetX OOB for ${p}: ${f.targetX}`);
+    }
+  }
+  assert(
+    getFeederIntervalSec('slow') > getFeederIntervalSec('normal') &&
+      getFeederIntervalSec('normal') > getFeederIntervalSec('fast'),
+    'Feeder interval ordering invalid'
+  );
+
+  const seq = generateFootworkSequence(8, 123456);
+  assert(seq.length === 8, `Expected 8 footwork targets, got ${seq.length}`);
+  for (let i = 0; i < seq.length; i++) {
+    assert(Math.abs(seq[i].x) <= 2.2 && seq[i].z >= 1.15 && seq[i].z <= 5.65, 'Footwork target OOB');
+    if (i > 0) assert(seq[i].labelZh !== seq[i - 1].labelZh, 'Adjacent footwork targets repeated');
+  }
+
+  let recs = createDefaultTrainingRecords();
+  let r1 = updateTrainingRecords(recs, { feederScore: 120, footworkTimeSec: 18.4, smashKmh: 312 });
+  assert(r1.isNewBest && r1.records.feederBestScore === 120 && r1.records.footworkBestTimeSec === 18.4 && r1.records.smashBestKmh === 312, 'Initial best records failed');
+  let r2 = updateTrainingRecords(r1.records, { feederScore: 80, footworkTimeSec: 21.0, smashKmh: 280 });
+  assert(!r2.isNewBest && r2.records.feederBestScore === 120 && r2.records.footworkBestTimeSec === 18.4 && r2.records.smashBestKmh === 312, 'Worse scores must not overwrite best');
+  let r3 = updateTrainingRecords(r2.records, { footworkTimeSec: 14.2 });
+  assert(r3.isNewBest && r3.records.footworkBestTimeSec === 14.2, 'Faster footwork time must update best');
+}
+console.log('  - 5 feeder patterns, 8-point footwork & best records verified (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

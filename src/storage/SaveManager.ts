@@ -14,6 +14,7 @@ import {
 } from '../game/CareerSystem';
 import { DEFAULT_OWNED_COSMETICS } from '../game/CosmeticShop';
 import { TournamentState } from '../game/TournamentSystem';
+import { TrainingRecords, createDefaultTrainingRecords } from '../game/TrainingSystem';
 import { ArenaThemeId } from '../scene/ArenaScene';
 import { CameraPreset } from '../scene/CameraRig';
 
@@ -65,6 +66,7 @@ export interface CareerSaveData {
   appearance?: PlayerAppearance;
   ownedCosmetics?: string[];
   activeTournament?: TournamentState | null;
+  trainingRecords?: TrainingRecords;
 }
 
 export function computeMatchRewards(
@@ -141,6 +143,7 @@ export function createDefaultSave(): CareerSaveData {
     appearance: { ...DEFAULT_APPEARANCE },
     ownedCosmetics: [...DEFAULT_OWNED_COSMETICS],
     activeTournament: null,
+    trainingRecords: createDefaultTrainingRecords(),
   };
 }
 
@@ -254,6 +257,18 @@ export function migrateSaveData(raw: unknown): CareerSaveData | null {
   }
   if (newest.activeTournament === undefined) {
     newest.activeTournament = null;
+  }
+  if (!newest.trainingRecords || typeof newest.trainingRecords !== 'object') {
+    newest.trainingRecords = createDefaultTrainingRecords();
+  } else {
+    const def = createDefaultTrainingRecords();
+    const tr = newest.trainingRecords;
+    newest.trainingRecords = {
+      feederBestScore: typeof tr.feederBestScore === 'number' && Number.isFinite(tr.feederBestScore) ? tr.feederBestScore : def.feederBestScore,
+      footworkBestTimeSec: typeof tr.footworkBestTimeSec === 'number' && Number.isFinite(tr.footworkBestTimeSec) && tr.footworkBestTimeSec > 0 ? tr.footworkBestTimeSec : null,
+      footworkBestScore: typeof tr.footworkBestScore === 'number' && Number.isFinite(tr.footworkBestScore) ? tr.footworkBestScore : def.footworkBestScore,
+      smashBestKmh: typeof tr.smashBestKmh === 'number' && Number.isFinite(tr.smashBestKmh) ? tr.smashBestKmh : def.smashBestKmh,
+    };
   }
   return newest;
 }

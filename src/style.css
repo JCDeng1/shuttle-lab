@@ -2462,3 +2462,140 @@ body,
     font-size: 12px;
   }
 }
+
+/* Round 14: Training Hub Cards & Active Training HUD */
+.training-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.training-mode-card {
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.tm-best {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde047;
+  white-space: nowrap;
+}
+
+.tm-desc {
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.4;
+  flex: 1;
+}
+
+.tm-launch-btn {
+  padding: 9px 12px;
+  font-size: 14px;
+  margin-top: 2px;
+}
+
+.tm-sub-btn {
+  min-height: 36px;
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #e0f2fe;
+  background: rgba(14, 165, 233, 0.16);
+}
+
+.training-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.training-hud-card {
+  position: absolute;
+  top: max(60px, calc(env(safe-area-inset-top, 0px) + 52px));
+  right: max(14px, calc(env(safe-area-inset-right, 0px) + 10px));
+  z-index: 26;
+  width: min(264px, calc(100vw - 28px));
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(8, 16, 30, 0.86);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.thud-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.thud-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.thud-badge {
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #facc15;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.thud-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  text-align: center;
+}
+
+.thud-metrics small {
+  display: block;
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.thud-metrics b {
+  font-size: 13px;
+  color: #fde047;
+  font-variant-numeric: tabular-nums;
+}
+
+.thud-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+@media (max-width: 620px) {
+  .training-hud-card {
+    top: max(198px, calc(env(safe-area-inset-top, 0px) + 188px));
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(300px, calc(100vw - 24px));
+  }
+}

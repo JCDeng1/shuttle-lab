@@ -112,6 +112,11 @@ export class ArenaScene {
   private hawkEyeRing!: THREE.Mesh;
   private hawkEyeBeam!: THREE.Mesh;
 
+  // Footwork training 3D target beacon
+  private footworkTargetGroup = new THREE.Group();
+  private footworkRingMesh!: THREE.Mesh;
+  private footworkPulseTime = 0;
+
   // Courtside props groups for visual end-swap on set breaks / Set 3 interval
   private umpireGroup = new THREE.Group();
   private caddyGroup = new THREE.Group();
@@ -182,6 +187,7 @@ export class ArenaScene {
     this.trajectoryLine = this.buildTrajectoryLine();
     this.impactRing = this.buildImpactRing();
     this.buildHawkEyeMarkers();
+    this.buildFootworkTarget();
   }
 
   private buildLighting(): void {
@@ -1187,6 +1193,12 @@ export class ArenaScene {
       this.spectatorHeadMesh.instanceMatrix.needsUpdate = true;
     }
 
+    if (this.footworkTargetGroup.visible) {
+      this.footworkPulseTime += dt;
+      const pulse = 1.0 + Math.sin(this.footworkPulseTime * 6.5) * 0.14;
+      this.footworkRingMesh.scale.set(pulse, pulse, 1);
+    }
+
     if (!this.impactState.active) return;
     this.impactState.time += dt;
     const norm = this.impactState.time / 0.22;
@@ -1386,6 +1398,54 @@ export class ArenaScene {
     this.courtMatMaterial.map = this.createCourtTexture(9.2, 16.6, spec.courtColor, spec.surroundColor);
     this.courtMatMaterial.needsUpdate = true;
     oldMap?.dispose();
+  }
+
+  private buildFootworkTarget(): void {
+    const ringGeo = new THREE.RingGeometry(0.36, 0.56, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    this.footworkRingMesh = new THREE.Mesh(ringGeo, ringMat);
+    this.footworkRingMesh.position.y = 0.024;
+
+    const diskGeo = new THREE.CircleGeometry(0.34, 24);
+    diskGeo.rotateX(-Math.PI / 2);
+    const diskMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    const disk = new THREE.Mesh(diskGeo, diskMat);
+    disk.position.y = 0.02;
+
+    const pillarGeo = new THREE.CylinderGeometry(0.18, 0.34, 1.35, 16, 1, true);
+    const pillarMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.18,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const pillar = new THREE.Mesh(pillarGeo, pillarMat);
+    pillar.position.y = 0.68;
+
+    this.footworkTargetGroup.add(this.footworkRingMesh, disk, pillar);
+    this.footworkTargetGroup.visible = false;
+    this.scene.add(this.footworkTargetGroup);
+  }
+
+  public setFootworkTarget(visible: boolean, x = 0, z = 3.0): void {
+    this.footworkTargetGroup.visible = visible;
+    if (visible) {
+      this.footworkTargetGroup.position.set(x, 0, z);
+      this.footworkPulseTime = 0;
+    }
   }
 
   public setEndsSwapped(swapped: boolean): void {

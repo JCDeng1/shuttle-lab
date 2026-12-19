@@ -35,6 +35,14 @@ import {
 } from '../game/GameEngine';
 import { ControlScheme, ShotIntent } from '../game/InputController';
 import { DRILL_LABELS_ZH, GameMode, SetSummary, TrainingDrill, analyzeMatchLosses } from '../game/MatchManager';
+import {
+  FEEDER_PATTERN_LABELS,
+  FEEDER_SPEED_LABELS,
+  FeederPattern,
+  FeederSpeed,
+  TrainingHudState,
+  createDefaultTrainingRecords,
+} from '../game/TrainingSystem';
 import { exportSaveJson } from '../storage/SaveManager';
 import {
   DEFAULT_ONLINE_SERVER_URL,
@@ -68,6 +76,9 @@ export class UIManager {
   private onlineCountdownTimer: number | null = null;
   private onlinePingBadgeEl!: HTMLElement;
   private onlineReconnectBannerEl!: HTMLElement;
+  private trainingHudCardEl!: HTMLElement;
+  private selectedFeederPattern: FeederPattern = 'clear';
+  private selectedFeederSpeed: FeederSpeed = 'normal';
 
   // Cached DOM references
   private scoreboardEl!: HTMLElement;
@@ -186,6 +197,7 @@ export class UIManager {
     this.renderShell();
     this.renderControlsLegend();
     this.renderCareerPanel();
+    this.renderTrainingPanel();
     this.wireOnlineLobbyCallbacks();
     this.renderOnlinePanel();
     this.bindEvents();
@@ -458,22 +470,8 @@ export class UIManager {
             <!-- Panel 3: Tournament Launcher & Bracket -->
             <div id="tab-tournament-panel" class="hidden"></div>
 
-            <!-- Panel 4: Training & Action Lab -->
-            <div id="tab-training-panel" class="hidden">
-              <div class="hub-info-card">
-                <b>動作實驗室與實戰訓練</b>
-                <p>觀察揮拍生物力學、慢動作分解，或進行四點拉吊練習。更多專項訓練將於下一輪擴充。</p>
-              </div>
-              <div class="option-group" id="drill-group">
-                <span class="option-label">選擇訓練項目</span>
-                <div class="segmented" id="drill-seg" style="grid-template-columns:repeat(2,1fr);">
-                  <button class="seg-btn selected" data-drill="mixed">實戰：全場四點拉吊</button>
-                  <button class="seg-btn" data-drill="clear_smash">實戰：高遠 / 跳殺</button>
-                  <button class="seg-btn" data-drill="showcase_jump_smash">示範：剪刀腳跳殺</button>
-                  <button class="seg-btn" data-drill="showcase_net_lunge">示範：網前跨步配重</button>
-                </div>
-              </div>
-            </div>
+            <!-- Panel 4: Training Hub (Feeder, Footwork, Smash Challenge, Action Lab) -->
+            <div id="tab-training-panel" class="training-panel hidden"></div>
 
             <!-- Panel 5: Online Room-Code PvP Lobby -->
             <div id="tab-online-panel" class="online-panel hidden"></div>
@@ -601,6 +599,7 @@ export class UIManager {
 
       <!-- Tournament Bracket Modal (8 / 16 Single-Elimination) -->
       <div id="online-reconnect-banner" class="online-reconnect-banner hidden"></div>
+      <div id="training-hud-card" class="training-hud-card interactive hidden"></div>
       <div id="bracket-modal" class="modal-backdrop interactive hidden">
         <div class="modal-card bracket-modal-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -803,6 +802,7 @@ export class UIManager {
     this.bracketModalEl = this.root.querySelector('#bracket-modal')!;
     this.onlinePingBadgeEl = this.root.querySelector('#online-ping-badge')!;
     this.onlineReconnectBannerEl = this.root.querySelector('#online-reconnect-banner')!;
+    this.trainingHudCardEl = this.root.querySelector('#training-hud-card')!;
     this.diagHeadlineEl = this.root.querySelector('#diag-headline')!;
     this.diagAdviceEl = this.root.querySelector('#diag-advice')!;
     this.trainWeaknessBtnEl = this.root.querySelector('#btn-train-weakness')!;
@@ -1434,6 +1434,138 @@ export class UIManager {
     this.onlineReconnectBannerEl.classList.remove('hidden');
   }
 
+  private renderTrainingPanel(): void {
+    const panel = this.root.querySelector('#tab-training-panel');
+    if (!panel) return;
+    const recs = this.engine.careerData.trainingRecords ?? createDefaultTrainingRecords();
+    const patterns: FeederPattern[] = ['clear', 'smash', 'net', 'drive', 'mixed'];
+    const speeds: FeederSpeed[] = ['slow', 'normal', 'fast'];
+    const fwBest = recs.footworkBestTimeSec !== null ? `${recs.footworkBestTimeSec.toFixed(1)}s` : '--';
+
+    panel.innerHTML = `
+      <div class="training-mode-card">
+        <div class="tm-head">
+          <b>🎾 發球機練習</b>
+          <span class="tm-best">最佳 ${recs.feederBestScore} 分</span>
+        </div>
+        <div class="segmented" style="grid-template-columns:repeat(5,1fr);">
+          ${patterns.map((p) => `<button type="button" class="seg-btn ${this.selectedFeederPattern === p ? 'selected' : ''}" data-fp="${p}">${FEEDER_PATTERN_LABELS[p]}</button>`).join('')}
+        </div>
+        <div class="segmented" style="grid-template-columns:repeat(3,1fr);margin-top:6px;">
+          ${speeds.map((s) => `<button type="button" class="seg-btn ${this.selectedFeederSpeed === s ? 'selected' : ''}" data-fs="${s}">${FEEDER_SPEED_LABELS[s]}</button>`).join('')}
+        </div>
+        <button id="btn-launch-feeder" type="button" class="primary-btn tm-launch-btn">開始發球機練習</button>
+      </div>
+
+      <div class="training-pair-grid">
+        <div class="training-mode-card">
+          <div class="tm-head">
+            <b>👟 步法計時</b>
+            <span class="tm-best">最佳 ${fwBest}</span>
+          </div>
+          <p class="tm-desc">依序跑過 8 個場上光柱目標點（支援鍵盤／搖桿／觸控小地圖）。</p>
+          <button id="btn-launch-footwork" type="button" class="mini-btn tm-sub-btn">開始計時</button>
+        </div>
+        <div class="training-mode-card">
+          <div class="tm-head">
+            <b>⚡ 殺球測速</b>
+            <span class="tm-best">${recs.smashBestKmh} km/h</span>
+          </div>
+          <p class="tm-desc">連續高遠餵球到後場甜區，挑戰你的最高殺球時速！</p>
+          <button id="btn-launch-smash" type="button" class="mini-btn tm-sub-btn">開始測速</button>
+        </div>
+      </div>
+
+      <div class="training-mode-card">
+        <div class="tm-head"><b>🔬 動作實驗室（分解與示範）</b></div>
+        <div class="segmented" style="grid-template-columns:repeat(2,1fr);margin-top:4px;">
+          <button type="button" class="seg-btn" data-lab-start="mixed">實戰：四點拉吊</button>
+          <button type="button" class="seg-btn" data-lab-start="clear_smash">實戰：高遠 / 跳殺</button>
+          <button type="button" class="seg-btn" data-lab-start="showcase_jump_smash">示範：剪刀腳跳殺</button>
+          <button type="button" class="seg-btn" data-lab-start="showcase_net_lunge">示範：網前跨步</button>
+        </div>
+      </div>
+    `;
+
+    panel.querySelectorAll('[data-fp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedFeederPattern = (btn as HTMLElement).dataset.fp as FeederPattern;
+        this.renderTrainingPanel();
+      });
+    });
+    panel.querySelectorAll('[data-fs]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedFeederSpeed = (btn as HTMLElement).dataset.fs as FeederSpeed;
+        this.renderTrainingPanel();
+      });
+    });
+    panel.querySelector('#btn-launch-feeder')?.addEventListener('click', () => {
+      this.menuModalEl.classList.add('hidden');
+      this.selectedMode = 'training';
+      this.engine.startTrainingSession({
+        mode: 'feeder',
+        feederPattern: this.selectedFeederPattern,
+        feederSpeed: this.selectedFeederSpeed,
+      });
+      this.syncHUDVisibility(true);
+    });
+    panel.querySelector('#btn-launch-footwork')?.addEventListener('click', () => {
+      this.menuModalEl.classList.add('hidden');
+      this.selectedMode = 'training';
+      this.engine.startTrainingSession({ mode: 'footwork' });
+      this.syncHUDVisibility(true);
+    });
+    panel.querySelector('#btn-launch-smash')?.addEventListener('click', () => {
+      this.menuModalEl.classList.add('hidden');
+      this.selectedMode = 'training';
+      this.engine.startTrainingSession({ mode: 'smash_challenge' });
+      this.syncHUDVisibility(true);
+    });
+    panel.querySelectorAll('[data-lab-start]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const drill = (btn as HTMLElement).dataset.labStart as TrainingDrill;
+        this.selectedDrill = drill;
+        this.selectedMode = 'training';
+        this.menuModalEl.classList.add('hidden');
+        this.engine.startTrainingSession({ mode: 'action_lab', drill });
+        this.syncHUDVisibility(true);
+      });
+    });
+  }
+
+  public updateTrainingHud(state: TrainingHudState | null): void {
+    if (!state) {
+      this.trainingHudCardEl.classList.add('hidden');
+      return;
+    }
+    this.trainingHudCardEl.classList.remove('hidden');
+    this.trainingHudCardEl.innerHTML = `
+      <div class="thud-head">
+        <span class="thud-title">${state.titleZh}</span>
+        ${state.isNewBest ? '<span class="thud-badge">NEW BEST</span>' : ''}
+      </div>
+      <div class="thud-metrics">
+        <div><small>${state.primaryLabel}</small><b>${state.primaryValue}</b></div>
+        <div><small>${state.secondaryLabel}</small><b>${state.secondaryValue}</b></div>
+        <div><small>${state.bestLabel}</small><b>${state.bestValue}</b></div>
+      </div>
+      <div class="thud-actions">
+        <button id="btn-training-restart" type="button" class="mini-btn">↻ 重來</button>
+        <button id="btn-training-exit" type="button" class="mini-btn">← 返回選單</button>
+      </div>
+    `;
+    this.trainingHudCardEl.querySelector('#btn-training-restart')?.addEventListener('click', () => {
+      this.engine.restartCurrentTraining();
+    });
+    this.trainingHudCardEl.querySelector('#btn-training-exit')?.addEventListener('click', () => {
+      this.trainingHudCardEl.classList.add('hidden');
+      this.syncHUDVisibility(false);
+      this.engine.returnToMenu();
+      this.renderTrainingPanel();
+      this.menuModalEl.classList.remove('hidden');
+    });
+  }
+
   private bindEvents(): void {
     // 6-Entry Main Menu Hub Navigation
     const navButtons = {
@@ -1463,8 +1595,8 @@ export class UIManager {
         startBtn.classList.remove('hidden');
       } else if (key === 'training') {
         this.selectedMode = 'training';
-        startBtn.textContent = '開始動作訓練';
-        startBtn.classList.remove('hidden');
+        startBtn.classList.add('hidden');
+        this.renderTrainingPanel();
       } else {
         startBtn.classList.add('hidden');
       }
@@ -2430,6 +2562,10 @@ export class UIManager {
 
     if (playing) {
       const m = this.engine.match;
+      this.labToolbarEl.classList.toggle(
+        'hidden',
+        m.mode !== 'training' || this.engine.trainingMode !== 'action_lab'
+      );
       this.modeLabelEl.textContent =
         m.mode === 'training'
           ? '動作實驗室'

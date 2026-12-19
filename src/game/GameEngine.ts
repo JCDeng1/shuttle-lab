@@ -57,6 +57,20 @@ import { RemoteInterpolator } from '../network/RemoteInterpolator';
 import { CareerSaveData, SaveManager, computeMatchRewards, importSaveJson } from '../storage/SaveManager';
 import { HawkEyeSystem, HawkEyeVerdict } from './HawkEyeSystem';
 import { GameMode, MatchFormatOptions, MatchManager, SetSummary, TrainingDrill } from './MatchManager';
+import {
+  FEEDER_PATTERN_LABELS,
+  FEEDER_SPEED_LABELS,
+  FeederPattern,
+  FeederSpeed,
+  FootworkTarget,
+  TrainingHudState,
+  TrainingModeType,
+  computeFeederFeed,
+  createDefaultTrainingRecords,
+  generateFootworkSequence,
+  getFeederIntervalSec,
+  updateTrainingRecords,
+} from './TrainingSystem';
 
 export type EnginePhase =
   | 'MENU_DEMO'
@@ -128,6 +142,7 @@ export interface EngineCallbacks {
   onCommentary?: (text: string) => void;
   onOnlineLatency?: (selfRttMs: number, opponentRttMs: number) => void;
   onOnlineBanner?: (text: string | null) => void;
+  onTrainingHudUpdate?: (state: TrainingHudState | null) => void;
 }
 
 export class GameEngine {
@@ -151,6 +166,21 @@ export class GameEngine {
   public careerData: CareerSaveData;
   public lastMatchRewards: { xp: number; coins: number; leveledUpTo?: number } | null = null;
   public tournamentMatchActive = false;
+
+  // Extended Round 14 Training modes state
+  public trainingMode: TrainingModeType = 'action_lab';
+  public feederPattern: FeederPattern = 'clear';
+  public feederSpeed: FeederSpeed = 'normal';
+  private feederSeq = 0;
+  private feederScore = 0;
+  private feederStreak = 0;
+  private footworkSeq: FootworkTarget[] = [];
+  private footworkIdx = 0;
+  private footworkElapsedSec = 0;
+  private footworkDone = false;
+  private smashPeakKmh = 0;
+  private smashCount = 0;
+  private trainingNewBest = false;
 
   private playerRig: HumanRig;
   private aiRig: HumanRig;
@@ -836,6 +866,8 @@ export class GameEngine {
     this.activeChallengeReplay = null;
     this.pendingPointData = null;
     this.callbacks.onSetBreak?.(null);
+    this.callbacks.onTrainingHudUpdate?.(null);
+    this.arena.setFootworkTarget(false);
     this.sound.setMatchBgmActive(true);
     this.beginServe();
     this.callbacks.onScoreChange?.();
@@ -1161,7 +1193,9 @@ export class GameEngine {
     this.setOrbitInspection(false);
     this.playerAnim.stopShowcaseLoop();
     this.arena.showHawkEyeMarker(false);
+    this.arena.setFootworkTarget(false);
     this.arena.setEndsSwapped(false);
+    this.callbacks.onTrainingHudUpdate?.(null);
     this.cameraRig.stopHawkEyeFocus();
     this.clearChallengeOffer();
     this.activeChallengeReplay = null;
@@ -1232,6 +1266,92 @@ export class GameEngine {
     );
   }
 
+  public startTrainingSession(opts: {
+    mode: TrainingModeType;
+    feederPattern?: FeederPattern;
+    feederSpeed?: FeederSpeed;
+    drill?: TrainingDrill;
+  }): void {
+    this.trainingMode = opts.mode;
+    if (opts.feederPattern) this.feederPattern = opts.feederPattern;
+    if (opts.feederSpeed) this.feederSpeed = opts.feederSpeed;
+    this.feederSeq = 0;
+    this.feederScore = 0;
+    this.feederStreak = 0;
+    this.smashPeakKmh = 0;
+    this.smashCount = 0;
+    this.trainingNewBest = false;
+    this.footworkElapsedSec = 0;
+    this.footworkIdx = 0;
+    this.footworkDone = false;
+    this.footworkSeq = opts.mode === 'footwork' ? generateFootworkSequence(8) : [];
+
+    const drill: TrainingDrill = opts.drill ?? (opts.mode === 'smash_challenge' ? 'clear_smash' : 'mixed');
+    this.startGame('training', 'club', drill);
+    if (opts.mode === 'footwork' && this.footworkSeq.length > 0) {
+      const t = this.footworkSeq[0];
+      this.shuttle.active = false;
+      this.arena.setFootworkTarget(true, t.x, t.z);
+    }
+    this.emitTrainingHud();
+  }
+
+  public restartCurrentTraining(): void {
+    this.startTrainingSession({
+      mode: this.trainingMode,
+      feederPattern: this.feederPattern,
+      feederSpeed: this.feederSpeed,
+      drill: this.match.drill,
+    });
+  }
+
+  private emitTrainingHud(): void {
+    if (this.match.mode !== 'training' || this.trainingMode === 'action_lab') {
+      this.callbacks.onTrainingHudUpdate?.(null);
+      return;
+    }
+    const recs = this.careerData.trainingRecords ?? createDefaultTrainingRecords();
+    if (this.trainingMode === 'feeder') {
+      this.callbacks.onTrainingHudUpdate?.({
+        mode: 'feeder',
+        titleZh: `發球機 · ${FEEDER_PATTERN_LABELS[this.feederPattern]} · ${FEEDER_SPEED_LABELS[this.feederSpeed]}`,
+        primaryLabel: '得分',
+        primaryValue: String(this.feederScore),
+        secondaryLabel: '連擊',
+        secondaryValue: `${this.feederStreak} 拍`,
+        bestLabel: '最佳紀錄',
+        bestValue: `${recs.feederBestScore} 分`,
+        isNewBest: this.trainingNewBest,
+      });
+    } else if (this.trainingMode === 'footwork') {
+      const bestStr = recs.footworkBestTimeSec !== null ? `${recs.footworkBestTimeSec.toFixed(1)}s` : '--';
+      this.callbacks.onTrainingHudUpdate?.({
+        mode: 'footwork',
+        titleZh: this.footworkDone ? '8 點步法完成！' : `步法計時 · ${this.footworkSeq[this.footworkIdx]?.labelZh ?? ''}`,
+        primaryLabel: '用時',
+        primaryValue: `${this.footworkElapsedSec.toFixed(1)}s`,
+        secondaryLabel: '進度',
+        secondaryValue: `${Math.min(this.footworkIdx, this.footworkSeq.length)} / ${this.footworkSeq.length}`,
+        bestLabel: '最佳時間',
+        bestValue: bestStr,
+        completed: this.footworkDone,
+        isNewBest: this.trainingNewBest,
+      });
+    } else if (this.trainingMode === 'smash_challenge') {
+      this.callbacks.onTrainingHudUpdate?.({
+        mode: 'smash_challenge',
+        titleZh: '殺球速度挑戰',
+        primaryLabel: '本次最高',
+        primaryValue: `${this.smashPeakKmh} km/h`,
+        secondaryLabel: '殺球次數',
+        secondaryValue: `${this.smashCount} 球`,
+        bestLabel: '歷史紀錄',
+        bestValue: `${recs.smashBestKmh} km/h`,
+        isNewBest: this.trainingNewBest,
+      });
+    }
+  }
+
   private beginTrainingRound(): void {
     this.input.clearAll();
     this.arena.showHawkEyeMarker(false);
@@ -1251,10 +1371,16 @@ export class GameEngine {
     this.playerAnim.stopShowcaseLoop();
     this.setPhase('RALLY');
 
-    if (this.isShowcaseDrill()) {
+    if (this.trainingMode === 'footwork') {
+      this.shuttle.active = false;
+      if (this.footworkSeq.length === 0) this.footworkSeq = generateFootworkSequence(8);
+      const t = this.footworkSeq[0];
+      this.arena.setFootworkTarget(true, t.x, t.z);
+    } else if (this.trainingMode === 'action_lab' && this.isShowcaseDrill()) {
       this.shuttle.holdAt(new THREE.Vector3(0.15, 2.2, 3.0), -1);
       this.startShowcaseLoopForDrill(this.match.drill);
     } else {
+      this.arena.setFootworkTarget(false);
       this.fireTrainingFeed();
     }
   }
@@ -1284,31 +1410,44 @@ export class GameEngine {
   }
 
   private fireTrainingFeed(): void {
-    const drill = this.match.drill;
-    const origin = new THREE.Vector3((Math.random() - 0.5) * 1.4, 2.0, -4.6);
+    let origin = new THREE.Vector3((Math.random() - 0.5) * 1.4, 2.0, -4.6);
     let shotType: ShotType = 'CLEAR';
     let tx = (Math.random() - 0.5) * 3.8;
     let tz = 5.4;
 
-    if (drill === 'clear_smash') {
+    if (this.trainingMode === 'feeder') {
+      const feed = computeFeederFeed(this.feederPattern, this.feederSpeed, this.feederSeq++);
+      shotType = feed.shotType;
+      origin.set(feed.origin[0], feed.origin[1], feed.origin[2]);
+      tx = feed.targetX;
+      tz = feed.targetZ;
+    } else if (this.trainingMode === 'smash_challenge') {
       shotType = 'LIFT';
-      tx = (Math.random() - 0.5) * 3.4;
-      tz = 4.6 + Math.random() * 1.4;
-    } else if (drill === 'net_play') {
-      origin.set((Math.random() - 0.5) * 1.2, 1.3, -1.6);
-      shotType = 'NET_SHOT';
-      tx = (Math.random() - 0.5) * 3.0;
-      tz = 0.95 + Math.random() * 0.65;
-    } else if (drill === 'backhand') {
-      shotType = Math.random() < 0.5 ? 'CLEAR' : 'DRIVE';
-      tx = -1.75 - Math.random() * 0.65; // Player's deep backhand corner
-      tz = 4.4 + Math.random() * 1.6;
+      origin.set((Math.random() - 0.5) * 0.9, 1.5, -2.5);
+      tx = (Math.random() - 0.5) * 1.6;
+      tz = 3.9 + Math.random() * 0.7;
     } else {
-      // Mixed 4-corner drill
-      const corner = Math.floor(Math.random() * 4);
-      tx = corner % 2 === 0 ? -1.85 : 1.85;
-      tz = corner < 2 ? 1.45 : 5.65;
-      shotType = corner < 2 ? 'DROP' : 'CLEAR';
+      const drill = this.match.drill;
+      if (drill === 'clear_smash') {
+        shotType = 'LIFT';
+        tx = (Math.random() - 0.5) * 3.4;
+        tz = 4.6 + Math.random() * 1.4;
+      } else if (drill === 'net_play') {
+        origin.set((Math.random() - 0.5) * 1.2, 1.3, -1.6);
+        shotType = 'NET_SHOT';
+        tx = (Math.random() - 0.5) * 3.0;
+        tz = 0.95 + Math.random() * 0.65;
+      } else if (drill === 'backhand') {
+        shotType = Math.random() < 0.5 ? 'CLEAR' : 'DRIVE';
+        tx = -1.75 - Math.random() * 0.65; // Player's deep backhand corner
+        tz = 4.4 + Math.random() * 1.6;
+      } else {
+        // Mixed 4-corner drill
+        const corner = Math.floor(Math.random() * 4);
+        tx = corner % 2 === 0 ? -1.85 : 1.85;
+        tz = corner < 2 ? 1.45 : 5.65;
+        shotType = corner < 2 ? 'DROP' : 'CLEAR';
+      }
     }
 
     const vel = this.shuttle.solveLaunchVelocity({ shotType, origin, targetX: tx, targetZ: tz });
@@ -1510,6 +1649,20 @@ export class GameEngine {
       this.ai.recordPlayerPattern(resolved.shotType, resolved.targetX, resolved.targetZ);
       this.ai.notifyPlayerHit();
       this.match.recordPlayerShot(resolved.shotType, resolved.speedKmh, resolved.timingGrade === 'PERFECT');
+      if (this.match.mode === 'training' && this.trainingMode === 'smash_challenge' && isSmash) {
+        this.smashCount += 1;
+        if (resolved.speedKmh > this.smashPeakKmh) {
+          this.smashPeakKmh = resolved.speedKmh;
+        }
+        const recs = this.careerData.trainingRecords ?? createDefaultTrainingRecords();
+        const upd = updateTrainingRecords(recs, { smashKmh: resolved.speedKmh });
+        this.careerData.trainingRecords = upd.records;
+        if (upd.isNewBest) {
+          this.trainingNewBest = true;
+          this.saveManager.save(this.careerData);
+        }
+        this.emitTrainingHud();
+      }
     } else {
       const aiCaps = computeDerivedCaps(this.ai.getEffectiveStats(), 0);
       const baseCost =
@@ -1575,6 +1728,35 @@ export class GameEngine {
     }
 
     if (this.match.mode === 'training') {
+      if (this.trainingMode === 'feeder') {
+        const cleanReturn =
+          this.shuttle.lastHitter === 'player' &&
+          z < 0 &&
+          Math.abs(x) <= COURT.SINGLES_HALF_WIDTH + 0.08 &&
+          z >= -COURT.HALF_LENGTH - 0.08;
+        if (cleanReturn) {
+          this.feederStreak += 1;
+          this.feederScore += 10 + Math.min(20, this.feederStreak * 2);
+          const recs = this.careerData.trainingRecords ?? createDefaultTrainingRecords();
+          const upd = updateTrainingRecords(recs, { feederScore: this.feederScore });
+          this.careerData.trainingRecords = upd.records;
+          if (upd.isNewBest) {
+            this.trainingNewBest = true;
+            this.saveManager.save(this.careerData);
+          }
+        } else {
+          this.feederStreak = 0;
+        }
+        this.emitTrainingHud();
+        this.phaseTimer = getFeederIntervalSec(this.feederSpeed);
+        this.launcherTimer = this.phaseTimer;
+        return;
+      }
+      if (this.trainingMode === 'smash_challenge') {
+        this.phaseTimer = 0.8;
+        this.launcherTimer = 0.8;
+        return;
+      }
       this.phaseTimer = 0.75;
       this.launcherTimer = 0.75;
       return;
@@ -2029,7 +2211,10 @@ export class GameEngine {
       const incoming = this.shuttle.active && this.shuttle.vel.z > 0.25;
       let targetX = 0;
       let targetZ = 3.35;
-      if (incoming) {
+      if (this.match.mode === 'training' && this.trainingMode === 'footwork') {
+        targetX = THREE.MathUtils.clamp(this.input.aimTargetX, -COURT.DOUBLES_HALF_WIDTH, COURT.DOUBLES_HALF_WIDTH);
+        targetZ = THREE.MathUtils.clamp(-this.input.aimTargetZ, 0.85, 5.95);
+      } else if (incoming) {
         const pred = this.shuttle.predictTrajectory();
         const plan = InterceptPlanner.planIntercept('player', this.playerPos, maxSpeed, pred);
         const hit = this.swing ? this.swing.point : plan.point;
@@ -2487,7 +2672,35 @@ export class GameEngine {
     } else if (this.phase === 'RALLY') {
       if (this.match.mode === 'tutorial') {
         this.updateTutorialLoop(rawDt);
-      } else if (this.match.mode === 'training' && this.isShowcaseDrill()) {
+      } else if (this.match.mode === 'training' && this.trainingMode === 'footwork') {
+        this.updatePlayerMovement(simDt);
+        if (!this.footworkDone && this.footworkIdx < this.footworkSeq.length) {
+          this.footworkElapsedSec += simDt;
+          const target = this.footworkSeq[this.footworkIdx];
+          const dist = Math.hypot(this.playerPos.x - target.x, this.playerPos.z - target.z);
+          if (dist <= 0.78) {
+            this.sound.playHawkEyeChime(true);
+            this.footworkIdx += 1;
+            if (this.footworkIdx >= this.footworkSeq.length) {
+              this.footworkDone = true;
+              this.arena.setFootworkTarget(false);
+              const score = Math.max(100, Math.round(1000 - this.footworkElapsedSec * 35));
+              const recs = this.careerData.trainingRecords ?? createDefaultTrainingRecords();
+              const upd = updateTrainingRecords(recs, {
+                footworkTimeSec: this.footworkElapsedSec,
+                footworkScore: score,
+              });
+              this.careerData.trainingRecords = upd.records;
+              this.trainingNewBest = upd.isNewBest;
+              this.saveManager.save(this.careerData);
+            } else {
+              const next = this.footworkSeq[this.footworkIdx];
+              this.arena.setFootworkTarget(true, next.x, next.z);
+            }
+          }
+          this.emitTrainingHud();
+        }
+      } else if (this.match.mode === 'training' && this.trainingMode === 'action_lab' && this.isShowcaseDrill()) {
         // Pure biomechanical showcase inspection loop
         this.input.update(rawDt);
         this.playerVel.set(0, 0, 0);

@@ -27,6 +27,7 @@ import {
   DEFAULT_APPEARANCE,
   DominantHand,
   PlayerAppearance,
+  applyExperienceGain,
   createDefaultCareerProgress,
   getCareerTier,
 } from './CareerSystem';
@@ -123,7 +124,7 @@ export class GameEngine {
   public readonly saveManager = new SaveManager();
   public readonly arbiter = new HitAuthorityArbiter();
   public careerData: CareerSaveData;
-  public lastMatchRewards: { xp: number; coins: number } | null = null;
+  public lastMatchRewards: { xp: number; coins: number; leveledUpTo?: number } | null = null;
   public tournamentMatchActive = false;
 
   private playerRig: HumanRig;
@@ -1483,9 +1484,14 @@ export class GameEngine {
           bestOf,
           this.match.stats.winners
         );
-        this.lastMatchRewards = rewards;
         this.careerData.xp = (this.careerData.xp ?? 0) + rewards.xp;
         this.careerData.coins = (this.careerData.coins ?? 0) + rewards.coins;
+        if (!this.careerData.career) this.careerData.career = createDefaultCareerProgress();
+        const lvRes = applyExperienceGain(this.careerData.career, this.careerData.xp);
+        this.lastMatchRewards = {
+          ...rewards,
+          leveledUpTo: lvRes.levelsGained > 0 ? lvRes.newLevel : undefined,
+        };
         const hist = Array.isArray(this.careerData.recentResults) ? [...this.careerData.recentResults] : [];
         hist.push(won ? 'W' : 'L');
         this.careerData.recentResults = hist.slice(-5);

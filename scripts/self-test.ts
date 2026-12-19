@@ -5,7 +5,13 @@ import { COURT, SHOT_LABELS_ZH, ShotType } from '../src/constants/court';
 import { ShuttlePhysics } from '../src/physics/ShuttlePhysics';
 import { ShotSystem } from '../src/game/ShotSystem';
 import { AIDifficulty, BadmintonAI, DIFFICULTY_LABELS_ZH } from '../src/game/BadmintonAI';
-import { CAREER_TIERS, DEFAULT_APPEARANCE, createDefaultCareerProgress } from '../src/game/CareerSystem';
+import {
+  CAREER_TIERS,
+  DEFAULT_APPEARANCE,
+  allocateCareerStat,
+  applyExperienceGain,
+  createDefaultCareerProgress,
+} from '../src/game/CareerSystem';
 import {
   createTournament,
   getDifficultyForRound,
@@ -2670,4 +2676,24 @@ console.log('\n[Test 34] 100-Player Fictional World Rankings & Point Climb:');
   assert(high.playerRank < mid.playerRank && mid.playerRank < low.playerRank, 'Rank must improve monotonically with points');
 }
 console.log('  - 100 unique fictional entrants, zero real names & monotonic rank climbing (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 35: XP Leveling, 5-Axis Stat Allocation & Physical Caps
+// ---------------------------------------------------------------------------
+console.log('\n[Test 35] XP Leveling, 5-Axis Stat Cap (95) & Modest Gameplay Impact:');
+{
+  const cp = createDefaultCareerProgress();
+  const lv1 = applyExperienceGain(cp, 250);
+  assert(lv1.levelsGained >= 2 && cp.skillPoints === lv1.levelsGained * 2, `Expected >=2 levels & 2 SP/level, got ${JSON.stringify(lv1)}`);
+  const stats = { ...DEFAULT_PLAYER_STATS, netPlay: 94 };
+  assert(allocateCareerStat(stats, cp, 'netPlay') && stats.netPlay === 95, 'Should allocate netPlay 94 -> 95');
+  assert(!allocateCareerStat(stats, cp, 'netPlay') && stats.netPlay === 95, 'Must hard-cap netPlay at 95');
+
+  const highCaps = computeDerivedCaps({ power: 95, control: 95, footwork: 95, backhand: 95, stamina: 95, netPlay: 95 });
+  const lowCaps = computeDerivedCaps({ power: 50, control: 50, footwork: 50, backhand: 50, stamina: 50, netPlay: 50 });
+  assert(highCaps.maxSpeed <= 6.10, `maxSpeed must not exceed 6.10 m/s, got ${highCaps.maxSpeed}`);
+  assert(highCaps.netPrecisionFactor < lowCaps.netPrecisionFactor, 'Higher netPlay must tighten net precision modestly');
+  assert(highCaps.powerScale > lowCaps.powerScale && highCaps.powerScale <= 1.05, 'powerScale must stay modest <= 1.05');
+}
+console.log('  - XP level-up, +2 SP/lv, hard cap 95, maxSpeed<=6.10 & modest net/power impact (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

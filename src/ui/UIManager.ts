@@ -1,17 +1,20 @@
 import { COURT, SHOT_LABELS_ZH } from '../constants/court';
 import {
-  AthleteStats,
   FictionalRegion,
   PLAYER_REGION,
   RIVALS,
   RadarStats,
+  STAT_CAP,
 } from '../game/AthleteProfile';
 import {
+  AllocatableStatKey,
   CAREER_TIERS,
   CareerTierId,
   DEFAULT_APPEARANCE,
   DominantHand,
+  allocateCareerStat,
   createDefaultCareerProgress,
+  xpRequiredForLevel,
 } from '../game/CareerSystem';
 import { getNextPlayerMatch, getRoundLabelZh } from '../game/TournamentSystem';
 import { computeWorldRankings } from '../game/WorldRankings';
@@ -751,13 +754,14 @@ export class UIManager {
     const riskColor = cd.fatigue > 75 ? '#f87171' : cd.fatigue > 45 ? '#facc15' : '#34d399';
     const jerseySwatches = ['#f8fafc', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899'];
 
-    const statLabels: Array<[keyof AthleteStats, string]> = [
-      ['power', '殺球爆發'],
-      ['control', '落點控球'],
-      ['footwork', '步法移速'],
-      ['backhand', '反手上限'],
-      ['stamina', '耐力恢復'],
+    const statLabels: Array<[AllocatableStatKey, string]> = [
+      ['power', '力量'],
+      ['footwork', '速度'],
+      ['control', '控制'],
+      ['stamina', '耐力'],
+      ['netPlay', '網前'],
     ];
+    const nextLvReq = xpRequiredForLevel(career.level);
 
     panel.innerHTML = `
       <div class="career-row" style="flex-direction:column;align-items:stretch;gap:8px;">
@@ -807,17 +811,21 @@ export class UIManager {
       </div>
 
       <div class="career-row" style="flex-direction:column;align-items:stretch;gap:6px;">
-        <div style="display:flex;justify-content:space-between;font-weight:700;">
-          <span>能力強化（可用訓練點：<b style="color:var(--accent-gold);">${cd.trainingPoints}</b>）</span>
+        <div style="display:flex;justify-content:space-between;font-weight:700;font-size:12.5px;">
+          <span>Lv.${career.level} · 經驗 ${cd.xp ?? 0}（下級需 ${nextLvReq}）</span>
+          <span>可用點數：<b style="color:var(--accent-gold);">${career.skillPoints}</b></span>
         </div>
         ${statLabels
           .map(
-            ([key, label]) => `
+            ([key, label]) => {
+              const val = key === 'netPlay' ? (cd.stats.netPlay ?? 74) : cd.stats[key];
+              return `
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
-            <span>${label}：<b>${cd.stats[key]}</b> / 100</span>
-            <button class="mini-btn stat-up-btn" data-stat="${key}" ${cd.trainingPoints <= 0 || cd.stats[key] >= 100 ? 'disabled' : ''}>+2</button>
+            <span>${label}：<b>${val}</b> / ${STAT_CAP}</span>
+            <button class="mini-btn stat-up-btn" data-stat="${key}" ${career.skillPoints <= 0 || val >= STAT_CAP ? 'disabled' : ''}>+1</button>
           </div>
-        `
+        `;
+            }
           )
           .join('')}
       </div>
@@ -881,10 +889,9 @@ export class UIManager {
 
     panel.querySelectorAll('.stat-up-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const key = (btn as HTMLElement).dataset.stat as keyof AthleteStats;
-        if (cd.trainingPoints > 0 && cd.stats[key] < 100) {
-          cd.trainingPoints -= 1;
-          cd.stats[key] = Math.min(100, cd.stats[key] + 2);
+        const key = (btn as HTMLElement).dataset.stat as AllocatableStatKey;
+        if (!cd.career) cd.career = createDefaultCareerProgress();
+        if (allocateCareerStat(cd.stats, cd.career, key)) {
           this.engine.saveManager.save(cd);
           this.renderCareerPanel();
           this.updateSaveBadge();
@@ -2405,8 +2412,9 @@ export class UIManager {
     const rw = this.engine.lastMatchRewards;
     const totalXp = this.engine.careerData.xp ?? 0;
     const totalCoins = this.engine.careerData.coins ?? 0;
+    const lvBadge = rw?.leveledUpTo ? ` · ⬆ Lv.${rw.leveledUpTo}!` : '';
     rewEl.textContent = rw
-      ? `+${rw.xp} EXP · +${rw.coins} 金幣（累計 ${totalXp} / ${totalCoins}）`
+      ? `+${rw.xp} EXP · +${rw.coins} 金幣${lvBadge}（累計 ${totalXp} / ${totalCoins}）`
       : `累計 ${totalXp} EXP · ${totalCoins} 金幣`;
 
     // Side-by-side comparison table

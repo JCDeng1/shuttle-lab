@@ -164,8 +164,9 @@ export class ShotSystem {
     });
     powerFactor = plan.powerFactor;
 
-    const noiseX = (Math.random() - 0.5) * plan.scatter * 1.45;
-    const noiseZ = (Math.random() - 0.5) * plan.scatter * 1.45;
+    const effectiveScatter = plan.isTightNetShot ? plan.scatter * caps.netPrecisionFactor : plan.scatter;
+    const noiseX = (Math.random() - 0.5) * effectiveScatter * 1.45;
+    const noiseZ = (Math.random() - 0.5) * effectiveScatter * 1.45;
 
     const targetX = THREE.MathUtils.clamp(
       plan.targetXNoNoise + noiseX,
@@ -229,7 +230,7 @@ export class ShotSystem {
       origin: contactPoint,
       targetX,
       targetZ,
-      powerFactor: powerFactor * smashAimScale * rearSmashDecay,
+      powerFactor: powerFactor * smashAimScale * rearSmashDecay * caps.powerScale,
       clearanceBias,
       pitchErrorDeg,
       hitter: actor,

@@ -1,16 +1,21 @@
 import * as THREE from 'three';
 
+export const STAT_MIN = 50;
+export const STAT_CAP = 95;
+
 export interface AthleteStats {
-  /** Overhead smash & clear power (50..100) */
+  /** Overhead smash & clear power (50..95) */
   power: number;
-  /** Shot landing precision / tighter dispersion (50..100) */
+  /** Shot landing precision / tighter dispersion (50..95) */
   control: number;
-  /** Court movement speed & acceleration (50..100) */
+  /** Court movement speed & acceleration (50..95) */
   footwork: number;
-  /** Backhand ceiling & depth stability (50..100) */
+  /** Backhand ceiling & depth stability (50..95) */
   backhand: number;
-  /** Stamina reserve & recovery speed (50..100) */
+  /** Stamina reserve & recovery speed (50..95) */
   stamina: number;
+  /** Tight net-play & drop precision (50..95, optional for legacy saves) */
+  netPlay?: number;
 }
 
 export interface DerivedPhysicsCaps {
@@ -20,6 +25,10 @@ export interface DerivedPhysicsCaps {
   backhandPowerCap: number;
   dispersionBase: number;
   staminaDrainScale: number;
+  /** Modest net/drop dispersion multiplier (0.88..1.14, 1.0 at netPlay=74) */
+  netPrecisionFactor: number;
+  /** Modest power multiplier (0.96..1.05, 1.0 at power=78) */
+  powerScale: number;
 }
 
 export const DEFAULT_PLAYER_STATS: AthleteStats = {
@@ -28,6 +37,7 @@ export const DEFAULT_PLAYER_STATS: AthleteStats = {
   footwork: 78,
   backhand: 72,
   stamina: 80,
+  netPlay: 74,
 };
 
 export function computeStaminaSpeedFactor(stamina: number): number {
@@ -41,19 +51,25 @@ export function computeStaminaSpeedFactor(stamina: number): number {
 export function computeDerivedCaps(stats: AthleteStats, fatigue = 0): DerivedPhysicsCaps {
   const fatiguePenalty = fatigue > 60 ? 1 - ((fatigue - 60) / 40) * 0.14 : 1.0;
 
-  const fwNorm = THREE.MathUtils.clamp((stats.footwork - 50) / 50, 0, 1);
-  const pwNorm = THREE.MathUtils.clamp((stats.power - 50) / 50, 0, 1);
-  const ctNorm = THREE.MathUtils.clamp((stats.control - 50) / 50, 0, 1);
-  const bhNorm = THREE.MathUtils.clamp((stats.backhand - 50) / 50, 0, 1);
-  const stNorm = THREE.MathUtils.clamp((stats.stamina - 50) / 50, 0, 1);
+  const fwNorm = THREE.MathUtils.clamp((Math.min(STAT_CAP, stats.footwork) - STAT_MIN) / 50, 0, 1);
+  const pwNorm = THREE.MathUtils.clamp((Math.min(STAT_CAP, stats.power) - STAT_MIN) / 50, 0, 1);
+  const ctNorm = THREE.MathUtils.clamp((Math.min(STAT_CAP, stats.control) - STAT_MIN) / 50, 0, 1);
+  const bhNorm = THREE.MathUtils.clamp((Math.min(STAT_CAP, stats.backhand) - STAT_MIN) / 50, 0, 1);
+  const stNorm = THREE.MathUtils.clamp((Math.min(STAT_CAP, stats.stamina) - STAT_MIN) / 50, 0, 1);
+  const npVal = THREE.MathUtils.clamp(stats.netPlay ?? DEFAULT_PLAYER_STATS.netPlay!, STAT_MIN, STAT_CAP);
+  const npDelta = (npVal - 74) / 24; // -1..+0.875
+  const pwRaw = Math.min(STAT_CAP, Math.max(STAT_MIN, stats.power));
+  const pwDelta = pwRaw > 84 ? (pwRaw - 84) / 11 : pwRaw < 72 ? (pwRaw - 72) / 22 : 0;
 
   return {
-    maxSpeed: (4.65 + fwNorm * 1.45) * fatiguePenalty, // 4.65..6.10 m/s
+    maxSpeed: Math.min(6.10, (4.65 + fwNorm * 1.45) * fatiguePenalty), // hard-capped 4.65..6.10 m/s
     accel: 18 + fwNorm * 10,
     reachRadius: 1.42 + fwNorm * 0.22,
     backhandPowerCap: 0.72 + bhNorm * 0.22, // Backhand physically capped below forehand!
     dispersionBase: 0.32 - ctNorm * 0.20 + (1 - pwNorm * 0.15) * 0.02,
     staminaDrainScale: 1.15 - stNorm * 0.35,
+    netPrecisionFactor: THREE.MathUtils.clamp(1.0 - npDelta * 0.12, 0.88, 1.14),
+    powerScale: THREE.MathUtils.clamp(1.0 + pwDelta * 0.04, 0.96, 1.04),
   };
 }
 
@@ -92,7 +108,7 @@ export function getRadarStats(stats: AthleteStats, netBias = 0.45): RadarStats {
     speed: clamp100(stats.footwork),
     control: clamp100(stats.control),
     stamina: clamp100(stats.stamina),
-    net: clamp100(stats.control * 0.55 + stats.backhand * 0.25 + netBias * 22),
+    net: clamp100(stats.netPlay ?? (stats.control * 0.55 + stats.backhand * 0.25 + netBias * 22)),
   };
 }
 

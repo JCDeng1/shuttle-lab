@@ -1,4 +1,5 @@
 import { ArenaThemeId } from '../scene/ArenaScene';
+import { AthleteStats, STAT_CAP } from './AthleteProfile';
 
 export type DominantHand = 'right' | 'left';
 export type CareerTierId = 'community' | 'regional' | 'national' | 'tour_finals';
@@ -115,4 +116,49 @@ export function createDefaultCareerProgress(): CareerProgress {
 
 export function getCareerTier(id: CareerTierId): CareerTierSpec {
   return CAREER_TIERS.find((t) => t.id === id) ?? CAREER_TIERS[0];
+}
+
+export const MAX_PLAYER_LEVEL = 30;
+
+export function xpRequiredForLevel(level: number): number {
+  const lv = Math.max(1, Math.floor(level));
+  return 80 + (lv - 1) * 45;
+}
+
+export function applyExperienceGain(
+  career: CareerProgress,
+  totalXpAfter: number
+): { newLevel: number; levelsGained: number; skillPointsGained: number } {
+  let targetLevel = 1;
+  let cumulative = 0;
+  while (targetLevel < MAX_PLAYER_LEVEL) {
+    const req = xpRequiredForLevel(targetLevel);
+    if (totalXpAfter < cumulative + req) break;
+    cumulative += req;
+    targetLevel++;
+  }
+  const levelsGained = Math.max(0, targetLevel - (career.level || 1));
+  const skillPointsGained = levelsGained * 2;
+  if (levelsGained > 0) {
+    career.level = targetLevel;
+    career.skillPoints = (career.skillPoints ?? 0) + skillPointsGained;
+  }
+  return { newLevel: career.level, levelsGained, skillPointsGained };
+}
+
+export type AllocatableStatKey = 'power' | 'footwork' | 'control' | 'stamina' | 'netPlay';
+
+export function allocateCareerStat(
+  stats: AthleteStats,
+  career: CareerProgress,
+  key: AllocatableStatKey
+): boolean {
+  if ((career.skillPoints ?? 0) <= 0) return false;
+  const current = key === 'netPlay' ? (stats.netPlay ?? 74) : stats[key];
+  if (current >= STAT_CAP) return false;
+  const next = Math.min(STAT_CAP, current + 1);
+  if (key === 'netPlay') stats.netPlay = next;
+  else stats[key] = next;
+  career.skillPoints -= 1;
+  return true;
 }

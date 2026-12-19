@@ -64,9 +64,17 @@ export class UIManager {
   private settingHapticsBtnEl!: HTMLButtonElement;
   private settingSoundBtnEl!: HTMLButtonElement;
   private settingMasterVolEl!: HTMLInputElement;
+  private settingSfxVolEl!: HTMLInputElement;
   private settingCrowdVolEl!: HTMLInputElement;
+  private settingUmpireVolEl!: HTMLInputElement;
+  private settingShoutVolEl!: HTMLInputElement;
+  private settingBgmVolEl!: HTMLInputElement;
   private settingMasterValEl!: HTMLElement;
+  private settingSfxValEl!: HTMLElement;
   private settingCrowdValEl!: HTMLElement;
+  private settingUmpireValEl!: HTMLElement;
+  private settingShoutValEl!: HTMLElement;
+  private settingBgmValEl!: HTMLElement;
   private menuAssistBtnEl!: HTMLButtonElement;
   private orbitBtnEl!: HTMLButtonElement;
   private slowMoSelectEl!: HTMLSelectElement;
@@ -378,8 +386,24 @@ export class UIManager {
               <input id="setting-master-vol" class="vol-slider" type="range" min="0" max="100" value="${Math.round((this.engine.careerData.settings.masterVolume ?? 0.85) * 100)}" />
             </div>
             <div class="setting-row">
+              <span>🏸 擊球音效 <b id="val-sfx-vol">${Math.round((this.engine.careerData.settings.sfxVolume ?? 0.90) * 100)}%</b></span>
+              <input id="setting-sfx-vol" class="vol-slider" type="range" min="0" max="100" value="${Math.round((this.engine.careerData.settings.sfxVolume ?? 0.90) * 100)}" />
+            </div>
+            <div class="setting-row">
               <span>📣 觀眾音量 <b id="val-crowd-vol">${Math.round((this.engine.careerData.settings.crowdVolume ?? 0.70) * 100)}%</b></span>
               <input id="setting-crowd-vol" class="vol-slider" type="range" min="0" max="100" value="${Math.round((this.engine.careerData.settings.crowdVolume ?? 0.70) * 100)}" />
+            </div>
+            <div class="setting-row">
+              <span>🧑‍⚖️ 裁判報分 <b id="val-umpire-vol">${Math.round((this.engine.careerData.settings.umpireVolume ?? 0.85) * 100)}%</b></span>
+              <input id="setting-umpire-vol" class="vol-slider" type="range" min="0" max="100" value="${Math.round((this.engine.careerData.settings.umpireVolume ?? 0.85) * 100)}" />
+            </div>
+            <div class="setting-row">
+              <span>🗣 球員呼喊 <b id="val-shout-vol">${Math.round((this.engine.careerData.settings.shoutVolume ?? 0.75) * 100)}%</b></span>
+              <input id="setting-shout-vol" class="vol-slider" type="range" min="0" max="100" value="${Math.round((this.engine.careerData.settings.shoutVolume ?? 0.75) * 100)}" />
+            </div>
+            <div class="setting-row">
+              <span>🎵 背景音樂 <b id="val-bgm-vol">${Math.round((this.engine.careerData.settings.bgmVolume ?? 0.35) * 100)}%</b></span>
+              <input id="setting-bgm-vol" class="vol-slider" type="range" min="0" max="100" value="${Math.round((this.engine.careerData.settings.bgmVolume ?? 0.35) * 100)}" />
             </div>
             <div class="setting-row">
               <span>🎓 新手教學</span>
@@ -481,9 +505,17 @@ export class UIManager {
     this.settingHapticsBtnEl = this.root.querySelector('#setting-haptics-btn')!;
     this.settingSoundBtnEl = this.root.querySelector('#setting-sound-btn')!;
     this.settingMasterVolEl = this.root.querySelector('#setting-master-vol')!;
+    this.settingSfxVolEl = this.root.querySelector('#setting-sfx-vol')!;
     this.settingCrowdVolEl = this.root.querySelector('#setting-crowd-vol')!;
+    this.settingUmpireVolEl = this.root.querySelector('#setting-umpire-vol')!;
+    this.settingShoutVolEl = this.root.querySelector('#setting-shout-vol')!;
+    this.settingBgmVolEl = this.root.querySelector('#setting-bgm-vol')!;
     this.settingMasterValEl = this.root.querySelector('#val-master-vol')!;
+    this.settingSfxValEl = this.root.querySelector('#val-sfx-vol')!;
     this.settingCrowdValEl = this.root.querySelector('#val-crowd-vol')!;
+    this.settingUmpireValEl = this.root.querySelector('#val-umpire-vol')!;
+    this.settingShoutValEl = this.root.querySelector('#val-shout-vol')!;
+    this.settingBgmValEl = this.root.querySelector('#val-bgm-vol')!;
     this.menuAssistBtnEl = this.root.querySelector('#menu-assist-btn')!;
     this.orbitBtnEl = this.root.querySelector('#btn-orbit')!;
     this.slowMoSelectEl = this.root.querySelector('#lab-slowmo')!;
@@ -872,6 +904,15 @@ export class UIManager {
       this.settingMasterValEl.textContent = `${this.settingMasterVolEl.value}%`;
     });
 
+    this.settingSfxVolEl.addEventListener('input', () => {
+      const val = Number(this.settingSfxVolEl.value) / 100;
+      this.engine.sound.unlock();
+      this.engine.sound.setSfxVolume(val);
+      this.engine.careerData.settings.sfxVolume = val;
+      this.engine.saveManager.save(this.engine.careerData);
+      this.settingSfxValEl.textContent = `${this.settingSfxVolEl.value}%`;
+    });
+
     this.settingCrowdVolEl.addEventListener('input', () => {
       const val = Number(this.settingCrowdVolEl.value) / 100;
       this.engine.sound.unlock();
@@ -879,6 +920,33 @@ export class UIManager {
       this.engine.careerData.settings.crowdVolume = val;
       this.engine.saveManager.save(this.engine.careerData);
       this.settingCrowdValEl.textContent = `${this.settingCrowdVolEl.value}%`;
+    });
+
+    this.settingUmpireVolEl.addEventListener('input', () => {
+      const val = Number(this.settingUmpireVolEl.value) / 100;
+      this.engine.sound.unlock();
+      this.engine.sound.setUmpireVolume(val);
+      this.engine.careerData.settings.umpireVolume = val;
+      this.engine.saveManager.save(this.engine.careerData);
+      this.settingUmpireValEl.textContent = `${this.settingUmpireVolEl.value}%`;
+    });
+
+    this.settingShoutVolEl.addEventListener('input', () => {
+      const val = Number(this.settingShoutVolEl.value) / 100;
+      this.engine.sound.unlock();
+      this.engine.sound.setShoutVolume(val);
+      this.engine.careerData.settings.shoutVolume = val;
+      this.engine.saveManager.save(this.engine.careerData);
+      this.settingShoutValEl.textContent = `${this.settingShoutVolEl.value}%`;
+    });
+
+    this.settingBgmVolEl.addEventListener('input', () => {
+      const val = Number(this.settingBgmVolEl.value) / 100;
+      this.engine.sound.unlock();
+      this.engine.sound.setBgmVolume(val);
+      this.engine.careerData.settings.bgmVolume = val;
+      this.engine.saveManager.save(this.engine.careerData);
+      this.settingBgmValEl.textContent = `${this.settingBgmVolEl.value}%`;
     });
 
     this.root.querySelector('#btn-pause')!.addEventListener('click', () => {
@@ -928,11 +996,23 @@ export class UIManager {
     this.settingSoundBtnEl.textContent = this.engine.sound.muted ? '靜音' : '開啟';
     this.settingSoundBtnEl.classList.toggle('off', this.engine.sound.muted);
     const mv = Math.round((this.engine.careerData.settings.masterVolume ?? 0.85) * 100);
+    const sv = Math.round((this.engine.careerData.settings.sfxVolume ?? 0.90) * 100);
     const cv = Math.round((this.engine.careerData.settings.crowdVolume ?? 0.70) * 100);
+    const uv = Math.round((this.engine.careerData.settings.umpireVolume ?? 0.85) * 100);
+    const shv = Math.round((this.engine.careerData.settings.shoutVolume ?? 0.75) * 100);
+    const bv = Math.round((this.engine.careerData.settings.bgmVolume ?? 0.35) * 100);
     this.settingMasterVolEl.value = String(mv);
+    this.settingSfxVolEl.value = String(sv);
     this.settingCrowdVolEl.value = String(cv);
+    this.settingUmpireVolEl.value = String(uv);
+    this.settingShoutVolEl.value = String(shv);
+    this.settingBgmVolEl.value = String(bv);
     this.settingMasterValEl.textContent = `${mv}%`;
+    this.settingSfxValEl.textContent = `${sv}%`;
     this.settingCrowdValEl.textContent = `${cv}%`;
+    this.settingUmpireValEl.textContent = `${uv}%`;
+    this.settingShoutValEl.textContent = `${shv}%`;
+    this.settingBgmValEl.textContent = `${bv}%`;
 
     this.menuAssistBtnEl.classList.toggle('selected', this.selectedAssist);
     this.menuAssistBtnEl.textContent = this.selectedAssist ? '🦶 輔助步法：開' : '🦶 輔助步法：關';

@@ -10,6 +10,34 @@ interface AudioManifest {
   slots?: Record<string, string[]>;
 }
 
+export interface AudioAssetSpecItem {
+  slot: string;
+  filenames: string[];
+  durationSec: string;
+  format: string;
+  description: string;
+}
+
+/** Optional user-supplied assets placed in public/audio/ and listed in public/audio/manifest.json */
+export const AUDIO_ASSET_SPEC: ReadonlyArray<AudioAssetSpecItem> = [
+  { slot: 'smash', filenames: ['smash_1.ogg', 'smash_2.ogg'], durationSec: '0.25–0.45s', format: 'OGG/MP3 48kHz mono', description: '重殺／跳殺／撲球爆裂拍音' },
+  { slot: 'clear', filenames: ['clear_1.ogg', 'clear_2.ogg'], durationSec: '0.20–0.35s', format: 'OGG/MP3 48kHz mono', description: '高遠球／挑球擊球音' },
+  { slot: 'drop', filenames: ['drop_1.ogg', 'drop_2.ogg'], durationSec: '0.15–0.28s', format: 'OGG/MP3 48kHz mono', description: '劈吊／吊球／搓放輕柔擊球音' },
+  { slot: 'drive', filenames: ['drive_1.ogg', 'drive_2.ogg'], durationSec: '0.18–0.30s', format: 'OGG/MP3 48kHz mono', description: '平抽球／推球清脆擊球音' },
+  { slot: 'footstep', filenames: ['shoe_1.ogg', 'shoe_2.ogg'], durationSec: '0.10–0.22s', format: 'OGG/MP3 48kHz mono', description: '球鞋急停摩擦聲' },
+  { slot: 'shuttle_floor', filenames: ['floor_1.ogg'], durationSec: '0.12–0.25s', format: 'OGG/MP3 48kHz mono', description: '羽球落地聲' },
+  { slot: 'crowd_ambience', filenames: ['crowd_ambience.ogg'], durationSec: '8–15s (無縫循環)', format: 'OGG/MP3 48kHz stereo', description: '場館底噪環境音' },
+  { slot: 'crowd_cheer', filenames: ['crowd_cheer_1.ogg', 'crowd_cheer_2.ogg'], durationSec: '1.2–2.2s', format: 'OGG/MP3 48kHz stereo', description: '我方得分觀眾歡呼' },
+  { slot: 'crowd_ohh', filenames: ['crowd_ohh_1.ogg'], durationSec: '0.8–1.5s', format: 'OGG/MP3 48kHz stereo', description: '失分觀眾惋惜聲' },
+  { slot: 'ui_click', filenames: ['ui_click.ogg'], durationSec: '0.05–0.10s', format: 'OGG/MP3 48kHz mono', description: '介面點擊回饋音' },
+  { slot: 'umpire_point', filenames: ['umpire_point_1.ogg', 'umpire_point_2.ogg'], durationSec: '0.8–1.8s', format: 'OGG/MP3 48kHz mono', description: '裁判報分提示／語音（一般分）' },
+  { slot: 'umpire_gamepoint', filenames: ['umpire_gamepoint.ogg'], durationSec: '1.2–2.2s', format: 'OGG/MP3 48kHz mono', description: '裁判報分（局點／賽點）' },
+  { slot: 'umpire_match', filenames: ['umpire_match.ogg'], durationSec: '1.8–3.0s', format: 'OGG/MP3 48kHz mono', description: '裁判宣告比賽結束' },
+  { slot: 'shout_player', filenames: ['shout_player_1.ogg', 'shout_player_2.ogg'], durationSec: '0.35–0.85s', format: 'OGG/MP3 48kHz mono', description: '我方得分吶喊聲' },
+  { slot: 'shout_opponent', filenames: ['shout_opponent_1.ogg'], durationSec: '0.35–0.80s', format: 'OGG/MP3 48kHz mono', description: '對手得分吶喊聲' },
+  { slot: 'match_bgm', filenames: ['match_bgm.ogg'], durationSec: '30–90s (無縫循環)', format: 'OGG/MP3 44.1/48kHz stereo', description: '比賽背景音樂（建議 ≤600KB）' },
+];
+
 const DEFAULT_MAX_AUDIO_BYTES = 1572864; // 1.5 MB
 
 export class SoundEngine {
@@ -21,11 +49,18 @@ export class SoundEngine {
   private footstepsBus: GainNode | null = null;
   private crowdBus: GainNode | null = null;
   private uiBus: GainNode | null = null;
+  private umpireBus: GainNode | null = null;
+  private shoutBus: GainNode | null = null;
+  private bgmBus: GainNode | null = null;
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
 
   private ambienceGain: GainNode | null = null;
   private ambienceStarted = false;
+  private bgmDesiredActive = false;
+  private bgmTimerId: number | null = null;
+  private bgmStep = 0;
+  private bgmSampleSrc: AudioBufferSourceNode | null = null;
 
   private sampleBuffers = new Map<string, AudioBuffer[]>();
   private lastVariantIdx = new Map<string, number>();
@@ -33,11 +68,17 @@ export class SoundEngine {
 
   public muted = false;
   public masterVolume = 0.85;
-  public crowdVolume = 0.7;
+  public sfxVolume = 0.90;
+  public crowdVolume = 0.70;
+  public umpireVolume = 0.85;
+  public shoutVolume = 0.75;
+  public bgmVolume = 0.35;
 
   constructor() {
-    if (typeof document !== 'undefined') {
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('pagehide', this.handlePageHide);
     }
   }
@@ -51,10 +92,14 @@ export class SoundEngine {
       if (this.ctx.state === 'running') {
         void this.ctx.suspend();
       }
+      this.stopBgmLoop();
     } else if (!this.muted) {
       void this.ctx.resume().then(() => {
         if (this.ctx && this.masterGain && !this.muted) {
           this.masterGain.gain.setTargetAtTime(this.masterVolume, this.ctx.currentTime, 0.03);
+        }
+        if (this.bgmDesiredActive) {
+          this.startBgmLoop();
         }
       });
     }
@@ -82,6 +127,9 @@ export class SoundEngine {
       void this.ctx.resume();
     }
     this.startAmbienceLoop();
+    if (this.bgmDesiredActive && !this.muted) {
+      this.startBgmLoop();
+    }
     if (!this.manifestLoadStarted) {
       this.manifestLoadStarted = true;
       void this.loadManifestInBackground();
@@ -94,11 +142,17 @@ export class SoundEngine {
     this.footstepsBus = this.ctx.createGain();
     this.crowdBus = this.ctx.createGain();
     this.uiBus = this.ctx.createGain();
+    this.umpireBus = this.ctx.createGain();
+    this.shoutBus = this.ctx.createGain();
+    this.bgmBus = this.ctx.createGain();
 
-    this.hitsBus.gain.value = 1.0;
-    this.footstepsBus.gain.value = 0.85;
+    this.hitsBus.gain.value = this.sfxVolume;
+    this.footstepsBus.gain.value = this.sfxVolume * 0.85;
     this.crowdBus.gain.value = this.crowdVolume;
-    this.uiBus.gain.value = 0.75;
+    this.uiBus.gain.value = this.sfxVolume * 0.75;
+    this.umpireBus.gain.value = this.umpireVolume;
+    this.shoutBus.gain.value = this.shoutVolume;
+    this.bgmBus.gain.value = this.bgmVolume;
 
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
@@ -110,7 +164,7 @@ export class SoundEngine {
     this.compressor.attack.value = 0.003;
     this.compressor.release.value = 0.16;
 
-    // Short indoor badminton hall reverb fed from hits & footsteps
+    // Short indoor badminton hall reverb fed from hits, footsteps, umpire & shouts
     this.reverbSendGain = this.ctx.createGain();
     this.reverbSendGain.gain.value = 0.22;
     this.reverbNode = this.ctx.createConvolver();
@@ -119,9 +173,14 @@ export class SoundEngine {
     this.footstepsBus.connect(this.masterGain);
     this.crowdBus.connect(this.masterGain);
     this.uiBus.connect(this.masterGain);
+    this.umpireBus.connect(this.masterGain);
+    this.shoutBus.connect(this.masterGain);
+    this.bgmBus.connect(this.masterGain);
 
     this.hitsBus.connect(this.reverbSendGain);
     this.footstepsBus.connect(this.reverbSendGain);
+    this.umpireBus.connect(this.reverbSendGain);
+    this.shoutBus.connect(this.reverbSendGain);
     this.reverbSendGain.connect(this.reverbNode);
     this.reverbNode.connect(this.masterGain);
 
@@ -196,8 +255,13 @@ export class SoundEngine {
     if (this.ctx && this.masterGain) {
       this.masterGain.gain.setTargetAtTime(m ? 0 : this.masterVolume, this.ctx.currentTime, 0.02);
     }
-    if (!m) {
+    if (m) {
+      this.stopBgmLoop();
+    } else {
       this.unlock();
+      if (this.bgmDesiredActive) {
+        this.startBgmLoop();
+      }
     }
   }
 
@@ -208,10 +272,39 @@ export class SoundEngine {
     }
   }
 
+  public setSfxVolume(vol: number): void {
+    this.sfxVolume = Math.max(0, Math.min(1, vol));
+    if (!this.ctx) return;
+    if (this.hitsBus) this.hitsBus.gain.setTargetAtTime(this.sfxVolume, this.ctx.currentTime, 0.02);
+    if (this.footstepsBus) this.footstepsBus.gain.setTargetAtTime(this.sfxVolume * 0.85, this.ctx.currentTime, 0.02);
+    if (this.uiBus) this.uiBus.gain.setTargetAtTime(this.sfxVolume * 0.75, this.ctx.currentTime, 0.02);
+  }
+
   public setCrowdVolume(vol: number): void {
     this.crowdVolume = Math.max(0, Math.min(1, vol));
     if (this.ctx && this.crowdBus) {
       this.crowdBus.gain.setTargetAtTime(this.crowdVolume, this.ctx.currentTime, 0.03);
+    }
+  }
+
+  public setUmpireVolume(vol: number): void {
+    this.umpireVolume = Math.max(0, Math.min(1, vol));
+    if (this.ctx && this.umpireBus) {
+      this.umpireBus.gain.setTargetAtTime(this.umpireVolume, this.ctx.currentTime, 0.03);
+    }
+  }
+
+  public setShoutVolume(vol: number): void {
+    this.shoutVolume = Math.max(0, Math.min(1, vol));
+    if (this.ctx && this.shoutBus) {
+      this.shoutBus.gain.setTargetAtTime(this.shoutVolume, this.ctx.currentTime, 0.03);
+    }
+  }
+
+  public setBgmVolume(vol: number): void {
+    this.bgmVolume = Math.max(0, Math.min(1, vol));
+    if (this.ctx && this.bgmBus) {
+      this.bgmBus.gain.setTargetAtTime(this.bgmVolume, this.ctx.currentTime, 0.04);
     }
   }
 
@@ -615,5 +708,176 @@ export class SoundEngine {
     g.connect(this.uiBus);
     osc.start(now);
     osc.stop(now + 0.055);
+  }
+
+  /** Stadium PA umpire call chime/cadence placeholder (supports custom manifest voice slots). */
+  public playUmpireCall(
+    playerScore: number,
+    aiScore: number,
+    isGamePoint: boolean,
+    isMatchOver: boolean
+  ): void {
+    if (this.muted || !this.ctx || !this.umpireBus || this.ctx.state === 'suspended') return;
+    const now = this.ctx.currentTime;
+    const slot = isMatchOver ? 'umpire_match' : isGamePoint ? 'umpire_gamepoint' : 'umpire_point';
+    const sample = this.pickVariant(slot);
+    if (sample) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = sample;
+      src.connect(this.umpireBus);
+      src.start(now);
+      return;
+    }
+
+    const total = playerScore + aiScore;
+    const leadTone = 493.88 + Math.min(6, Math.max(0, total % 7)) * 12;
+    const notes = isMatchOver
+      ? [523.25, 659.25, 783.99, 1046.5]
+      : isGamePoint
+        ? [587.33, 698.46, 880.0]
+        : [leadTone, playerScore >= aiScore ? leadTone * 1.189 : leadTone * 0.891];
+
+    notes.forEach((freq, i) => {
+      if (!this.ctx || !this.umpireBus) return;
+      const t0 = now + 0.14 + i * 0.11;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t0);
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1450, t0);
+      bp.Q.setValueAtTime(1.1, t0);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(isMatchOver ? 0.16 : 0.11, t0 + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + (isMatchOver ? 0.32 : 0.18));
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(this.umpireBus);
+      osc.start(t0);
+      osc.stop(t0 + (isMatchOver ? 0.35 : 0.2));
+    });
+  }
+
+  /** Athletic score shout placeholder using formant-filtered sweep + breath noise. */
+  public playPlayerShout(winner: 'player' | 'ai', isSmashWinner = false): void {
+    if (this.muted || !this.ctx || !this.shoutBus || !this.noiseBuffer || this.ctx.state === 'suspended') return;
+    const now = this.ctx.currentTime;
+    const slot = winner === 'player' ? 'shout_player' : 'shout_opponent';
+    const sample = this.pickVariant(slot);
+    if (sample) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = sample;
+      src.playbackRate.value = this.pitchJitter();
+      this.connectRouted(src, this.shoutBus, winner === 'player' ? 0 : 0.15, winner === 'ai');
+      src.start(now);
+      return;
+    }
+
+    const baseF = winner === 'player' ? (isSmashWinner ? 245 : 215) : 172;
+    const dur = isSmashWinner ? 0.34 : 0.24;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(baseF * this.pitchJitter(), now + 0.03);
+    osc.frequency.exponentialRampToValueAtTime(baseF * (winner === 'player' ? 1.42 : 1.18), now + 0.03 + dur * 0.45);
+    osc.frequency.exponentialRampToValueAtTime(baseF * 0.92, now + 0.03 + dur);
+
+    const formant = this.ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.setValueAtTime(winner === 'player' ? 980 : 760, now + 0.03);
+    formant.frequency.linearRampToValueAtTime(winner === 'player' ? 1320 : 920, now + 0.03 + dur * 0.5);
+    formant.Q.setValueAtTime(2.6, now + 0.03);
+
+    const g = this.ctx.createGain();
+    const peak = (winner === 'player' ? 0.11 : 0.065) * (isSmashWinner ? 1.25 : 1.0);
+    g.gain.setValueAtTime(0.001, now + 0.03);
+    g.gain.linearRampToValueAtTime(peak, now + 0.075);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.03 + dur);
+
+    osc.connect(formant);
+    formant.connect(g);
+    this.connectRouted(g, this.shoutBus, winner === 'player' ? 0 : 0.25, winner === 'ai');
+    osc.start(now + 0.03);
+    osc.stop(now + 0.06 + dur);
+  }
+
+  public setMatchBgmActive(active: boolean): void {
+    this.bgmDesiredActive = active;
+    if (typeof window === 'undefined') return;
+    if (active && !this.muted && (typeof document === 'undefined' || !document.hidden)) {
+      this.startBgmLoop();
+    } else {
+      this.stopBgmLoop();
+    }
+  }
+
+  private startBgmLoop(): void {
+    if (typeof window === 'undefined' || !this.ctx || !this.bgmBus || this.ctx.state === 'suspended') return;
+    if (this.bgmSampleSrc || this.bgmTimerId !== null) return;
+
+    const custom = this.pickVariant('match_bgm');
+    if (custom) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = custom;
+      src.loop = true;
+      src.connect(this.bgmBus);
+      src.start();
+      this.bgmSampleSrc = src;
+      return;
+    }
+
+    // Subtle 120 BPM warm rhythmic pulse + pluck arpeggio placeholder
+    const bassNotes = [110.0, 110.0, 130.81, 146.83];
+    const arpNotes = [329.63, 392.0, 440.0, 392.0, 293.66, 392.0, 493.88, 440.0];
+    const tick = () => {
+      if (!this.ctx || !this.bgmBus || this.muted || this.ctx.state === 'suspended') return;
+      const now = this.ctx.currentTime;
+      const step = this.bgmStep++;
+
+      if (step % 2 === 0) {
+        const bOsc = this.ctx.createOscillator();
+        bOsc.type = 'sine';
+        const f = bassNotes[Math.floor(step / 4) % bassNotes.length];
+        bOsc.frequency.setValueAtTime(f, now);
+        const bg = this.ctx.createGain();
+        bg.gain.setValueAtTime(0.001, now);
+        bg.gain.linearRampToValueAtTime(0.09, now + 0.025);
+        bg.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+        bOsc.connect(bg);
+        bg.connect(this.bgmBus);
+        bOsc.start(now);
+        bOsc.stop(now + 0.45);
+      }
+
+      const pOsc = this.ctx.createOscillator();
+      pOsc.type = 'triangle';
+      pOsc.frequency.setValueAtTime(arpNotes[step % arpNotes.length], now);
+      const pg = this.ctx.createGain();
+      pg.gain.setValueAtTime(0.001, now);
+      pg.gain.linearRampToValueAtTime(0.032, now + 0.015);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      pOsc.connect(pg);
+      pg.connect(this.bgmBus);
+      pOsc.start(now);
+      pOsc.stop(now + 0.26);
+    };
+    tick();
+    this.bgmTimerId = window.setInterval(tick, 500);
+  }
+
+  private stopBgmLoop(): void {
+    if (this.bgmTimerId !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.bgmTimerId);
+      this.bgmTimerId = null;
+    }
+    if (this.bgmSampleSrc) {
+      try {
+        this.bgmSampleSrc.stop();
+      } catch {
+        // Already stopped
+      }
+      this.bgmSampleSrc.disconnect();
+      this.bgmSampleSrc = null;
+    }
   }
 }

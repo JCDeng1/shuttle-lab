@@ -139,7 +139,11 @@ export class GameEngine {
     this.assistFootwork = this.careerData.settings.assistFootwork;
     this.showLandingAid = this.careerData.settings.showLandingAid;
     this.sound.setMasterVolume(this.careerData.settings.masterVolume ?? 0.85);
+    this.sound.setSfxVolume(this.careerData.settings.sfxVolume ?? 0.90);
     this.sound.setCrowdVolume(this.careerData.settings.crowdVolume ?? 0.70);
+    this.sound.setUmpireVolume(this.careerData.settings.umpireVolume ?? 0.85);
+    this.sound.setShoutVolume(this.careerData.settings.shoutVolume ?? 0.75);
+    this.sound.setBgmVolume(this.careerData.settings.bgmVolume ?? 0.35);
     const savedRival = RIVALS.find((r) => r.id === this.careerData.selectedRivalId) ?? RIVALS[0];
     this.ai.rival = savedRival;
 
@@ -206,8 +210,10 @@ export class GameEngine {
     this.input.onTogglePause = () => {
       if (this.phase === 'RALLY' || this.phase === 'SERVING') {
         this.setPhase('PAUSED');
+        this.sound.setMatchBgmActive(false);
       } else if (this.phase === 'PAUSED') {
         this.setPhase(this.shuttle.active ? 'RALLY' : 'SERVING');
+        this.sound.setMatchBgmActive(this.match.mode !== 'tutorial');
       }
     };
     this.input.onOrbitDrag = (dx, dy) => this.cameraRig.adjustOrbit(dx, dy, 0);
@@ -377,10 +383,13 @@ export class GameEngine {
     this.cameraRig.stopHawkEyeFocus();
 
     if (mode === 'training') {
+      this.sound.setMatchBgmActive(true);
       this.beginTrainingRound();
     } else if (mode === 'tutorial') {
+      this.sound.setMatchBgmActive(false);
       this.beginTutorialStep(1);
     } else {
+      this.sound.setMatchBgmActive(true);
       this.beginServe();
     }
     this.callbacks.onScoreChange?.();
@@ -548,6 +557,7 @@ export class GameEngine {
   public returnToMenu(): void {
     this.tutorialStep = 0;
     this.tutorialFrozen = false;
+    this.sound.setMatchBgmActive(false);
     this.callbacks.onTutorialUpdate?.(null);
     this.timeScale = 1.0;
     this.setOrbitInspection(false);
@@ -948,7 +958,27 @@ export class GameEngine {
 
     this.sound.setRallyTension(0);
     if (this.match.mode !== 'tutorial') {
+      const isSmashWinner =
+        reason === 'winner' &&
+        (this.shuttle.lastShotType === 'SMASH' ||
+          this.shuttle.lastShotType === 'JUMP_SMASH' ||
+          this.shuttle.lastShotType === 'NET_KILL');
+      const isGamePoint =
+        !result.matchWon &&
+        (this.match.playerScore >= this.match.targetPoints - 1 ||
+          this.match.aiScore >= this.match.targetPoints - 1) &&
+        this.match.playerScore !== this.match.aiScore;
       this.sound.playPointReaction(winner);
+      this.sound.playPlayerShout(winner, isSmashWinner);
+      this.sound.playUmpireCall(
+        this.match.playerScore,
+        this.match.aiScore,
+        isGamePoint,
+        result.matchWon
+      );
+      if (result.matchWon) {
+        this.sound.setMatchBgmActive(false);
+      }
     }
 
     if (!verdict) {

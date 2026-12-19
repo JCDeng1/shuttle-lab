@@ -11,7 +11,11 @@ export interface SaveSettings {
   joystickMove?: boolean;
   hapticsEnabled?: boolean;
   masterVolume?: number;
+  sfxVolume?: number;
   crowdVolume?: number;
+  umpireVolume?: number;
+  shoutVolume?: number;
+  bgmVolume?: number;
 }
 
 export interface CareerSaveData {
@@ -61,7 +65,11 @@ export function createDefaultSave(): CareerSaveData {
       joystickMove: false,
       hapticsEnabled: true,
       masterVolume: 0.85,
+      sfxVolume: 0.90,
       crowdVolume: 0.70,
+      umpireVolume: 0.85,
+      shoutVolume: 0.75,
+      bgmVolume: 0.35,
     },
     savedAtIso: new Date().toISOString(),
     tutorialCompleted: false,
@@ -129,7 +137,11 @@ export class SaveManager {
         joystickMove: newest.settings?.joystickMove ?? false,
         hapticsEnabled: newest.settings?.hapticsEnabled ?? true,
         masterVolume: typeof newest.settings?.masterVolume === 'number' ? newest.settings.masterVolume : 0.85,
+        sfxVolume: typeof newest.settings?.sfxVolume === 'number' ? newest.settings.sfxVolume : 0.90,
         crowdVolume: typeof newest.settings?.crowdVolume === 'number' ? newest.settings.crowdVolume : 0.70,
+        umpireVolume: typeof newest.settings?.umpireVolume === 'number' ? newest.settings.umpireVolume : 0.85,
+        shoutVolume: typeof newest.settings?.shoutVolume === 'number' ? newest.settings.shoutVolume : 0.75,
+        bgmVolume: typeof newest.settings?.bgmVolume === 'number' ? newest.settings.bgmVolume : 0.35,
       };
       if (typeof newest.tutorialCompleted !== 'boolean') {
         newest.tutorialCompleted = (newest.wins + newest.losses) > 0;

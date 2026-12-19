@@ -17,6 +17,7 @@ import {
 import { HawkEyeSystem } from '../src/game/HawkEyeSystem';
 import { ShotIntent } from '../src/game/InputController';
 import { CameraPreset, CameraRig } from '../src/scene/CameraRig';
+import { AUDIO_ASSET_SPEC, SoundEngine } from '../src/audio/SoundEngine';
 import { ActionAnimName } from '../src/character/BiomechPoses';
 import { HumanRig, PLAYER_THEME, AI_THEME } from '../src/character/HumanRig';
 import { CharacterAnimator } from '../src/character/CharacterAnimator';
@@ -1396,4 +1397,93 @@ for (const vp of fpViewports) {
   }
 }
 console.log('  - All 4 viewports x 4 shuttle heights kept shuttle inside NDC [-0.95, 0.95] (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 17: Audio Expansion & Legacy Save Volume Defaults
+// ---------------------------------------------------------------------------
+console.log('\n[Test 17] Audio Expansion & Legacy Save Volume Defaults:');
+const requiredSlots = [
+  'umpire_point',
+  'umpire_gamepoint',
+  'umpire_match',
+  'shout_player',
+  'shout_opponent',
+  'match_bgm',
+];
+for (const slot of requiredSlots) {
+  assert(
+    AUDIO_ASSET_SPEC.some((item) => item.slot === slot),
+    `AUDIO_ASSET_SPEC missing required Stage 7 slot: ${slot}`
+  );
+}
+
+// Verify legacy v3 save without the 4 new volume fields gets safe defaults
+const legacySettings = {
+  cameraPreset: 'pure_wide' as CameraPreset,
+  controlScheme: 'mouse_wasd' as const,
+  assistFootwork: true,
+  showLandingAid: true,
+  touchPreview: false,
+  masterVolume: 0.8,
+  crowdVolume: 0.6,
+};
+const legacyAudioPayload = {
+  version: 3 as const,
+  playerName: '老玩家',
+  stats: { ...DEFAULT_PLAYER_STATS },
+  trainingPoints: 2,
+  fatigue: 10,
+  wins: 3,
+  losses: 1,
+  selectedRivalId: 'chen_yuxiang',
+  rivalWins: {},
+  settings: legacySettings,
+  savedAtIso: new Date().toISOString(),
+};
+function fnv1a(jsonStr: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < jsonStr.length; i++) {
+    hash ^= jsonStr.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+const mockStorage = new Map<string, string>();
+mockStorage.set(
+  'shuttlelab_v3_save_0',
+  JSON.stringify({ checksum: fnv1a(JSON.stringify(legacyAudioPayload)), payload: legacyAudioPayload })
+);
+const prevLocalStorage = (globalThis as { localStorage?: Storage }).localStorage;
+(globalThis as unknown as { localStorage: Partial<Storage> }).localStorage = {
+  getItem: (k: string) => mockStorage.get(k) ?? null,
+  setItem: (k: string, v: string) => void mockStorage.set(k, v),
+  removeItem: (k: string) => void mockStorage.delete(k),
+};
+try {
+  const sm = new SaveManager();
+  const loaded = sm.load();
+  assert(loaded.settings.sfxVolume === 0.90, `Expected sfxVolume=0.90, got ${loaded.settings.sfxVolume}`);
+  assert(loaded.settings.umpireVolume === 0.85, `Expected umpireVolume=0.85, got ${loaded.settings.umpireVolume}`);
+  assert(loaded.settings.shoutVolume === 0.75, `Expected shoutVolume=0.75, got ${loaded.settings.shoutVolume}`);
+  assert(loaded.settings.bgmVolume === 0.35, `Expected bgmVolume=0.35, got ${loaded.settings.bgmVolume}`);
+} finally {
+  if (prevLocalStorage) {
+    (globalThis as { localStorage?: Storage }).localStorage = prevLocalStorage;
+  } else {
+    delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
+}
+
+const se = new SoundEngine();
+se.setSfxVolume(0.8);
+se.setUmpireVolume(0.7);
+se.setShoutVolume(0.6);
+se.setBgmVolume(0.3);
+se.playUmpireCall(6, 5, true, false);
+se.playUmpireCall(7, 5, false, true);
+se.playPlayerShout('player', true);
+se.playPlayerShout('ai', false);
+se.setMatchBgmActive(true);
+se.setMatchBgmActive(false);
+console.log(`  - ${AUDIO_ASSET_SPEC.length} slots specified, legacy defaults migrated, headless SoundEngine safe (PASSED)`);
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

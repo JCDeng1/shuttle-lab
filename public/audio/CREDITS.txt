@@ -7,3 +7,4 @@ SHUTTLE LAB 音效來源
 - 落地聲（floor_*）與球鞋摩擦聲（shoe_*）：Shuttle Lab 自己合成
 - 觀眾歡呼（crowd_cheer_*，CC0 1.0）：mglennsound — https://freesound.org/s/678541/ 、 https://freesound.org/s/678543/ 、 https://freesound.org/s/678546/ ；ElevatorFan2020 — https://freesound.org/s/859009/
 - 觀眾惋惜（crowd_ohh_*，CC0 1.0）：ShangusBurger — https://freesound.org/s/764106/ 、 https://freesound.org/s/763997/ ；Crowd Ouch.wav — https://freesound.org/s/324897/
+- Commentary voice: generated with Kokoro-82M (Apache-2.0), voice bm_george, processed by Shuttle Lab.

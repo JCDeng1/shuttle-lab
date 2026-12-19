@@ -71,6 +71,7 @@ export class UIManager {
   private settingBgmVolEl!: HTMLInputElement;
   private settingSynthBgmBtnEl!: HTMLButtonElement;
   private settingCommentaryBtnEl!: HTMLButtonElement;
+  private settingCommentarySubBtnEl!: HTMLButtonElement;
   private settingCommentaryVolEl!: HTMLInputElement;
   private settingCommentaryValEl!: HTMLElement;
   private commentarySubtitleEl!: HTMLElement;
@@ -437,6 +438,10 @@ export class UIManager {
               <input id="setting-commentary-vol" class="vol-slider" type="range" min="0" max="100" value="${Math.round((this.engine.careerData.settings.commentaryVolume ?? 0.85) * 100)}" />
             </div>
             <div class="setting-row">
+              <span>💬 解說字幕</span>
+              <button id="setting-comm-sub-btn" class="mini-btn">${(this.engine.careerData.settings.commentarySubtitles ?? false) ? '開啟' : '關閉'}</button>
+            </div>
+            <div class="setting-row">
               <span>🎓 新手教學</span>
               <button id="btn-setting-tutorial" class="mini-btn">重玩教學</button>
             </div>
@@ -544,6 +549,7 @@ export class UIManager {
     this.settingBgmVolEl = this.root.querySelector('#setting-bgm-vol')!;
     this.settingSynthBgmBtnEl = this.root.querySelector('#setting-synth-bgm-btn')!;
     this.settingCommentaryBtnEl = this.root.querySelector('#setting-commentary-btn')!;
+    this.settingCommentarySubBtnEl = this.root.querySelector('#setting-comm-sub-btn')!;
     this.settingCommentaryVolEl = this.root.querySelector('#setting-commentary-vol')!;
     this.settingCommentaryValEl = this.root.querySelector('#val-commentary-vol')!;
     this.commentarySubtitleEl = this.root.querySelector('#commentary-subtitle')!;
@@ -1026,6 +1032,14 @@ export class UIManager {
       this.settingCommentaryValEl.textContent = `${this.settingCommentaryVolEl.value}%`;
     });
 
+    this.settingCommentarySubBtnEl.addEventListener('click', () => {
+      const next = !(this.engine.careerData.settings.commentarySubtitles ?? false);
+      this.engine.commentary.setSubtitlesEnabled(next);
+      this.engine.careerData.settings.commentarySubtitles = next;
+      this.engine.saveManager.save(this.engine.careerData);
+      this.syncSettingsUI();
+    });
+
     this.root.querySelector('#btn-pause')!.addEventListener('click', () => {
       this.engine.input.onTogglePause?.();
     });
@@ -1099,6 +1113,9 @@ export class UIManager {
     const comv = Math.round((this.engine.careerData.settings.commentaryVolume ?? 0.85) * 100);
     this.settingCommentaryVolEl.value = String(comv);
     this.settingCommentaryValEl.textContent = `${comv}%`;
+    const commSubOn = Boolean(this.engine.careerData.settings.commentarySubtitles);
+    this.settingCommentarySubBtnEl.textContent = commSubOn ? '開啟' : '關閉';
+    this.settingCommentarySubBtnEl.classList.toggle('off', !commSubOn);
 
     this.menuAssistBtnEl.classList.toggle('selected', this.selectedAssist);
     this.menuAssistBtnEl.textContent = this.selectedAssist ? '🦶 輔助步法：開' : '🦶 輔助步法：關';

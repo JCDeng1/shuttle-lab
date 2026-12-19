@@ -29,98 +29,85 @@ export const COMMENTARY_SLOTS: Record<CommentaryEvent, string> = {
   player_error: 'comm_my_error',
 };
 
-/** 100% original Traditional Chinese short commentary lines (3–8 chars each). */
+/** Exact English broadcast lines matching public/audio/comm_*_1..4.mp3 (Kokoro-82M bm_george). */
 export const COMMENTARY_LINES: Record<CommentaryEvent, readonly string[]> = {
-  match_over: [
-    '比賽結束！',
-    '精彩的對決！',
-    '拿下最終勝利！',
-    '全場響起掌聲！',
-    '今天手感真好！',
-  ],
-  match_point: [
-    '賽點來了！',
-    '關鍵的賽點！',
-    '只差最後一分！',
-    '頂住賽點壓力！',
-    '勝負就看這球！',
-  ],
-  game_point: [
-    '局點！',
-    '關鍵的局點！',
-    '就差這一分！',
-    '先拿下這局嗎？',
-    '咬住這個局點！',
-  ],
-  diving_save: [
-    '救起來了！',
-    '好拼的救球！',
-    '硬是撲起來了！',
-    '這球居然救到！',
-    '飛身救險成功！',
-  ],
-  long_rally: [
-    '好長的一分！',
-    '拉鋸真精彩！',
-    '來回超過十拍！',
-    '體力大考驗！',
-    '雙方都好穩！',
-  ],
-  streak: [
-    '連拿好幾分！',
-    '氣勢打出來了！',
-    '這波節奏真順！',
-    '手感正在發燙！',
-    '連續得分！',
-  ],
-  tied: [
-    '追平了！',
-    '戰況又膠著了！',
-    '回到原點！',
-    '比分緊咬不放！',
-    '打成平手！',
-  ],
-  net_clip: [
-    '擦網好運氣！',
-    '球貼網翻過去！',
-    '好險，擦到網帶',
-    '翻網得分！',
-    '網帶幫忙了！',
-  ],
-  out: [
-    '可惜，出界了',
-    '飛出一點點！',
-    '差之毫釐啊！',
-    '落點偏出了',
-    '這球打長了',
-  ],
   smash_winner: [
-    '漂亮的殺球！',
-    '好重的下壓！',
-    '直接釘在場內！',
-    '這拍殺得真脆！',
-    '球速太快了！',
+    'What a smash!',
+    'Smashed straight down, no chance!',
+    "Huge smash, and that's a winner!",
+    'Boom! Unreturnable!',
   ],
   net_winner: [
-    '這球太細了！',
-    '網前手感真好！',
-    '輕輕一搓得分！',
-    '貼網過得漂亮！',
-    '細膩的網前球！',
+    'Lovely touch at the net.',
+    'Delicate! It just trickles over.',
+    'Beautiful net play!',
+    'Far too good at the net.',
+  ],
+  long_rally: [
+    'What a rally!',
+    'Incredible rally, that had everything!',
+    'A marathon point, finally over!',
+    'Superb exchange! The crowd loves it!',
   ],
   opponent_error: [
-    '對手失誤了',
-    '逼出對方失誤！',
-    '耐心守出機會！',
-    '對手打丟這球',
-    '穩穩收下這分！',
+    "That's an unforced error.",
+    'A gift of a point there.',
+    'Straight into the net.',
+    "That's a costly mistake.",
   ],
   player_error: [
-    '這球可惜了',
-    '調整一下呼吸',
-    '下一分再來！',
-    '節奏放穩一點',
-    '沒關係，繼續！',
+    "Oh, that's a shame.",
+    'Into the net. Unlucky.',
+    'A mistake at the worst time.',
+    'So close, but no.',
+  ],
+  out: [
+    "That's out!",
+    'Just long!',
+    'Wide! The shuttle lands out.',
+    'Out, by a whisker!',
+  ],
+  net_clip: [
+    'Off the net cord!',
+    'It clips the tape and falls over!',
+    'Lucky net cord!',
+    'A kind bounce off the net!',
+  ],
+  diving_save: [
+    'What a dive!',
+    'Incredible retrieve!',
+    'Full stretch! What a save!',
+    'Spectacular diving save!',
+  ],
+  game_point: [
+    'Game point!',
+    "And that's game point.",
+    'Game point. The pressure is on.',
+    'One point from the game!',
+  ],
+  match_point: [
+    'Match point!',
+    "It's match point!",
+    'Match point. Can they close it out?',
+    'One point from victory!',
+  ],
+  tied: [
+    'All square!',
+    'Level again!',
+    'Scores are tied!',
+    'Nothing between them!',
+  ],
+  streak: [
+    "They're on a roll now!",
+    'Another one! Point after point!',
+    'The momentum is building!',
+    'Unstoppable right now!',
+  ],
+  match_over: [
+    "And that's the match!",
+    'Game over. What a performance!',
+    "That's it! The match is won!",
+    "What a match, and it's all over!",
   ],
 };
 
@@ -140,20 +127,17 @@ export interface CommentaryPointContext {
 }
 
 /**
- * Selects the best Chinese voice index using priority:
- * zh-TW -> zh-HK -> any zh* -> -1 (subtitle only).
+ * Selects the best English voice index for speechSynthesis fallback:
+ * en-GB -> any en* -> -1 (subtitle only).
  */
-export function selectChineseVoiceIndex(voices: ReadonlyArray<{ lang: string }>): number {
-  let hkIdx = -1;
-  let anyZhIdx = -1;
+export function selectEnglishVoiceIndex(voices: ReadonlyArray<{ lang: string }>): number {
+  let anyEnIdx = -1;
   for (let i = 0; i < voices.length; i++) {
     const lang = (voices[i].lang || '').toLowerCase().replace('_', '-');
-    if (lang === 'zh-tw' || lang.startsWith('zh-tw-')) return i;
-    if (hkIdx === -1 && (lang === 'zh-hk' || lang.startsWith('zh-hk-'))) hkIdx = i;
-    if (anyZhIdx === -1 && /^zh(-|$)/.test(lang)) anyZhIdx = i;
+    if (lang === 'en-gb' || lang.startsWith('en-gb-')) return i;
+    if (anyEnIdx === -1 && /^en(-|$)/.test(lang)) anyEnIdx = i;
   }
-  if (hkIdx !== -1) return hkIdx;
-  return anyZhIdx;
+  return anyEnIdx;
 }
 
 export class CommentaryEngine {
@@ -161,11 +145,12 @@ export class CommentaryEngine {
   public volume = 0.85;
   public masterVolume = 0.85;
   public muted = false;
+  /** Default false: recorded commentary plays clean without subtitles unless user enables them in Settings. */
+  public subtitlesEnabled = false;
   public onSubtitle?: (text: string) => void;
-  public playRecordedSlot?: (slot: string, volume: number) => boolean;
+  /** Returns played variant index (0..N-1) if a recording played, or -1 if unavailable. */
+  public playRecordedSlot?: (slot: string, volume: number, preferredIdx?: number) => number;
   public stopRecordedSlot?: () => void;
-  /** Default false: recorded human voice plays cleanly without subtitle (like real broadcast). */
-  public showSubtitleForRecording = false;
 
   private lastLineIdx = new Map<CommentaryEvent, number>();
   private timerId: ReturnType<typeof setTimeout> | null = null;
@@ -186,6 +171,10 @@ export class CommentaryEngine {
     if (!v) this.cancel();
   }
 
+  public setSubtitlesEnabled(v: boolean): void {
+    this.subtitlesEnabled = v;
+  }
+
   public setVolume(v: number): void {
     this.volume = Math.max(0, Math.min(1, v));
   }
@@ -199,16 +188,21 @@ export class CommentaryEngine {
     if (m) this.cancel();
   }
 
-  public pickLine(event: CommentaryEvent): string {
+  public pickLineIndex(event: CommentaryEvent): number {
     const list = COMMENTARY_LINES[event];
-    if (list.length <= 1) return list[0] ?? '';
+    if (list.length <= 1) return 0;
     const prev = this.lastLineIdx.get(event) ?? -1;
     let idx = Math.floor(Math.random() * list.length);
     if (idx === prev) {
       idx = (idx + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
     }
     this.lastLineIdx.set(event, idx);
-    return list[idx];
+    return idx;
+  }
+
+  public pickLine(event: CommentaryEvent): string {
+    const list = COMMENTARY_LINES[event];
+    return list[this.pickLineIndex(event)] ?? '';
   }
 
   public pickEvent(ctx: CommentaryPointContext): CommentaryEvent {
@@ -243,41 +237,51 @@ export class CommentaryEngine {
     this.timerId = setTimeout(() => {
       this.timerId = null;
       if (!this.enabled) return;
-      const line = this.pickLine(event);
+      const lines = COMMENTARY_LINES[event];
+      const idx = this.pickLineIndex(event);
+      const line = lines[idx] ?? '';
       const slot = COMMENTARY_SLOTS[event];
       const canPlayAudio = !this.muted && this.volume > 0.01 && this.masterVolume > 0.01;
-      const playedRecording = canPlayAudio && Boolean(this.playRecordedSlot?.(slot, this.volume));
-      if (playedRecording) {
-        if (this.showSubtitleForRecording) {
-          this.onSubtitle?.(line);
+      const playedIdx = canPlayAudio && this.playRecordedSlot
+        ? this.playRecordedSlot(slot, this.volume, idx)
+        : -1;
+
+      if (playedIdx >= 0) {
+        if (this.subtitlesEnabled) {
+          this.onSubtitle?.(lines[playedIdx % lines.length] ?? line);
         }
         return;
       }
-      this.onSubtitle?.(line);
-      this.speakLine(line);
+
+      // Recording unavailable -> fall back to en-GB speechSynthesis; show subtitle if enabled or no English voice
+      const spoke = this.speakLine(line);
+      if (this.subtitlesEnabled || !spoke) {
+        this.onSubtitle?.(line);
+      }
     }, delayMs);
   }
 
-  private speakLine(line: string): void {
-    if (this.muted || this.volume <= 0.01 || this.masterVolume <= 0.01) return;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    if (typeof SpeechSynthesisUtterance === 'undefined') return;
+  private speakLine(line: string): boolean {
+    if (this.muted || this.volume <= 0.01 || this.masterVolume <= 0.01) return false;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+    if (typeof SpeechSynthesisUtterance === 'undefined') return false;
     try {
       const synth = window.speechSynthesis;
       const voices = synth.getVoices();
-      const voiceIdx = selectChineseVoiceIndex(voices);
-      if (voiceIdx < 0) return; // No Chinese voice -> subtitle only
+      const voiceIdx = selectEnglishVoiceIndex(voices);
+      if (voiceIdx < 0) return false;
 
       const voice = voices[voiceIdx];
       const utt = new SpeechSynthesisUtterance(line);
       utt.voice = voice;
       utt.lang = voice.lang;
-      utt.rate = 1.08;
+      utt.rate = 1.02;
       utt.volume = Math.max(0, Math.min(1, this.volume * this.masterVolume));
       synth.cancel();
       synth.speak(utt);
+      return true;
     } catch {
-      // Gracefully keep subtitle-only mode if browser blocks speechSynthesis
+      return false;
     }
   }
 

@@ -41,22 +41,22 @@ export const AUDIO_ASSET_SPEC: ReadonlyArray<AudioAssetSpecItem> = [
   { slot: 'shout_player', filenames: ['shout_player_1.ogg', 'shout_player_2.ogg'], durationSec: '0.35–0.85s', format: 'OGG/MP3 48kHz mono', description: '我方得分吶喊聲' },
   { slot: 'shout_opponent', filenames: ['shout_opponent_1.ogg'], durationSec: '0.35–0.80s', format: 'OGG/MP3 48kHz mono', description: '對手得分吶喊聲' },
   { slot: 'match_bgm', filenames: ['match_bgm.ogg'], durationSec: '30–90s (無縫循環)', format: 'OGG/MP3 44.1/48kHz stereo', description: '比賽背景音樂（建議 ≤600KB，無音檔時預設不播電音）' },
-  { slot: 'comm_smash_win', filenames: ['comm_smash_win_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：殺球得分' },
-  { slot: 'comm_net_win', filenames: ['comm_net_win_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：網前得分' },
-  { slot: 'comm_long_rally', filenames: ['comm_long_rally_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：長回合（≥10拍）得分' },
-  { slot: 'comm_opp_error', filenames: ['comm_opp_error_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：對手失誤' },
-  { slot: 'comm_my_error', filenames: ['comm_my_error_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：自己失誤' },
-  { slot: 'comm_out', filenames: ['comm_out_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：出界' },
-  { slot: 'comm_net_cord', filenames: ['comm_net_cord_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：擦網' },
-  { slot: 'comm_dive_save', filenames: ['comm_dive_save_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：魚躍救球成功' },
-  { slot: 'comm_game_point', filenames: ['comm_game_point_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：局點' },
-  { slot: 'comm_match_point', filenames: ['comm_match_point_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：賽點' },
-  { slot: 'comm_tie', filenames: ['comm_tie_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：追平' },
-  { slot: 'comm_streak', filenames: ['comm_streak_1.mp3'], durationSec: '1.0–1.8s', format: 'MP3/OGG 48kHz mono', description: '真人解說：連得 3 分以上' },
-  { slot: 'comm_match_end', filenames: ['comm_match_end_1.mp3'], durationSec: '1.2–2.2s', format: 'MP3/OGG 48kHz mono', description: '真人解說：比賽結束' },
+  { slot: 'comm_smash_win', filenames: ['comm_smash_win_1.mp3', 'comm_smash_win_2.mp3', 'comm_smash_win_3.mp3', 'comm_smash_win_4.mp3'], durationSec: '1.0–1.8s', format: 'MP3 48kHz mono', description: 'English commentary (Kokoro-82M bm_george): smash winner' },
+  { slot: 'comm_net_win', filenames: ['comm_net_win_1.mp3', 'comm_net_win_2.mp3', 'comm_net_win_3.mp3', 'comm_net_win_4.mp3'], durationSec: '1.0–1.8s', format: 'MP3 48kHz mono', description: 'English commentary (Kokoro-82M bm_george): net winner' },
+  { slot: 'comm_long_rally', filenames: ['comm_long_rally_1.mp3', 'comm_long_rally_2.mp3', 'comm_long_rally_3.mp3', 'comm_long_rally_4.mp3'], durationSec: '1.0–1.8s', format: 'MP3 48kHz mono', description: 'English commentary (Kokoro-82M bm_george): long rally' },
+  { slot: 'comm_opp_error', filenames: ['comm_opp_error_1.mp3', 'comm_opp_error_2.mp3', 'comm_opp_error_3.mp3', 'comm_opp_error_4.mp3'], durationSec: '1.0–1.8s', format: 'MP3 48kHz mono', description: 'English commentary (Kokoro-82M bm_george): opponent error' },
+  { slot: 'comm_my_error', filenames: ['comm_my_error_1.mp3', 'comm_my_error_2.mp3', 'comm_my_error_3.mp3', 'comm_my_error_4.mp3'], durationSec: '1.0–1.8s', format: 'MP3 48kHz mono', description: 'English commentary (Kokoro-82M bm_george): player error' },
+  { slot: 'comm_out', filenames: ['comm_out_1.mp3', 'comm_out_2.mp3', 'comm_out_3.mp3', 'comm_out_4.mp3'], durationSec: '1.0–1.8s', format: 'MP3 48kHz mono', description: 'English commentary (Kokoro-82M bm_george): out' },
+  { slot: 'comm_net_cord', filenames: ['comm_net_cord_1.mp3', 'comm_net_cord_2.mp3', 'comm_net_cord_3.mp3', 'comm_net_cord_4.mp3'], durationSec: '1.0–1.8s', format: 'MP3 48kHz mono', description: 'English commentary (Kokoro-82M bm_george): net cord' },
+  { slot: 'comm_dive_save', filenames: ['comm_dive_save_1.mp3', 'comm_dive_save_2.mp3', 'comm_dive_save_3.mp3', 'comm_dive_save_4.mp3'], durationSec: '1.0–1.8s', format: 'MP3 48kHz mono', description: 'English commentary (Kokoro-82M bm_george): diving save' },
+  { slot: 'comm_game_point', filenames: ['comm_game_point_1.mp3', 'comm_game_point_2.mp3', 'comm_game_point_3.mp3', 'comm_game_point_4.mp3'], durationSec: '1.0–1.8s', format: 'MP3 48kHz mono', description: 'English commentary (Kokoro-82M bm_george): game point' },
+  { slot: 'comm_match_point', filenames: ['comm_match_point_1.mp3', 'comm_match_point_2.mp3', 'comm_match_point_3.mp3', 'comm_match_point_4.mp3'], durationSec: '1.0–1.8s', format: 'MP3 48kHz mono', description: 'English commentary (Kokoro-82M bm_george): match point' },
+  { slot: 'comm_tie', filenames: ['comm_tie_1.mp3', 'comm_tie_2.mp3', 'comm_tie_3.mp3', 'comm_tie_4.mp3'], durationSec: '1.0–1.8s', format: 'MP3 48kHz mono', description: 'English commentary (Kokoro-82M bm_george): tied score' },
+  { slot: 'comm_streak', filenames: ['comm_streak_1.mp3', 'comm_streak_2.mp3', 'comm_streak_3.mp3', 'comm_streak_4.mp3'], durationSec: '1.0–1.8s', format: 'MP3 48kHz mono', description: 'English commentary (Kokoro-82M bm_george): winning streak' },
+  { slot: 'comm_match_end', filenames: ['comm_match_end_1.mp3', 'comm_match_end_2.mp3', 'comm_match_end_3.mp3', 'comm_match_end_4.mp3'], durationSec: '1.2–2.2s', format: 'MP3 48kHz mono', description: 'English commentary (Kokoro-82M bm_george): match end' },
 ];
 
-const DEFAULT_MAX_AUDIO_BYTES = 1572864; // 1.5 MB
+const DEFAULT_MAX_AUDIO_BYTES = 2621440; // 2.5 MB
 
 export class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -69,6 +69,7 @@ export class SoundEngine {
   private hitsDryBus: GainNode | null = null;
   private footstepsBus: GainNode | null = null;
   private crowdBus: GainNode | null = null;
+  private crowdDuckGain: GainNode | null = null;
   private uiBus: GainNode | null = null;
   private umpireBus: GainNode | null = null;
   private shoutBus: GainNode | null = null;
@@ -203,6 +204,7 @@ export class SoundEngine {
     this.hitsDryBus = this.ctx.createGain();
     this.footstepsBus = this.ctx.createGain();
     this.crowdBus = this.ctx.createGain();
+    this.crowdDuckGain = this.ctx.createGain();
     this.uiBus = this.ctx.createGain();
     this.umpireBus = this.ctx.createGain();
     this.shoutBus = this.ctx.createGain();
@@ -213,11 +215,12 @@ export class SoundEngine {
     this.hitsDryBus.gain.value = this.sfxVolume;
     this.footstepsBus.gain.value = this.sfxVolume * 0.85;
     this.crowdBus.gain.value = this.crowdVolume;
+    this.crowdDuckGain.gain.value = 1.0;
     this.uiBus.gain.value = this.sfxVolume * 0.75;
     this.umpireBus.gain.value = this.umpireVolume;
     this.shoutBus.gain.value = this.shoutVolume;
     this.bgmBus.gain.value = this.bgmVolume;
-    this.commentaryBus.gain.value = 1.0;
+    this.commentaryBus.gain.value = 0.78; // Clear voice without overpowering court hits
 
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
@@ -237,7 +240,8 @@ export class SoundEngine {
     this.hitsBus.connect(this.masterGain);
     this.hitsDryBus.connect(this.masterGain); // Pre-reverbed recordings bypass convolver reverb
     this.footstepsBus.connect(this.masterGain);
-    this.crowdBus.connect(this.masterGain);
+    this.crowdBus.connect(this.crowdDuckGain);
+    this.crowdDuckGain.connect(this.masterGain);
     this.uiBus.connect(this.masterGain);
     this.umpireBus.connect(this.masterGain);
     this.shoutBus.connect(this.masterGain);
@@ -312,7 +316,11 @@ export class SoundEngine {
       const maxBytes = Math.min(manifest.maxTotalBytes ?? DEFAULT_MAX_AUDIO_BYTES, DEFAULT_MAX_AUDIO_BYTES);
       let totalBytes = 0;
 
-      for (const [slot, files] of Object.entries(slots)) {
+      // Load commentary slots FIRST, then hits, then remaining SFX so commentary is never truncated by byte cap
+      const slotPriority = (slot: string) => (slot.startsWith('comm_') ? 0 : slot.startsWith('hit_') ? 1 : 2);
+      const orderedEntries = Object.entries(slots).sort(([a], [b]) => slotPriority(a) - slotPriority(b));
+
+      for (const [slot, files] of orderedEntries) {
         if (!Array.isArray(files) || files.length === 0) continue;
         const decodedList: AudioBuffer[] = [];
         for (const filename of files) {
@@ -418,13 +426,42 @@ export class SoundEngine {
     }
   }
 
-  /** Plays a pre-recorded human commentary clip if loaded for `slot`; returns true if played. */
-  public playCommentarySample(slot: string, volume = 0.85): boolean {
-    if (this.muted || !this.ctx || !this.commentaryBus || this.ctx.state === 'suspended') {
-      return false;
+  private duckCrowd(ducked: boolean): void {
+    if (!this.ctx || !this.crowdDuckGain) return;
+    const g = this.crowdDuckGain.gain;
+    const now = this.ctx.currentTime;
+    try {
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(g.value, now);
+      // Duck by ~6 dB (0.5) during commentary, restore to 1.0 within 0.45s (<= 0.5s) after
+      g.linearRampToValueAtTime(ducked ? 0.5 : 1.0, now + (ducked ? 0.06 : 0.45));
+    } catch {
+      g.value = ducked ? 0.5 : 1.0;
     }
-    const sample = this.pickVariant(slot);
-    if (!sample) return false;
+  }
+
+  /** Plays a pre-recorded commentary clip for `slot`; returns played variant index (0..N-1) or -1 if unavailable. */
+  public playCommentarySample(slot: string, volume = 0.85, preferredIdx?: number): number {
+    if (this.muted || !this.ctx || !this.commentaryBus || this.ctx.state === 'suspended') {
+      return -1;
+    }
+    const list = this.sampleBuffers.get(slot);
+    if (!list || list.length === 0) return -1;
+
+    let idx: number;
+    if (typeof preferredIdx === 'number' && Number.isFinite(preferredIdx)) {
+      idx = ((Math.floor(preferredIdx) % list.length) + list.length) % list.length;
+      this.lastVariantIdx.set(slot, idx);
+    } else {
+      const prev = this.lastVariantIdx.get(slot) ?? -1;
+      idx = Math.floor(Math.random() * list.length);
+      if (list.length > 1 && idx === prev) {
+        idx = (idx + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
+      }
+      this.lastVariantIdx.set(slot, idx);
+    }
+    const sample = list[idx];
+    if (!sample) return -1;
 
     this.stopCommentarySample();
     const now = this.ctx.currentTime;
@@ -436,6 +473,7 @@ export class SoundEngine {
     gain.connect(this.commentaryBus);
     this.activeNodes.add(src);
     this.activeNodes.add(gain);
+    this.duckCrowd(true);
     src.onended = () => {
       try { src.disconnect(); } catch { /* ignore */ }
       try { gain.disconnect(); } catch { /* ignore */ }
@@ -444,15 +482,17 @@ export class SoundEngine {
       if (this.commentarySrc === src) {
         this.commentarySrc = null;
         this.commentaryGain = null;
+        this.duckCrowd(false);
       }
     };
     this.commentarySrc = src;
     this.commentaryGain = gain;
     src.start(now);
-    return true;
+    return idx;
   }
 
   public stopCommentarySample(): void {
+    const hadActive = this.commentarySrc !== null;
     if (this.commentarySrc) {
       const s = this.commentarySrc;
       this.commentarySrc = null;
@@ -465,6 +505,9 @@ export class SoundEngine {
       this.commentaryGain = null;
       try { g.disconnect(); } catch { /* already disconnected */ }
       this.activeNodes.delete(g);
+    }
+    if (hadActive) {
+      this.duckCrowd(false);
     }
   }
 

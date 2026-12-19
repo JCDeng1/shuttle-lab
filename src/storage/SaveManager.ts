@@ -19,6 +19,7 @@ export interface SaveSettings {
   synthBgmEnabled?: boolean;
   commentaryEnabled?: boolean;
   commentaryVolume?: number;
+  commentarySubtitles?: boolean;
 }
 
 export interface CareerSaveData {
@@ -77,6 +78,7 @@ export function createDefaultSave(): CareerSaveData {
       synthBgmEnabled: false,
       commentaryEnabled: true,
       commentaryVolume: 0.85,
+      commentarySubtitles: false,
     },
     savedAtIso: new Date().toISOString(),
     tutorialCompleted: false,
@@ -153,6 +155,7 @@ export class SaveManager {
         synthBgmEnabled: newest.settings?.synthBgmEnabled ?? false,
         commentaryEnabled: newest.settings?.commentaryEnabled ?? true,
         commentaryVolume: typeof newest.settings?.commentaryVolume === 'number' ? newest.settings.commentaryVolume : 0.85,
+        commentarySubtitles: newest.settings?.commentarySubtitles ?? false,
       };
       if (typeof newest.tutorialCompleted !== 'boolean') {
         newest.tutorialCompleted = (newest.wins + newest.losses) > 0;

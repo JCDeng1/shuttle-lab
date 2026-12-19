@@ -23,7 +23,7 @@ import {
   COMMENTARY_SLOTS,
   CommentaryEngine,
   CommentaryEvent,
-  selectChineseVoiceIndex,
+  selectEnglishVoiceIndex,
 } from '../src/audio/CommentaryEngine';
 import { ActionAnimName, clonePose, READY_POSE, sampleClip } from '../src/character/BiomechPoses';
 import { HumanRig, PLAYER_THEME, AI_THEME } from '../src/character/HumanRig';
@@ -1524,6 +1524,7 @@ function createMockAudioContext() {
       linearRampToValueAtTime: (v: number) => { p.value = v; },
       exponentialRampToValueAtTime: (v: number) => { p.value = v; },
       setTargetAtTime: (v: number) => { p.value = v; },
+      cancelScheduledValues: () => {},
     };
     return p;
   };
@@ -1844,6 +1845,19 @@ const manifestJson = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
   slots?: Record<string, string[]>;
 };
 const expectedSlots: Record<string, number> = {
+  comm_smash_win: 4,
+  comm_net_win: 4,
+  comm_long_rally: 4,
+  comm_opp_error: 4,
+  comm_my_error: 4,
+  comm_out: 4,
+  comm_net_cord: 4,
+  comm_dive_save: 4,
+  comm_game_point: 4,
+  comm_match_point: 4,
+  comm_tie: 4,
+  comm_streak: 4,
+  comm_match_end: 4,
   hit_smash: 4,
   hit_clear: 4,
   hit_drive: 4,
@@ -1866,8 +1880,9 @@ for (const [slot, expectedCount] of Object.entries(expectedSlots)) {
     manifestTotalFiles++;
   }
 }
-assert(manifestTotalFiles === 40, `Expected 40 registered CC0/synth MP3 files, got ${manifestTotalFiles}`);
-assert(manifestTotalBytes <= 1572864, `Total manifest audio bytes (${manifestTotalBytes}) exceeds 1.5 MB cap`);
+assert(manifestTotalFiles === 92, `Expected 92 registered MP3 files (incl. 52 comm_*), got ${manifestTotalFiles}`);
+assert(manifestTotalBytes <= 2621440, `Total manifest audio bytes (${manifestTotalBytes}) exceeds 2.5 MB cap`);
+assert(Object.keys(manifestJson.slots ?? {})[0]?.startsWith('comm_'), 'manifest.json must list comm_* slots first for priority loading');
 
 const sndSource = fs.readFileSync(path.resolve(process.cwd(), 'src/audio/SoundEngine.ts'), 'utf8');
 assert(!sndSource.includes('triggerSweetSpotCrisp'), 'triggerSweetSpotCrisp must be completely absent');
@@ -1902,7 +1917,7 @@ assert(
   'Settings modal must display Freesound CC0 audio credits'
 );
 
-// Verify CommentaryEngine lines, length, no-repeat & Chinese voice priority
+// Verify English CommentaryEngine lines (4 per event), no-repeat & en-GB voice priority
 const allCommEvents: CommentaryEvent[] = [
   'match_over',
   'match_point',
@@ -1921,9 +1936,9 @@ const allCommEvents: CommentaryEvent[] = [
 const commEngine = new CommentaryEngine();
 for (const ev of allCommEvents) {
   const lines = COMMENTARY_LINES[ev];
-  assert(lines.length >= 4 && lines.length <= 6, `Commentary event ${ev} must have 4-6 lines, got ${lines.length}`);
+  assert(lines.length === 4, `Commentary event ${ev} must have 4 English lines, got ${lines.length}`);
   for (const line of lines) {
-    assert(line.length >= 3 && line.length <= 8, `Commentary line "${line}" (${ev}) must be 3-8 chars`);
+    assert(line.length >= 8 && /[A-Za-z]/.test(line), `Commentary line "${line}" (${ev}) must be English broadcast text`);
   }
   let prev = '';
   for (let i = 0; i < 12; i++) {
@@ -1933,20 +1948,16 @@ for (const ev of allCommEvents) {
   }
 }
 assert(
-  selectChineseVoiceIndex([{ lang: 'en-US' }, { lang: 'zh-CN' }, { lang: 'zh-HK' }, { lang: 'zh-TW' }]) === 3,
-  'Voice priority must pick zh-TW first'
+  selectEnglishVoiceIndex([{ lang: 'zh-TW' }, { lang: 'en-US' }, { lang: 'en-GB' }]) === 2,
+  'Voice priority must pick en-GB first'
 );
 assert(
-  selectChineseVoiceIndex([{ lang: 'en-US' }, { lang: 'zh-CN' }, { lang: 'zh-HK' }]) === 2,
-  'Voice priority must pick zh-HK second'
+  selectEnglishVoiceIndex([{ lang: 'zh-TW' }, { lang: 'en-US' }]) === 1,
+  'Voice priority must pick any en* second'
 );
 assert(
-  selectChineseVoiceIndex([{ lang: 'en-US' }, { lang: 'zh-CN' }]) === 1,
-  'Voice priority must pick any zh* third'
-);
-assert(
-  selectChineseVoiceIndex([{ lang: 'en-US' }, { lang: 'ja-JP' }]) === -1,
-  'Voice priority must return -1 when no Chinese voice exists (subtitle only)'
+  selectEnglishVoiceIndex([{ lang: 'zh-TW' }, { lang: 'ja-JP' }]) === -1,
+  'Voice priority must return -1 when no English voice exists (subtitle only)'
 );
 assert(
   commEngine.pickEvent({
@@ -1957,10 +1968,11 @@ assert(
   'Commentary priority must put match_over first'
 );
 
-// Legacy save defaults for commentary
+// Legacy save defaults for commentary (subtitles OFF by default)
 const legacyCommSave = new SaveManager().load();
 assert(legacyCommSave.settings.commentaryEnabled === true, 'Default commentaryEnabled must be true');
 assert(legacyCommSave.settings.commentaryVolume === 0.85, 'Default commentaryVolume must be 0.85');
+assert(legacyCommSave.settings.commentarySubtitles === false, 'Default commentarySubtitles must be false');
 
 // v3 checks: no shoe sine chirp + jumping regular smash & jump-smash apex height
 const shoeFnStart = sndSource.indexOf('public playShoeSqueak(');
@@ -2005,6 +2017,12 @@ for (const oldAuthor of ['lastraindrop', 'PerMagnusLindborg', '14FPanskaBubik_Lu
   assert(!creditsTxt.includes(oldAuthor), `CREDITS.txt should remove unused Freesound hit author: ${oldAuthor}`);
 }
 assert(!sndSource.includes('sweetBoost'), 'Recorded hit path must not apply sweetBoost volume flattening');
+assert(
+  creditsTxt.includes('Commentary voice: generated with Kokoro-82M (Apache-2.0), voice bm_george, processed by Shuttle Lab.'),
+  'CREDITS.txt must credit Kokoro-82M bm_george commentary voice'
+);
+assert(sndSource.includes('DEFAULT_MAX_AUDIO_BYTES = 2621440'), 'DEFAULT_MAX_AUDIO_BYTES must be 2.5 MB (2621440)');
+assert(sndSource.includes('crowdDuckGain') && sndSource.includes('ducked ? 0.5 : 1.0'), 'SoundEngine must duck crowd by ~6dB (0.5) during commentary and restore within 0.5s');
 for (const creditToken of ['mglennsound', 'ElevatorFan2020', 'ShangusBurger', '324897']) {
   assert(creditsTxt.includes(creditToken), `CREDITS.txt missing crowd credit: ${creditToken}`);
 }
@@ -2023,28 +2041,40 @@ for (const ev of allCommEvents) {
   assert(readmeTxt.includes(slot), `public/audio/README.txt missing documentation for commentary slot: ${slot}`);
 }
 
-// Verify recorded commentary takes priority over speechSynthesis & hides subtitle by default
+// Verify recorded commentary takes priority over speechSynthesis, hides subtitle by default, and emits exact English line when enabled
 {
-  const recordedSlotsPlayed: string[] = [];
+  const recordedSlotsPlayed: Array<{ slot: string; idx: number }> = [];
   let subtitleCalled = false;
   const ceRec = new CommentaryEngine();
   ceRec.onSubtitle = () => { subtitleCalled = true; };
-  ceRec.playRecordedSlot = (slot) => { recordedSlotsPlayed.push(slot); return true; };
+  ceRec.playRecordedSlot = (slot, _vol, idx) => { recordedSlotsPlayed.push({ slot, idx: idx ?? 0 }); return idx ?? 0; };
   ceRec.scheduleCommentary('smash_winner', 0);
   await new Promise((r) => setTimeout(r, 25));
   assert(
-    recordedSlotsPlayed.length === 1 && recordedSlotsPlayed[0] === 'comm_smash_win' && !subtitleCalled,
+    recordedSlotsPlayed.length === 1 && recordedSlotsPlayed[0].slot === 'comm_smash_win' && !subtitleCalled,
     `Recorded commentary must play comm_smash_win and hide subtitle by default (played=${JSON.stringify(recordedSlotsPlayed)}, sub=${subtitleCalled})`
+  );
+
+  let enabledSub = '';
+  const ceSub = new CommentaryEngine();
+  ceSub.setSubtitlesEnabled(true);
+  ceSub.onSubtitle = (t) => { enabledSub = t; };
+  ceSub.playRecordedSlot = (_slot, _vol, _idx) => 2;
+  ceSub.scheduleCommentary('smash_winner', 0);
+  await new Promise((r) => setTimeout(r, 25));
+  assert(
+    enabledSub === COMMENTARY_LINES.smash_winner[2],
+    `Enabled subtitle must match exact played clip index 2: got "${enabledSub}"`
   );
 
   let fallbackSubtitle = '';
   const ceFallback = new CommentaryEngine();
   ceFallback.onSubtitle = (t) => { fallbackSubtitle = t; };
-  ceFallback.playRecordedSlot = () => false;
+  ceFallback.playRecordedSlot = () => -1;
   ceFallback.scheduleCommentary('diving_save', 0);
   await new Promise((r) => setTimeout(r, 25));
-  assert(fallbackSubtitle.length > 0, 'Missing commentary recording must fall back to subtitle + speechSynthesis');
+  assert(fallbackSubtitle.length > 0, 'Missing commentary recording must fall back to subtitle + en-GB speechSynthesis');
 }
 
-console.log(`  - ${manifestTotalFiles} files (${(manifestTotalBytes / 1024).toFixed(1)} KB), dry bus, constant-pitch floor thud, no shoe chirp, no synth whoosh/shout, SMASH_JUMP apex=${sjApex.pelvisOffset.y.toFixed(2)}m & 13 comm_* slots (PASSED)`);
+console.log(`  - ${manifestTotalFiles} files (${(manifestTotalBytes / 1024).toFixed(1)} KB <= 2.5 MB), Kokoro-82M en-GB, crowd ducking -6dB & optional subtitles (PASSED)`);
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

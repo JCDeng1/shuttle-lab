@@ -155,9 +155,10 @@ export class GameEngine {
     this.sound.setBgmVolume(this.careerData.settings.bgmVolume ?? 0.35);
     this.sound.setSynthBgmEnabled(this.careerData.settings.synthBgmEnabled ?? false);
     this.commentary.onSubtitle = (text) => this.callbacks.onCommentary?.(text);
-    this.commentary.playRecordedSlot = (slot, vol) => this.sound.playCommentarySample(slot, vol);
+    this.commentary.playRecordedSlot = (slot, vol, idx) => this.sound.playCommentarySample(slot, vol, idx);
     this.commentary.stopRecordedSlot = () => this.sound.stopCommentarySample();
     this.commentary.setEnabled(this.careerData.settings.commentaryEnabled ?? true);
+    this.commentary.setSubtitlesEnabled(this.careerData.settings.commentarySubtitles ?? false);
     this.commentary.setVolume(this.careerData.settings.commentaryVolume ?? 0.85);
     this.commentary.setMasterVolume(this.careerData.settings.masterVolume ?? 0.85);
     this.commentary.setMuted(this.sound.muted);

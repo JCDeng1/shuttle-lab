@@ -898,6 +898,23 @@ body,
   touch-action: none;
 }
 
+.minimap-legend {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  white-space: nowrap;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(9, 17, 30, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
+}
+
 #minimap-canvas {
   display: block;
   width: 136px;

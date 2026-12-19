@@ -1170,6 +1170,13 @@ assert(
 console.log(
   `  - Overhead previews @ aim=(0.4,0): attack=${attackP.z.toFixed(2)}m, clear=${clearP.z.toFixed(2)}m, drive=${driveP.z.toFixed(2)}m, finesse=${finesseP.z.toFixed(2)}m (PASSED)`
 );
+const uiSrcForMinimap = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/UIManager.ts'), 'utf8');
+assert(
+  uiSrcForMinimap.includes('const match = previews.find((p) => p.intent === pre.intent);') &&
+    uiSrcForMinimap.includes('minimapHintSeen') &&
+    !uiSrcForMinimap.includes('for (const d of projected)'),
+  'Minimap must show only opponent marker + single selected shot dot (or single aim marker) with one-time legend'
+);
 
 // ---------------------------------------------------------------------------
 // TEST 13: Player & AI swingToContact Racket-to-Shuttle Contact Accuracy

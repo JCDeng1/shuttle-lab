@@ -81,6 +81,8 @@ export class UIManager {
   private slowMoSelectEl!: HTMLSelectElement;
   private touchMinimapEl!: HTMLElement;
   private minimapCanvasEl!: HTMLCanvasElement;
+  private minimapLegendEl!: HTMLElement;
+  private minimapLegendTimer: number | null = null;
   private touchJoystickEl!: HTMLElement;
   private touchSplitBtnEl!: HTMLElement;
   private tutorialOverlayEl!: HTMLElement;
@@ -241,6 +243,7 @@ export class UIManager {
       <!-- Mobile / Tablet Ergonomic Touch Controls (Minimap Aim + Auto-Footwork default; Optional Joystick) -->
       <div id="touch-controls" class="touch-controls hidden">
         <div id="touch-minimap" class="touch-minimap">
+          <div id="minimap-legend" class="minimap-legend hidden">🔴 對手　🎯 落點</div>
           <canvas id="minimap-canvas" width="136" height="156"></canvas>
         </div>
         <button id="touch-split-btn" class="touch-split-btn hidden">⚡ 啟動步</button>
@@ -527,6 +530,7 @@ export class UIManager {
     this.slowMoSelectEl = this.root.querySelector('#lab-slowmo')!;
     this.touchMinimapEl = this.root.querySelector('#touch-minimap')!;
     this.minimapCanvasEl = this.root.querySelector('#minimap-canvas')!;
+    this.minimapLegendEl = this.root.querySelector('#minimap-legend')!;
     this.touchJoystickEl = this.root.querySelector('#touch-joystick')!;
     this.touchSplitBtnEl = this.root.querySelector('#touch-split-btn')!;
     this.tutorialOverlayEl = this.root.querySelector('#tutorial-overlay')!;
@@ -1047,7 +1051,32 @@ export class UIManager {
     this.touchSplitBtnEl.classList.toggle('hidden', !joyOn);
     if (playing && isTouch && !joyOn) {
       this.drawMinimap();
+      this.maybeShowMinimapLegend();
+    } else if (this.minimapLegendEl) {
+      this.minimapLegendEl.classList.add('hidden');
     }
+  }
+
+  private dismissMinimapLegend(): void {
+    if (this.minimapLegendTimer !== null) {
+      window.clearTimeout(this.minimapLegendTimer);
+      this.minimapLegendTimer = null;
+    }
+    this.minimapLegendEl?.classList.add('hidden');
+    if (!this.engine.careerData.minimapHintSeen) {
+      this.engine.careerData.minimapHintSeen = true;
+      this.engine.saveManager.save(this.engine.careerData);
+    }
+  }
+
+  private maybeShowMinimapLegend(): void {
+    if (this.engine.match.mode === 'tutorial' || this.engine.careerData.minimapHintSeen) {
+      this.minimapLegendEl?.classList.add('hidden');
+      return;
+    }
+    this.minimapLegendEl.classList.remove('hidden');
+    if (this.minimapLegendTimer !== null) window.clearTimeout(this.minimapLegendTimer);
+    this.minimapLegendTimer = window.setTimeout(() => this.dismissMinimapLegend(), 6000);
   }
 
   private setupTouchControls(): void {
@@ -1070,6 +1099,9 @@ export class UIManager {
       const v = Math.max(0, Math.min(1, (clientY - rect.top - padTop) / ch));
       // Top = Baseline (-1), Bottom = Net (+1); Left = -1, Right = +1
       this.engine.input.setMinimapAim(u * 2 - 1, v * 2 - 1);
+      if (this.engine.match.mode !== 'tutorial' && !this.engine.careerData.minimapHintSeen) {
+        this.dismissMinimapLegend();
+      }
       this.drawMinimap();
     };
 
@@ -1312,64 +1344,71 @@ export class UIManager {
     ctx.arc(ax, ay, 2.0, 0, Math.PI * 2);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
+    ctx.font = '700 8px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(254, 226, 226, 0.92)';
+    ctx.textAlign = 'center';
+    ctx.fillText('對手', ax, Math.max(padTop + 10, ay - 7.5));
 
-    // Retained Aim Target Crosshair (top=-1 baseline, bottom=+1 net)
+    // Aim target reticle (top=-1 baseline, bottom=+1 net)
     const tx = padX + ((this.engine.input.aimTargetX + 1) * 0.5) * cw;
     const ty = padTop + ((this.engine.input.aimTargetZ + 1) * 0.5) * ch;
-    ctx.beginPath();
-    ctx.arc(tx, ty, 8, 0, Math.PI * 2);
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(tx, ty, 3, 0, Math.PI * 2);
-    ctx.fillStyle = '#fef08a';
-    ctx.fill();
 
-    // 4 Actual Zero-Noise Shot Landing Preview Dots matching button colors
-    const previews = this.engine.getMinimapShotPreviews();
-    const dotColors: Record<ShotIntent, string> = {
-      attack: '#ef4444',
-      clear: '#38bdf8',
-      finesse: '#10b981',
-      drive: '#facc15',
-    };
-    const projected: Array<{ intent: ShotIntent; px: number; py: number; color: string }> = previews.map((p) => {
-      const pu = Math.max(0.03, Math.min(0.97, (p.x + COURT.DOUBLES_HALF_WIDTH) / COURT.DOUBLES_WIDTH));
-      const pv = Math.max(0.03, Math.min(0.97, (p.z + COURT.HALF_LENGTH) / COURT.HALF_LENGTH));
-      return {
-        intent: p.intent,
-        px: padX + pu * cw,
-        py: padTop + pv * ch,
-        color: dotColors[p.intent],
+    const pre = this.engine.preselected;
+    if (pre) {
+      // Only show the SINGLE predicted landing dot matching the currently selected shot button color
+      const previews = this.engine.getMinimapShotPreviews();
+      const match = previews.find((p) => p.intent === pre.intent);
+      const dotColors: Record<ShotIntent, string> = {
+        attack: '#ef4444',
+        clear: '#38bdf8',
+        finesse: '#10b981',
+        drive: '#facc15',
       };
-    });
+      const color = dotColors[pre.intent];
+      const lx = match
+        ? padX + Math.max(0.03, Math.min(0.97, (match.x + COURT.DOUBLES_HALF_WIDTH) / COURT.DOUBLES_WIDTH)) * cw
+        : tx;
+      const ly = match
+        ? padTop + Math.max(0.03, Math.min(0.97, (match.z + COURT.HALF_LENGTH) / COURT.HALF_LENGTH)) * ch
+        : ty;
 
-    // Subtle visual separation only when two dots coincide within 5px so all 4 stay legible
-    for (let i = 0; i < projected.length; i++) {
-      for (let j = 0; j < i; j++) {
-        const d = Math.hypot(projected[i].px - projected[j].px, projected[i].py - projected[j].py);
-        if (d < 5) {
-          projected[i].px += i % 2 === 0 ? -3.0 : 3.0;
-        }
+      if (Math.hypot(lx - tx, ly - ty) > 6) {
+        ctx.save();
+        ctx.setLineDash([2.5, 2.5]);
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(lx, ly);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.restore();
       }
-    }
-
-    for (const d of projected) {
-      ctx.beginPath();
-      ctx.moveTo(tx, ty);
-      ctx.lineTo(d.px, d.py);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(d.px, d.py, 3.6, 0, Math.PI * 2);
-      ctx.fillStyle = d.color;
+      ctx.arc(lx, ly, 6.2, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.3;
       ctx.fill();
-      ctx.strokeStyle = '#09111e';
-      ctx.lineWidth = 1.2;
+      ctx.globalAlpha = 1.0;
+
+      ctx.beginPath();
+      ctx.arc(lx, ly, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
       ctx.stroke();
+    } else {
+      // No shot selected yet: show ONLY one clean aim marker (never 4 confusing colored dots)
+      ctx.beginPath();
+      ctx.arc(tx, ty, 7.5, 0, Math.PI * 2);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(tx, ty, 2.8, 0, Math.PI * 2);
+      ctx.fillStyle = '#fef08a';
+      ctx.fill();
     }
   }
 

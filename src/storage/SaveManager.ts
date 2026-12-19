@@ -33,6 +33,7 @@ export interface CareerSaveData {
   savedAtIso: string;
   tutorialCompleted?: boolean;
   defaultDifficulty?: 'amateur' | 'club' | 'pro';
+  minimapHintSeen?: boolean;
 }
 
 interface WrappedSave {
@@ -76,6 +77,7 @@ export function createDefaultSave(): CareerSaveData {
     savedAtIso: new Date().toISOString(),
     tutorialCompleted: false,
     defaultDifficulty: 'amateur',
+    minimapHintSeen: false,
   };
 }
 
@@ -151,6 +153,9 @@ export class SaveManager {
       }
       if (!newest.defaultDifficulty) {
         newest.defaultDifficulty = (newest.wins + newest.losses) > 0 ? 'club' : 'amateur';
+      }
+      if (typeof newest.minimapHintSeen !== 'boolean') {
+        newest.minimapHintSeen = false;
       }
       return newest;
     }

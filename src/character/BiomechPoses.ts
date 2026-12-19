@@ -988,45 +988,85 @@ const SERVE_HIGH_KEYFRAMES: Keyframe[] = [
 const DIVING_SAVE_KEYFRAMES: Keyframe[] = [
   { t: 0.0, pose: READY_POSE },
   {
-    t: 0.32,
+    t: 0.14,
+    // 1. Explosive wide push-off step (跨步蓄勢)
     pose: p(
-      [0.08, -0.36, -0.18],
-      [0, -40, -16],
-      [-28, 12, 12],
-      [-14, 10, 8],
-      [82, -16, 48],
-      18,
-      -36,
-      [10, 0, -6],
-      [-36, 14, -48],
-      34,
-      [-0.24, 0.08, 0.42],
-      [0.28, 0, -0.62],
-      { footLPitchDeg: 40, trail: 0.3 }
+      [0.06, -0.24, -0.10],
+      [0, -28, -10],
+      [-22, 10, 8],
+      [-10, 8, 6],
+      [56, -16, 30],
+      48,
+      -20,
+      [8, 0, -6],
+      [-12, 16, -34],
+      58,
+      [-0.26, 0, 0.24],
+      [0.34, 0, -0.34],
+      { footLPitchDeg: 18, footRPitchDeg: -10 }
     ),
   },
   {
-    t: 0.50,
+    t: 0.34,
+    // 2. Peak horizontal airborne extension & single-hand racket contact (伸展身體・單手持拍觸球)
     pose: p(
-      [0.12, -0.42, -0.24],
-      [0, -42, -22],
-      [-32, 16, 14],
-      [-16, 12, 10],
-      [96, -12, 54],
-      10,
+      [0.16, -0.46, -0.26],
+      [0, -44, -26],
+      [-34, 18, 16],
+      [-16, 12, 12],
+      [104, -10, 58],
+      8,
       -28,
-      [12, 0, -4],
-      [-48, 18, -56],
-      24,
-      [-0.26, 0.10, 0.48],
-      [0.32, 0, -0.72],
-      { footLPitchDeg: 45, trail: 0.65 }
+      [14, 0, -4],
+      [-52, 18, -58],
+      22,
+      [-0.28, 0.14, 0.54],
+      [0.36, 0.04, -0.76],
+      { footLPitchDeg: 48, footRPitchDeg: -22, trail: 0.8 }
+    ),
+  },
+  {
+    t: 0.56,
+    // 3. Controlled floor slide/landing (倒地緩衝)
+    pose: p(
+      [0.22, -0.58, -0.32],
+      [18, -36, -34],
+      [-28, 12, 18],
+      [-12, 8, 12],
+      [78, -22, 46],
+      26,
+      -18,
+      [8, 0, -6],
+      [-28, 24, -68],
+      32,
+      [-0.28, 0.06, 0.50],
+      [0.32, 0.0, -0.56],
+      { footLPitchDeg: 52, trail: 0.15 }
+    ),
+  },
+  {
+    t: 0.80,
+    // 4. Push off floor with non-racket hand & knee tuck (撐起起身)
+    pose: p(
+      [0.10, -0.34, -0.14],
+      [6, -18, -12],
+      [-20, 6, 6],
+      [-10, 4, 4],
+      [42, -16, 22],
+      68,
+      -14,
+      [6, 0, -6],
+      [18, 20, -40],
+      48,
+      [-0.22, 0, 0.18],
+      [0.24, 0, -0.22],
+      { footLPitchDeg: 18 }
     ),
   },
   { t: 1.0, pose: READY_POSE },
 ];
 
-export const ACTION_CLIP_MAP: Record<ActionAnimName, { duration: number; keyframes: Keyframe[] }> = {
+export const ACTION_CLIP_MAP: Record<ActionAnimName, { duration: number; impactT?: number; keyframes: Keyframe[] }> = {
   READY: { duration: 0.4, keyframes: [{ t: 0, pose: READY_POSE }, { t: 1, pose: READY_POSE }] },
   SPLIT_STEP: { duration: 0.20, keyframes: SPLIT_STEP_KEYFRAMES },
   OVERHEAD_CLEAR: { duration: 0.54, keyframes: OVERHEAD_CLEAR_KEYFRAMES },
@@ -1041,7 +1081,7 @@ export const ACTION_CLIP_MAP: Record<ActionAnimName, { duration: number; keyfram
   DRIVE_BH: { duration: 0.42, keyframes: DRIVE_BH_KEYFRAMES },
   SERVE_LOW: { duration: 0.56, keyframes: SERVE_LOW_KEYFRAMES },
   SERVE_HIGH: { duration: 0.62, keyframes: SERVE_HIGH_KEYFRAMES },
-  DIVING_SAVE: { duration: 0.62, keyframes: DIVING_SAVE_KEYFRAMES },
+  DIVING_SAVE: { duration: 1.16, impactT: 0.34, keyframes: DIVING_SAVE_KEYFRAMES },
 };
 
 export function clonePose(src: BiomechPose): BiomechPose {

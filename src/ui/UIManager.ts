@@ -167,6 +167,7 @@ export class UIManager {
           <option value="showcase_backhand">示範：反手高遠（高抬肘）</option>
           <option value="showcase_net_lunge">示範：網前跨步配重</option>
           <option value="showcase_around_head">示範：頭頂繞頭殺球</option>
+          <option value="showcase_diving_save">示範：魚躍救球（五段動作）</option>
         </select>
         <select id="lab-slowmo" class="lab-select" title="慢動作倍速">
           <option value="1">1.0x 原速</option>

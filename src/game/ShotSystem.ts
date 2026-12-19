@@ -656,6 +656,85 @@ export class ShotSystem {
     };
   }
 
+  public static readonly AI_DIVE_PROBABILITY: Record<'amateur' | 'club' | 'pro', number> = {
+    amateur: 0.12,
+    club: 0.30,
+    pro: 0.45,
+  };
+
+  /** Strict trigger: ONLY when genuinely unreachable at full run speed, just barely out of normal reach. */
+  public static shouldTriggerDivingSave(params: {
+    reachable: boolean;
+    distToShuttle: number;
+    reachRadius: number;
+    shuttleY: number;
+    shuttleVelY: number;
+    timeToFloor: number;
+    stamina: number;
+    recoveryTimer: number;
+    cooldown: number;
+  }): boolean {
+    const {
+      reachable,
+      distToShuttle,
+      reachRadius,
+      shuttleY,
+      shuttleVelY,
+      timeToFloor,
+      stamina,
+      recoveryTimer,
+      cooldown,
+    } = params;
+    if (reachable || recoveryTimer > 0 || cooldown > 0 || stamina < 18) return false;
+    if (shuttleVelY >= 0 || shuttleY < 0.25 || shuttleY > 1.28) return false;
+    if (timeToFloor > 0.30) return false;
+    return distToShuttle > reachRadius && distToShuttle <= reachRadius + 0.92;
+  }
+
+  /** Desperate diving save return: ONLY weak defensive LIFT or floaty BLOCK_NET with wide error scatter. */
+  public static resolveDivingSave(params: {
+    actor: 'player' | 'ai';
+    actorPos: THREE.Vector3;
+    shuttlePos: THREE.Vector3;
+    stamina: number;
+    physics: ShuttlePhysics;
+  }): ResolvedShot {
+    const { actor, shuttlePos, physics } = params;
+    const oppSign = actor === 'player' ? -1 : 1;
+    const nearNet = Math.abs(shuttlePos.z) < 2.8;
+    const shotType: ShotType = nearNet ? 'BLOCK_NET' : 'LIFT';
+    const powerFactor = nearNet ? 0.72 : 0.76;
+    const scatterX = nearNet ? (Math.random() - 0.5) * 1.3 : (Math.random() - 0.5) * 1.9;
+    const targetX = THREE.MathUtils.clamp(scatterX, -2.35, 2.35);
+    const targetZ = oppSign * (nearNet ? 1.15 + Math.random() * 0.95 : 3.45 + Math.random() * 1.15);
+
+    const contactPoint = shuttlePos.clone();
+    contactPoint.y = Math.max(0.28, Math.min(1.20, contactPoint.y));
+    const velocity = physics.solveLaunchVelocity({
+      shotType,
+      origin: contactPoint,
+      targetX,
+      targetZ,
+      powerFactor,
+      pitchErrorDeg: nearNet ? 3.0 : 4.2,
+      hitter: actor,
+    });
+    const speedKmh = Math.round(velocity.length() * 3.6);
+
+    return {
+      shotType,
+      velocity,
+      contactPoint,
+      targetX,
+      targetZ,
+      speedKmh,
+      timingGrade: 'STRETCHED',
+      animName: 'DIVING_SAVE',
+      diagnostic: '魚躍救球！重心失衡',
+      powerFactor,
+    };
+  }
+
   /**
    * Diagnoses why an un-connected swing missed the shuttle (too early vs too late / low).
    */

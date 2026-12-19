@@ -84,9 +84,10 @@ export class CharacterAnimator {
     contactTargetWorld: THREE.Vector3
   ): void {
     const baseDuration = ACTION_CLIP_MAP[name].duration;
+    const impactT = ACTION_CLIP_MAP[name].impactT ?? 0.50;
     const clampedImpactT = THREE.MathUtils.clamp(timeToImpact, 0.08, 0.38);
-    // Impact occurs at normT = 0.50 -> startNorm = 0.50 - clampedImpactT / baseDuration
-    const startNorm = THREE.MathUtils.clamp(0.50 - clampedImpactT / baseDuration, 0.02, 0.34);
+    // Align exact biomechanical impact frame (default normT = 0.50, DIVING_SAVE = 0.34)
+    const startNorm = THREE.MathUtils.clamp(impactT - clampedImpactT / baseDuration, 0.02, Math.max(0.05, impactT - 0.06));
     this.playAction(name, baseDuration, contactTargetWorld, startNorm);
   }
 
@@ -124,7 +125,8 @@ export class CharacterAnimator {
   /** Swing whose strings meet `contact` exactly `lead` seconds from now (arm IK closes the gap). */
   public swingToContact(name: ActionAnimName, lead: number, contact: THREE.Vector3): void {
     const duration = ACTION_CLIP_MAP[name].duration;
-    const start = THREE.MathUtils.clamp(0.5 - lead / duration, 0.02, 0.44);
+    const impactT = ACTION_CLIP_MAP[name].impactT ?? 0.50;
+    const start = THREE.MathUtils.clamp(impactT - lead / duration, 0.02, Math.max(0.05, impactT - 0.04));
     this.playAction(name, duration, contact, start);
     this.contactIK = { target: contact.clone(), time: Math.max(0.03, lead), clock: 0 };
   }
@@ -250,13 +252,14 @@ export class CharacterAnimator {
       } else {
         sampleClip(this.activeAction, normT, this.targetPose);
 
-        const aimWeight = Math.exp(-Math.pow((normT - 0.5) / 0.18, 2));
+        const impactT = ACTION_CLIP_MAP[this.activeAction].impactT ?? 0.5;
+        const aimWeight = Math.exp(-Math.pow((normT - impactT) / 0.18, 2));
         this.targetPose.spineRot.z -= this.contactAimOffset.x * 0.44 * aimWeight;
         this.targetPose.shoulderR.x += this.contactAimOffset.y * 0.38 * aimWeight;
         this.targetPose.shoulderR.z -= this.contactAimOffset.x * 0.32 * aimWeight;
 
-        // Fine racket-to-shuttle contact convergence near t = 0.50
-        if (this.contactTargetWorld && normT >= 0.34 && normT <= 0.56) {
+        // Fine racket-to-shuttle contact convergence near clip's impact frame
+        if (this.contactTargetWorld && normT >= impactT - 0.16 && normT <= impactT + 0.06) {
           const racketNow = this.rig.getRacketHeadWorldPos();
           const errLocal = this.contactTargetWorld.clone().sub(racketNow);
           errLocal.applyQuaternion(this.rig.root.quaternion.clone().invert());

@@ -1735,4 +1735,49 @@ assert(
   'GameEngine must support tap-to-skip Hawk-Eye and delay verdict until slow zoom finishes'
 );
 console.log(`  - Wide hold (${dHold.toFixed(2)}m) -> ease-in-out zoom (${prevD.toFixed(2)}m) over 2.25s + skipHawkEye (PASSED)`);
+
+// ---------------------------------------------------------------------------
+// TEST 21: Diving Save Trigger Rules, Weak Defensive Return & Recovery Lockout
+// ---------------------------------------------------------------------------
+console.log('\n[Test 21] Diving Save Trigger Rules, Weak Return & 1.0s Recovery:');
+const baseDiveParams = {
+  reachable: false,
+  distToShuttle: 1.8,
+  reachRadius: 1.25,
+  shuttleY: 0.72,
+  shuttleVelY: -2.4,
+  timeToFloor: 0.22,
+  stamina: 60,
+  recoveryTimer: 0,
+  cooldown: 0,
+};
+assert(ShotSystem.shouldTriggerDivingSave(baseDiveParams) === true, 'Just-out-of-reach descending low ball must trigger dive');
+assert(ShotSystem.shouldTriggerDivingSave({ ...baseDiveParams, reachable: true }) === false, 'Reachable ball must NEVER trigger dive');
+assert(ShotSystem.shouldTriggerDivingSave({ ...baseDiveParams, distToShuttle: 2.6 }) === false, 'Way-too-far ball must NOT trigger dive');
+assert(ShotSystem.shouldTriggerDivingSave({ ...baseDiveParams, recoveryTimer: 0.5 }) === false, 'Must NOT dive during recovery');
+assert(ShotSystem.shouldTriggerDivingSave({ ...baseDiveParams, cooldown: 1.0 }) === false, 'Must NOT dive during cooldown');
+assert(
+  ShotSystem.AI_DIVE_PROBABILITY.amateur <= ShotSystem.AI_DIVE_PROBABILITY.club &&
+    ShotSystem.AI_DIVE_PROBABILITY.club <= ShotSystem.AI_DIVE_PROBABILITY.pro &&
+    ShotSystem.AI_DIVE_PROBABILITY.pro < 1.0,
+  'AI dive probability must never exceed player (1.0)'
+);
+const divePhys = new ShuttlePhysics();
+const diveTypes = new Set<string>();
+for (let i = 0; i < 40; i++) {
+  const isNetCase = i % 2 === 0;
+  const ds = ShotSystem.resolveDivingSave({
+    actor: 'player',
+    actorPos: new THREE.Vector3(0, 0, isNetCase ? 1.8 : 4.2),
+    shuttlePos: new THREE.Vector3(1.1, 0.7, isNetCase ? 1.6 : 4.0),
+    stamina: 50,
+    physics: divePhys,
+  });
+  diveTypes.add(ds.shotType);
+  assert(ds.shotType === 'LIFT' || ds.shotType === 'BLOCK_NET', `Dive must return LIFT or BLOCK_NET, got ${ds.shotType}`);
+  assert(ds.animName === 'DIVING_SAVE' && ds.powerFactor <= 0.8, `Dive return must use DIVING_SAVE and weak powerFactor (got ${ds.powerFactor})`);
+}
+assert(diveTypes.has('LIFT') && diveTypes.has('BLOCK_NET'), 'Diving save should produce both LIFT and BLOCK_NET depending on depth');
+assert(geSource.includes('this.playerDiveRecoveryTimer = 1.0;'), 'Player dive recovery timer must be ~1.0s (in [0.8, 1.2]s)');
+console.log('  - Strict trigger, LIFT/BLOCK_NET weak returns, AI<=player odds, 1.0s recovery (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

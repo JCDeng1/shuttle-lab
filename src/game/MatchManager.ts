@@ -10,7 +10,8 @@ export type TrainingDrill =
   | 'showcase_clear'
   | 'showcase_backhand'
   | 'showcase_net_lunge'
-  | 'showcase_around_head';
+  | 'showcase_around_head'
+  | 'showcase_diving_save';
 
 export const DRILL_LABELS_ZH: Record<TrainingDrill, string> = {
   mixed: '實戰：全場四點拉吊',
@@ -22,6 +23,7 @@ export const DRILL_LABELS_ZH: Record<TrainingDrill, string> = {
   showcase_backhand: '示範：反手高遠（高抬肘）',
   showcase_net_lunge: '示範：網前跨步配重',
   showcase_around_head: '示範：頭頂繞頭殺球',
+  showcase_diving_save: '示範：魚躍救球（五段動作）',
 };
 
 export type CourtZone = 'backhand_rear' | 'forehand_rear' | 'midcourt' | 'net_front';

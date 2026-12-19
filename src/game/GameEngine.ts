@@ -31,6 +31,7 @@ import {
   createDefaultCareerProgress,
   getCareerTier,
 } from './CareerSystem';
+import { DEFAULT_OWNED_COSMETICS, equipCosmetic, purchaseCosmetic } from './CosmeticShop';
 import {
   TournamentState,
   createTournament,
@@ -510,6 +511,25 @@ export class GameEngine {
     this.careerData.appearance = { ...appearance };
     this.playerRig.applyAppearance(this.careerData.appearance);
     this.saveManager.save(this.careerData);
+  }
+
+  public buyCosmetic(itemId: string): { ok: boolean; error?: string } {
+    const owned = this.careerData.ownedCosmetics ?? [...DEFAULT_OWNED_COSMETICS];
+    const res = purchaseCosmetic(this.careerData.coins ?? 0, owned, itemId);
+    if (!res.ok) return { ok: false, error: res.error };
+    this.careerData.coins = res.coins;
+    this.careerData.ownedCosmetics = res.owned;
+    this.equipCosmetic(itemId);
+    return { ok: true };
+  }
+
+  public equipCosmetic(itemId: string): boolean {
+    const owned = this.careerData.ownedCosmetics ?? [...DEFAULT_OWNED_COSMETICS];
+    const curr = this.careerData.appearance ?? { ...DEFAULT_APPEARANCE };
+    const res = equipCosmetic(curr, owned, itemId);
+    if (!res.ok) return false;
+    this.setPlayerAppearance(res.appearance);
+    return true;
   }
 
   public setDominantHand(hand: DominantHand): void {

@@ -2092,6 +2092,28 @@ body,
 .rr-name small { font-size: 9.5px; color: #64748b; margin-left: 3px; }
 .rr-pts { font-variant-numeric: tabular-nums; color: #38bdf8; font-weight: 700; }
 
+/* Cosmetic Shop Grid */
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin-top: 6px;
+}
+.shop-item-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.76);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 6px 8px;
+}
+.shop-item-card.equipped { border-color: rgba(16, 185, 129, 0.65); }
+.shop-swatch { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.45); flex-shrink: 0; }
+.shop-name { font-size: 11.5px; font-weight: 700; color: #f8fafc; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shop-eq-tag { font-size: 10px; font-weight: 800; color: #34d399; white-space: nowrap; }
+.shop-buy-btn { color: #fde047; border-color: rgba(250, 204, 21, 0.45); }
+
 .settings-credits {
   margin-top: 10px;
   padding-top: 8px;

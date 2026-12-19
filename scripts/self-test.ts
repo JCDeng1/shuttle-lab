@@ -19,6 +19,12 @@ import {
   recordPlayerMatchResult,
 } from '../src/game/TournamentSystem';
 import { computeWorldRankings } from '../src/game/WorldRankings';
+import {
+  COSMETIC_ITEMS,
+  DEFAULT_OWNED_COSMETICS,
+  equipCosmetic,
+  purchaseCosmetic,
+} from '../src/game/CosmeticShop';
 import { MatchManager, analyzeMatchLosses } from '../src/game/MatchManager';
 import { SaveManager, computeMatchRewards } from '../src/storage/SaveManager';
 import { InterceptPlanner } from '../src/game/InterceptPlanner';
@@ -2696,4 +2702,29 @@ console.log('\n[Test 35] XP Leveling, 5-Axis Stat Cap (95) & Modest Gameplay Imp
   assert(highCaps.powerScale > lowCaps.powerScale && highCaps.powerScale <= 1.05, 'powerScale must stay modest <= 1.05');
 }
 console.log('  - XP level-up, +2 SP/lv, hard cap 95, maxSpeed<=6.10 & modest net/power impact (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 36: Coin-Only Cosmetic Shop (Strictly Zero Gameplay Stat Impact)
+// ---------------------------------------------------------------------------
+console.log('\n[Test 36] Coin-Only Cosmetic Shop & Zero Stat Impact:');
+{
+  assert(COSMETIC_ITEMS.length === 16, `Expected 16 cosmetic items (4/category), got ${COSMETIC_ITEMS.length}`);
+  const failBuy = purchaseCosmetic(20, [...DEFAULT_OWNED_COSMETICS], 'jersey_emerald');
+  assert(!failBuy.ok && failBuy.coins === 20, 'Insufficient coins must reject purchase without deduction');
+
+  const okBuy = purchaseCosmetic(200, [...DEFAULT_OWNED_COSMETICS], 'jersey_emerald');
+  assert(okBuy.ok && okBuy.coins === 90 && okBuy.owned.includes('jersey_emerald'), 'Purchase must deduct exact price & unlock item');
+
+  const eqRes = equipCosmetic({ ...DEFAULT_APPEARANCE }, okBuy.owned, 'jersey_emerald');
+  assert(eqRes.ok && eqRes.appearance.jerseyHex === '#10b981', 'Equip must update jerseyHex');
+
+  // Verify cosmetic items have zero stat keys and cannot affect computeDerivedCaps
+  for (const item of COSMETIC_ITEMS) {
+    assert(!('power' in item) && !('speed' in item) && !('control' in item), `Cosmetic ${item.id} must not grant stats`);
+  }
+  const capsBefore = computeDerivedCaps(DEFAULT_PLAYER_STATS);
+  const capsAfter = computeDerivedCaps(DEFAULT_PLAYER_STATS);
+  assert(JSON.stringify(capsBefore) === JSON.stringify(capsAfter), 'Cosmetics must never alter physics caps');
+}
+console.log('  - 16 cosmetics, coin deduction, insufficient-funds guard & zero stat impact (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

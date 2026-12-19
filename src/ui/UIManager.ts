@@ -16,6 +16,12 @@ import {
   createDefaultCareerProgress,
   xpRequiredForLevel,
 } from '../game/CareerSystem';
+import {
+  COSMETIC_CATEGORY_LABELS,
+  COSMETIC_ITEMS,
+  CosmeticCategory,
+  DEFAULT_OWNED_COSMETICS,
+} from '../game/CosmeticShop';
 import { getNextPlayerMatch, getRoundLabelZh } from '../game/TournamentSystem';
 import { computeWorldRankings } from '../game/WorldRankings';
 import { AIDifficulty } from '../game/BadmintonAI';
@@ -46,6 +52,7 @@ export class UIManager {
   private selectedScheme: ControlScheme;
   private selectedAssist: boolean;
   private rankingsFilter: 'top20' | 'near' | 'all' = 'near';
+  private shopCategory: CosmeticCategory = 'jersey';
 
   // Cached DOM references
   private scoreboardEl!: HTMLElement;
@@ -844,6 +851,8 @@ export class UIManager {
       </div>
 
       ${this.renderWorldRankingsSectionHtml()}
+
+      ${this.renderCosmeticShopSectionHtml()}
     `;
 
     const nameInput = panel.querySelector('#career-name-input') as HTMLInputElement;
@@ -920,7 +929,77 @@ export class UIManager {
       });
     });
 
+    panel.querySelectorAll('[data-shop-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.shopCategory = (btn as HTMLElement).dataset.shopCat as CosmeticCategory;
+        this.renderCareerPanel();
+      });
+    });
+
+    panel.querySelectorAll('[data-shop-buy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = (btn as HTMLElement).dataset.shopBuy!;
+        const r = this.engine.buyCosmetic(id);
+        if (!r.ok && r.error) {
+          this.showCommentarySubtitle(r.error);
+        }
+        this.renderCareerPanel();
+      });
+    });
+
+    panel.querySelectorAll('[data-shop-equip]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.engine.equipCosmetic((btn as HTMLElement).dataset.shopEquip!);
+        this.renderCareerPanel();
+      });
+    });
+
     this.updateSaveBadge();
+  }
+
+  private renderCosmeticShopSectionHtml(): string {
+    const cd = this.engine.careerData;
+    const coins = cd.coins ?? 0;
+    const owned = cd.ownedCosmetics ?? [...DEFAULT_OWNED_COSMETICS];
+    const app = cd.appearance ?? { ...DEFAULT_APPEARANCE };
+    const cats = Object.keys(COSMETIC_CATEGORY_LABELS) as CosmeticCategory[];
+    const items = COSMETIC_ITEMS.filter((i) => i.category === this.shopCategory);
+
+    const isEquipped = (item: (typeof COSMETIC_ITEMS)[number]) =>
+      (item.category === 'jersey' && app.jerseyHex === item.colorHex) ||
+      (item.category === 'racket' && app.racketHex === item.colorHex) ||
+      (item.category === 'shoe' && app.shoeHex === item.colorHex) ||
+      (item.category === 'headband' && app.headbandHex === item.colorHex);
+
+    return `
+      <div class="option-label" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;">
+        <span>外觀商店（純造型・不影響能力）</span>
+        <b style="color:#fde047;">🪙 ${coins}</b>
+      </div>
+      <div class="segmented" style="grid-template-columns:repeat(4,1fr);margin-top:4px;">
+        ${cats.map((c) => `<button type="button" class="seg-btn ${this.shopCategory === c ? 'selected' : ''}" data-shop-cat="${c}">${COSMETIC_CATEGORY_LABELS[c]}</button>`).join('')}
+      </div>
+      <div class="shop-grid">
+        ${items
+          .map((item) => {
+            const has = owned.includes(item.id);
+            const eq = has && isEquipped(item);
+            const btnHtml = eq
+              ? `<span class="shop-eq-tag">已裝備</span>`
+              : has
+                ? `<button type="button" class="mini-btn" data-shop-equip="${item.id}">裝備</button>`
+                : `<button type="button" class="mini-btn shop-buy-btn" data-shop-buy="${item.id}" ${coins < item.priceCoins ? 'disabled' : ''}>🪙 ${item.priceCoins}</button>`;
+            return `
+              <div class="shop-item-card ${eq ? 'equipped' : ''}">
+                <span class="shop-swatch" style="background:${item.colorHex};"></span>
+                <div class="shop-name">${item.nameZh}</div>
+                ${btnHtml}
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
   }
 
   private renderWorldRankingsSectionHtml(): string {

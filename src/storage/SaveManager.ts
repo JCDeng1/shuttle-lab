@@ -6,6 +6,7 @@ import {
   PlayerAppearance,
   createDefaultCareerProgress,
 } from '../game/CareerSystem';
+import { DEFAULT_OWNED_COSMETICS } from '../game/CosmeticShop';
 import { TournamentState } from '../game/TournamentSystem';
 import { ArenaThemeId } from '../scene/ArenaScene';
 import { CameraPreset } from '../scene/CameraRig';
@@ -53,6 +54,7 @@ export interface CareerSaveData {
   coins?: number;
   career?: CareerProgress;
   appearance?: PlayerAppearance;
+  ownedCosmetics?: string[];
   activeTournament?: TournamentState | null;
 }
 
@@ -127,6 +129,7 @@ export function createDefaultSave(): CareerSaveData {
     coins: 0,
     career: createDefaultCareerProgress(),
     appearance: { ...DEFAULT_APPEARANCE },
+    ownedCosmetics: [...DEFAULT_OWNED_COSMETICS],
     activeTournament: null,
   };
 }
@@ -245,6 +248,9 @@ export class SaveManager {
           shoeHex: newest.appearance.shoeHex || DEFAULT_APPEARANCE.shoeHex,
           headbandHex: newest.appearance.headbandHex || DEFAULT_APPEARANCE.headbandHex,
         };
+      }
+      if (!Array.isArray(newest.ownedCosmetics) || newest.ownedCosmetics.length === 0) {
+        newest.ownedCosmetics = [...DEFAULT_OWNED_COSMETICS];
       }
       if (newest.activeTournament === undefined) {
         newest.activeTournament = null;

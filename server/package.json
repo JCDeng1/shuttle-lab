@@ -1,0 +1,16 @@
+{
+  "name": "shuttle-lab-relay",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250425.0",
+    "typescript": "^5.7.3",
+    "wrangler": "^4.14.0"
+  }
+}

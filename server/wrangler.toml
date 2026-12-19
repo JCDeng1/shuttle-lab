@@ -1,0 +1,17 @@
+name = "shuttle-lab-relay"
+main = "src/index.ts"
+compatibility_date = "2025-05-01"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "BadmintonRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BadmintonRoom"]

@@ -1664,4 +1664,47 @@ for (const s of [...smashSources, ...whooshSources]) {
 mockAudio.flushEnded();
 assert(leakEngine.getActiveNodeCount() === 0, 'All Stage B hit/whoosh nodes must disconnect cleanly');
 console.log('  - Stage B crisp <=56ms hit, >=1500Hz stringbed ring, swing whoosh & recording slots (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 19: First-Person Stability (600 Frames Zero Visibility Toggles)
+// ---------------------------------------------------------------------------
+console.log('\n[Test 19] First-Person Stability (600 Consecutive Frames Zero Visibility Toggles):');
+const fpRigStable = new HumanRig(PLAYER_THEME);
+const fpAnimStable = new CharacterAnimator(fpRigStable);
+const fpCamStable = new CameraRig(390 / 844);
+fpCamStable.preset = 'first_person';
+fpCamStable.resize(390 / 844);
+fpRigStable.setFirstPersonMode(true);
+const hiddenObjs = fpRigStable.getFirstPersonHiddenObjects();
+assert(hiddenObjs.length > 0, 'First-person hidden object list must be non-empty');
+fpRigStable.root.traverse((obj) => {
+  if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+    assert(obj.frustumCulled === false, 'All HumanRig SkinnedMeshes must set frustumCulled=false');
+  }
+});
+const prevVis = hiddenObjs.map((o) => o.visible);
+let visFlips = 0;
+const simVel = new THREE.Vector3();
+const simPPos = new THREE.Vector3(0, 0, 3.6);
+const simSPos = new THREE.Vector3(0, 2.0, 0);
+for (let f = 0; f < 600; f++) {
+  if (f === 60) fpAnimStable.playAction('OVERHEAD_CLEAR', 0.54, simSPos);
+  if (f === 220) fpAnimStable.playAction('JUMP_SMASH', 0.68, simSPos);
+  if (f === 420) fpAnimStable.playAction('DIVING_SAVE', 0.62, simSPos);
+  const t = f / 60;
+  simSPos.set(Math.sin(t * 1.9) * 2.1, 0.6 + (Math.sin(t * 1.3) * 0.5 + 0.5) * 6.8, -1.5 + Math.cos(t * 1.1) * 5.2);
+  simVel.set(Math.cos(t * 1.2) * 3.0, 0, Math.sin(t * 0.9) * 2.0);
+  fpAnimStable.update(1 / 60, simVel);
+  fpCamStable.update(1 / 60, simPPos, simSPos, false, Math.max(0, fpRigStable.pelvis.position.y - fpRigStable.hipOffsetY));
+  for (let i = 0; i < hiddenObjs.length; i++) {
+    if (hiddenObjs[i].visible !== prevVis[i]) {
+      visFlips++;
+      prevVis[i] = hiddenObjs[i].visible;
+    }
+  }
+}
+assert(visFlips === 0, `First-person body visibility toggled ${visFlips} times in 600 frames!`);
+const geLoopSlice = geSource.slice(geSource.indexOf('private loop ='));
+assert(!geLoopSlice.includes('setFirstPersonMode('), 'GameEngine.loop() must not call setFirstPersonMode() per frame');
+console.log('  - 600 frames ran with 0 visibility toggles, frustumCulled=false verified (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

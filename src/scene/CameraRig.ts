@@ -236,12 +236,11 @@ export class CameraRig {
     this.setNear(0.05);
 
     const eyeY = 1.54 + Math.max(0, jumpOffset);
-    // Keep camera just ahead of the shoulder sleeve caps during serve/rallies; pull back only for high overheads
+    // Smoothly pull back only as the shuttle arcs overhead (no hard threshold snap)
+    const highBlend = THREE.MathUtils.smoothstep(shuttlePos.y, 2.0, 3.8);
     const overheadPull =
-      shuttlePos.y >= 1.85
-        ? THREE.MathUtils.clamp((shuttlePos.z - (playerPos.z - 0.7)) * 0.65, 0, 0.75)
-        : 0;
-    const desiredPos = new THREE.Vector3(playerPos.x, eyeY, playerPos.z - 0.14 + overheadPull);
+      highBlend * THREE.MathUtils.clamp((shuttlePos.z - (playerPos.z - 0.6)) * 0.55, 0, 0.55);
+    const desiredPos = new THREE.Vector3(playerPos.x, eyeY, playerPos.z - 0.12 + overheadPull);
 
     const restX = playerPos.x * 0.45 + shuttlePos.x * 0.25;
     const restY = 1.32;
@@ -288,10 +287,15 @@ export class CameraRig {
     this.camera.lookAt(this.currentLook);
     this.camera.updateMatrixWorld(true);
 
-    // Hard frustum guard: guarantee shuttle never exits frame even on sudden snaps/high clears
+    // Progressive frustum guard: gently pulls look target so shuttle stays framed without snapping
     const ndc = shuttlePos.clone().project(this.camera);
-    if (ndc.z > 0.99 || ndc.z < -1 || Math.abs(ndc.x) > 0.88 || Math.abs(ndc.y) > 0.88) {
-      this.currentLook.lerp(shuttlePos, 0.85);
+    const maxEdge = Math.max(Math.abs(ndc.x), Math.abs(ndc.y));
+    if (ndc.z > 0.99 || ndc.z < -1 || maxEdge > 0.84) {
+      const guardAlpha =
+        ndc.z > 0.99 || ndc.z < -1
+          ? 0.92
+          : THREE.MathUtils.clamp((maxEdge - 0.84) * 6.5, 0.18, 0.92);
+      this.currentLook.lerp(shuttlePos, guardAlpha);
       this.camera.lookAt(this.currentLook);
       this.camera.updateMatrixWorld(true);
     }

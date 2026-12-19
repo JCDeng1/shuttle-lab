@@ -95,6 +95,7 @@ export class HumanRig {
   // Ground contact shadow
   public readonly shadowMesh: THREE.Mesh;
   private readonly fpHiddenMeshes: THREE.Object3D[] = [];
+  private firstPersonActive = false;
 
   constructor(palette: AthletePalette) {
     // 1. Soft radial contact shadow under feet (subtle grounding without competing with directional shadow)
@@ -247,6 +248,12 @@ export class HumanRig {
     const armLMesh = buildArmSkinnedMesh('L', boneMap, matSkin, matJersey, matBand, this.skeleton);
     const legRMesh = buildLegSkinnedMesh('R', boneMap, matSkin, matShorts, matSock, this.skeleton);
     const legLMesh = buildLegSkinnedMesh('L', boneMap, matSkin, matShorts, matSock, this.skeleton);
+    // Prevent close-up first-person frustum popping on animated SkinnedMeshes
+    torsoMesh.frustumCulled = false;
+    armRMesh.frustumCulled = false;
+    armLMesh.frustumCulled = false;
+    legRMesh.frustumCulled = false;
+    legLMesh.frustumCulled = false;
     this.root.add(torsoMesh, armRMesh, armLMesh, legRMesh, legLMesh);
 
     // 5. Rigid anatomical attachments on head, feet, and right hand (racket)
@@ -264,6 +271,11 @@ export class HumanRig {
     this.racketPivot.position.set(0, -0.055, -0.012);
     this.wristR.add(this.racketPivot);
     const racketBuild = buildProBadmintonRacket(palette);
+    racketBuild.racketGroup.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        child.frustumCulled = false;
+      }
+    });
     this.racketPivot.add(racketBuild.racketGroup);
     this.racketHeadCenter = racketBuild.headCenter;
     this.racketTipMarker = racketBuild.tipMarker;
@@ -298,9 +310,19 @@ export class HumanRig {
   }
 
   public setFirstPersonMode(enabled: boolean): void {
+    if (this.firstPersonActive === enabled) return;
+    this.firstPersonActive = enabled;
     for (const obj of this.fpHiddenMeshes) {
       obj.visible = !enabled;
     }
+  }
+
+  public isFirstPersonMode(): boolean {
+    return this.firstPersonActive;
+  }
+
+  public getFirstPersonHiddenObjects(): readonly THREE.Object3D[] {
+    return this.fpHiddenMeshes;
   }
 
   public getRacketHeadWorldPos(): THREE.Vector3 {

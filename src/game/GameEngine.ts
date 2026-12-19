@@ -186,6 +186,7 @@ export class GameEngine {
 
     this.wireInputUtilities();
     this.setupDemoRally();
+    this.syncFirstPersonVisibility();
     window.addEventListener('resize', this.handleResize);
     this.loop();
   }
@@ -196,6 +197,7 @@ export class GameEngine {
       const next = this.cameraRig.cyclePreset();
       this.careerData.settings.cameraPreset = next;
       this.saveManager.save(this.careerData);
+      this.syncFirstPersonVisibility();
       this.callbacks.onCameraPresetChange?.(CAMERA_PRESET_LABELS[next]);
     };
     this.input.onToggleLandingAid = () => {
@@ -242,7 +244,17 @@ export class GameEngine {
     this.cameraRig.preset = preset;
     this.careerData.settings.cameraPreset = preset;
     this.saveManager.save(this.careerData);
+    this.syncFirstPersonVisibility();
     this.callbacks.onCameraPresetChange?.(CAMERA_PRESET_LABELS[preset]);
+  }
+
+  /** Event-driven first-person body visibility: updated ONLY on camera/phase changes, never per frame. */
+  private syncFirstPersonVisibility(): void {
+    const fp =
+      this.cameraRig.preset === 'first_person' &&
+      this.phase !== 'MENU_DEMO' &&
+      this.phase !== 'HAWKEYE';
+    this.playerRig.setFirstPersonMode(fp);
   }
 
   public usesPreselect(): boolean {
@@ -1049,6 +1061,7 @@ export class GameEngine {
 
   private setPhase(p: EnginePhase): void {
     this.phase = p;
+    this.syncFirstPersonVisibility();
     this.callbacks.onPhaseChange?.(p);
   }
 
@@ -1456,7 +1469,6 @@ export class GameEngine {
     this.lastFrameTime = now;
 
     if (this.phase === 'PAUSED') {
-      this.playerRig.setFirstPersonMode(this.cameraRig.preset === 'first_person');
       this.arena.render(this.cameraRig.camera);
       return;
     }
@@ -1465,7 +1477,6 @@ export class GameEngine {
       this.hitStopTimer -= rawDt;
       this.arena.updateEffects(rawDt);
       const jumpOffset = Math.max(0, this.playerRig.pelvis.position.y - this.playerRig.hipOffsetY);
-      this.playerRig.setFirstPersonMode(this.cameraRig.preset === 'first_person');
       this.cameraRig.update(rawDt, this.playerPos, this.shuttle.pos, false, jumpOffset);
       this.arena.render(this.cameraRig.camera);
       return;
@@ -1630,9 +1641,6 @@ export class GameEngine {
     }
 
     const jumpOffset = Math.max(0, this.playerRig.pelvis.position.y - this.playerRig.hipOffsetY);
-    this.playerRig.setFirstPersonMode(
-      this.cameraRig.preset === 'first_person' && this.phase !== 'MENU_DEMO'
-    );
     this.cameraRig.update(
       rawDt,
       this.playerPos,

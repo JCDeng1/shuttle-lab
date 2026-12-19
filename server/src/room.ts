@@ -220,34 +220,41 @@ export class BadmintonRoom extends DurableObject<Env> {
         const name = sanitizePlayerName(msg.playerName, '挑戰者');
         const tokenIn = typeof msg.reconnectToken === 'string' ? msg.reconnectToken : undefined;
 
-        // Reconnect check will be handled in detail in Commit 3 (token already preserved)
+        // Reconnect flow using preserved seat reconnectToken
         if (tokenIn) {
-          if (this.state.host && this.state.host.reconnectToken === tokenIn) {
-            this.state.host.connected = true;
-            this.state.host.disconnectedAtMs = null;
-            this.setAttachment(ws, { role: 'host', name: this.state.host.name });
+          const reconnectSide: OnlineSide | null =
+            this.state.host && this.state.host.reconnectToken === tokenIn
+              ? 'host'
+              : this.state.guest && this.state.guest.reconnectToken === tokenIn
+                ? 'guest'
+                : null;
+          if (reconnectSide) {
+            const slot = reconnectSide === 'host' ? this.state.host! : this.state.guest!;
+            const other = reconnectSide === 'host' ? this.state.guest : this.state.host;
+            slot.connected = true;
+            slot.disconnectedAtMs = null;
+            this.setAttachment(ws, { role: reconnectSide, name: slot.name });
+
+            // Cancel forfeit alarm if no player remains disconnected
+            if (!other || other.connected) {
+              await this.ctx.storage.deleteAlarm();
+            }
             await this.persist();
             this.send(ws, {
               type: 'joined',
-              role: 'host',
+              role: reconnectSide,
               roomCode: this.state.roomCode,
               reconnectToken: tokenIn,
               room: this.toPublicRoom(),
             });
-            return;
-          }
-          if (this.state.guest && this.state.guest.reconnectToken === tokenIn) {
-            this.state.guest.connected = true;
-            this.state.guest.disconnectedAtMs = null;
-            this.setAttachment(ws, { role: 'guest', name: this.state.guest.name });
-            await this.persist();
             this.send(ws, {
-              type: 'joined',
-              role: 'guest',
-              roomCode: this.state.roomCode,
-              reconnectToken: tokenIn,
+              type: 'state_snapshot',
               room: this.toPublicRoom(),
+              score: this.state.latestScore,
+              serverTimeMs: Date.now(),
             });
+            this.broadcast({ type: 'opponent_reconnected', role: reconnectSide }, ws);
+            this.broadcast({ type: 'room_state', room: this.toPublicRoom() }, ws);
             return;
           }
         }
@@ -485,13 +492,61 @@ export class BadmintonRoom extends DurableObject<Env> {
     const slot = side === 'host' ? this.state.host : this.state.guest;
     if (!slot) return;
 
+    const now = Date.now();
     slot.connected = false;
     slot.ready = false;
-    slot.disconnectedAtMs = Date.now();
+    slot.disconnectedAtMs = now;
 
     if (explicitLeave && this.state.phase === 'WAITING') {
       if (side === 'host') this.state.host = null;
       else this.state.guest = null;
+      await this.persist();
+      this.broadcast({ type: 'room_state', room: this.toPublicRoom() }, ws);
+      return;
+    }
+
+    if (this.state.phase === 'PLAYING' || this.state.phase === 'COUNTDOWN') {
+      const winnerRole: OnlineSide = side === 'host' ? 'guest' : 'host';
+      if (explicitLeave) {
+        this.state.phase = 'FINISHED';
+        if (this.state.latestScore) {
+          this.state.latestScore = {
+            ...this.state.latestScore,
+            reason: 'forfeit',
+            lastPointWinner: winnerRole,
+            matchOver: true,
+            matchWinner: winnerRole,
+          };
+        }
+        await this.ctx.storage.deleteAlarm();
+        await this.persist();
+        this.broadcast(
+          {
+            type: 'match_forfeit',
+            winnerRole,
+            reason: 'opponent_left',
+            score: this.state.latestScore,
+          },
+          ws
+        );
+        return;
+      }
+
+      // Unexpected disconnect: preserve seat & start 10s grace timer
+      const deadlineServerMs = now + this.state.graceMs;
+      await this.persist();
+      await this.ctx.storage.setAlarm(deadlineServerMs);
+      this.broadcast(
+        {
+          type: 'opponent_disconnected',
+          role: side,
+          graceMs: this.state.graceMs,
+          deadlineServerMs,
+        },
+        ws
+      );
+      this.broadcast({ type: 'room_state', room: this.toPublicRoom() }, ws);
+      return;
     }
 
     await this.persist();
@@ -507,6 +562,37 @@ export class BadmintonRoom extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
-    // Detailed 10s forfeit alarm handling added in Commit 3
+    if (this.state.phase !== 'PLAYING' && this.state.phase !== 'COUNTDOWN') return;
+    const now = Date.now();
+    const host = this.state.host;
+    const guest = this.state.guest;
+    const hostTimedOut = host !== null && !host.connected && host.disconnectedAtMs !== null && now - host.disconnectedAtMs >= this.state.graceMs - 100;
+    const guestTimedOut = guest !== null && !guest.connected && guest.disconnectedAtMs !== null && now - guest.disconnectedAtMs >= this.state.graceMs - 100;
+
+    if (!hostTimedOut && !guestTimedOut) return;
+
+    this.state.phase = 'FINISHED';
+    if (hostTimedOut && guestTimedOut) {
+      await this.persist();
+      return;
+    }
+
+    const winnerRole: OnlineSide = hostTimedOut ? 'guest' : 'host';
+    if (this.state.latestScore) {
+      this.state.latestScore = {
+        ...this.state.latestScore,
+        reason: 'forfeit',
+        lastPointWinner: winnerRole,
+        matchOver: true,
+        matchWinner: winnerRole,
+      };
+    }
+    await this.persist();
+    this.broadcast({
+      type: 'match_forfeit',
+      winnerRole,
+      reason: 'opponent_disconnect_timeout',
+      score: this.state.latestScore,
+    });
   }
 }

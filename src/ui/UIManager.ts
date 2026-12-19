@@ -83,6 +83,7 @@ export class UIManager {
   private minimapCanvasEl!: HTMLCanvasElement;
   private minimapLegendEl!: HTMLElement;
   private minimapLegendTimer: number | null = null;
+  private hawkEyeSkipEl!: HTMLElement;
   private touchJoystickEl!: HTMLElement;
   private touchSplitBtnEl!: HTMLElement;
   private tutorialOverlayEl!: HTMLElement;
@@ -217,6 +218,11 @@ export class UIManager {
 
       <div id="serve-prompt" class="serve-prompt faded">
         發球準備中：按 <b>滑鼠左鍵</b> 發貼網短球，或 <b>右鍵</b> 發後場高遠球
+      </div>
+
+      <!-- Tap-to-skip overlay during suspenseful Hawk-Eye slow-zoom replay -->
+      <div id="hawkeye-skip-overlay" class="hawkeye-skip-overlay interactive hidden">
+        <div class="hawkeye-skip-pill">鷹眼慢動作重播・點一下跳過</div>
       </div>
 
       <!-- Bottom-Left Stamina & Split-Step Card (Timing Ring is now diegetic on court!) -->
@@ -531,6 +537,7 @@ export class UIManager {
     this.touchMinimapEl = this.root.querySelector('#touch-minimap')!;
     this.minimapCanvasEl = this.root.querySelector('#minimap-canvas')!;
     this.minimapLegendEl = this.root.querySelector('#minimap-legend')!;
+    this.hawkEyeSkipEl = this.root.querySelector('#hawkeye-skip-overlay')!;
     this.touchJoystickEl = this.root.querySelector('#touch-joystick')!;
     this.touchSplitBtnEl = this.root.querySelector('#touch-split-btn')!;
     this.tutorialOverlayEl = this.root.querySelector('#tutorial-overlay')!;
@@ -868,6 +875,16 @@ export class UIManager {
     this.root.querySelector('#btn-skip-tutorial')!.addEventListener('click', () => {
       this.engine.skipTutorial();
       this.syncHUDVisibility(true);
+    });
+
+    this.hawkEyeSkipEl.addEventListener('click', () => {
+      this.engine.skipHawkEye();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (this.engine.phase === 'HAWKEYE' && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) {
+        e.preventDefault();
+        this.engine.skipHawkEye();
+      }
     });
 
     this.settingJoystickBtnEl.addEventListener('click', () => {
@@ -1582,6 +1599,7 @@ export class UIManager {
     const showServeHint = phase === 'SERVING' && this.engine.match.server === 'player';
     this.servePromptEl.classList.toggle('faded', !showServeHint);
     this.pauseModalEl.classList.toggle('hidden', phase !== 'PAUSED');
+    this.hawkEyeSkipEl?.classList.toggle('hidden', phase !== 'HAWKEYE');
 
     if (phase === 'MATCH_OVER') {
       this.showAnalyticsModal();

@@ -1707,4 +1707,32 @@ assert(visFlips === 0, `First-person body visibility toggled ${visFlips} times i
 const geLoopSlice = geSource.slice(geSource.indexOf('private loop ='));
 assert(!geLoopSlice.includes('setFirstPersonMode('), 'GameEngine.loop() must not call setFirstPersonMode() per frame');
 console.log('  - 600 frames ran with 0 visibility toggles, frustumCulled=false verified (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 20: Suspenseful Slow-Zoom Hawk-Eye with Ease-In-Out & Tap-to-Skip
+// ---------------------------------------------------------------------------
+console.log('\n[Test 20] Suspenseful Slow-Zoom Hawk-Eye:');
+const heRig = new CameraRig(16 / 9);
+const heImpact = new THREE.Vector3(2.58, 0.03, -5.8);
+heRig.startHawkEyeFocus(heImpact.x, heImpact.z);
+const dStart = heRig.camera.position.distanceTo(heImpact);
+for (let f = 0; f < 12; f++) heRig.update(1 / 60, new THREE.Vector3(), heImpact, false, 0);
+const dHold = heRig.camera.position.distanceTo(heImpact);
+assert(dHold > 3.0 && heRig.getHawkEyeZoomProgress() === 0, `Hawk-Eye must hold wide overview first (d=${dHold.toFixed(2)}, p=${heRig.getHawkEyeZoomProgress()})`);
+let prevD = dHold;
+for (let f = 0; f < 135; f++) {
+  heRig.update(1 / 60, new THREE.Vector3(), heImpact, false, 0);
+  const d = heRig.camera.position.distanceTo(heImpact);
+  assert(d <= prevD + 1e-4, `Hawk-Eye distance must decrease monotonically during zoom (${d} > ${prevD})`);
+  prevD = d;
+}
+assert(
+  heRig.getHawkEyeZoomProgress() >= 0.99 && prevD < 1.0 && prevD < dStart,
+  `Hawk-Eye zoom must finish close to impact (p=${heRig.getHawkEyeZoomProgress()}, d=${prevD.toFixed(2)})`
+);
+assert(
+  geSource.includes('public skipHawkEye()') && geSource.includes('revealHawkEyeVerdict'),
+  'GameEngine must support tap-to-skip Hawk-Eye and delay verdict until slow zoom finishes'
+);
+console.log(`  - Wide hold (${dHold.toFixed(2)}m) -> ease-in-out zoom (${prevD.toFixed(2)}m) over 2.25s + skipHawkEye (PASSED)`);
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

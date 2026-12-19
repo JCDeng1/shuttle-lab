@@ -18,9 +18,16 @@ export class CameraRig {
   private currentLook = new THREE.Vector3(0, 1.1, 0.2);
   private shakeIntensity = 0;
 
-  // Hawk-Eye cinematic close-up override
+  // Hawk-Eye suspenseful slow-zoom override (wide hold -> ease-in-out macro zoom)
   private hawkEyeActive = false;
   private hawkEyeTarget = new THREE.Vector3();
+  private hawkEyeStartPos = new THREE.Vector3();
+  private hawkEyeEndPos = new THREE.Vector3();
+  private hawkEyeStartLook = new THREE.Vector3();
+  private hawkEyeEndLook = new THREE.Vector3();
+  private hawkEyeElapsed = 0;
+  private readonly hawkEyeWideHold = 0.40;
+  private readonly hawkEyeZoomDuration = 1.85;
 
   // Training Lab 360-degree Orbit Inspection mode
   public orbitMode = false;
@@ -47,12 +54,39 @@ export class CameraRig {
   }
 
   public startHawkEyeFocus(impactX: number, impactZ: number): void {
+    const sideSign = impactX >= 0 ? 1 : -1;
+    const zSign = impactZ >= 0 ? 1 : -1;
     this.hawkEyeActive = true;
-    this.hawkEyeTarget.set(impactX, 0.05, impactZ);
+    this.hawkEyeElapsed = 0;
+    this.hawkEyeTarget.set(impactX, 0.03, impactZ);
+    this.hawkEyeStartPos.set(impactX + sideSign * 2.5, 2.25, impactZ + zSign * 3.1);
+    this.hawkEyeEndPos.set(impactX + sideSign * 0.52, 0.34, impactZ + zSign * 0.62);
+    this.hawkEyeStartLook.set(impactX * 0.72, 0.16, impactZ * 0.85);
+    this.hawkEyeEndLook.copy(this.hawkEyeTarget);
+    this.currentPos.copy(this.hawkEyeStartPos);
+    this.currentLook.copy(this.hawkEyeStartLook);
+    this.setFov(50);
+    this.camera.position.copy(this.currentPos);
+    this.camera.lookAt(this.currentLook);
+    this.camera.updateMatrixWorld(true);
   }
 
   public stopHawkEyeFocus(): void {
     this.hawkEyeActive = false;
+    this.hawkEyeElapsed = 0;
+  }
+
+  public isHawkEyeActive(): boolean {
+    return this.hawkEyeActive;
+  }
+
+  public getHawkEyeZoomProgress(): number {
+    const rawU = THREE.MathUtils.clamp(
+      (this.hawkEyeElapsed - this.hawkEyeWideHold) / this.hawkEyeZoomDuration,
+      0,
+      1
+    );
+    return rawU < 0.5 ? 4 * rawU * rawU * rawU : 1 - Math.pow(-2 * rawU + 2, 3) / 2;
   }
 
   public adjustOrbit(deltaAzimuth: number, deltaElevation: number, deltaZoom = 0): void {
@@ -70,15 +104,11 @@ export class CameraRig {
   ): void {
     if (this.hawkEyeActive) {
       this.setNear(0.15);
-      const sideSign = this.hawkEyeTarget.x >= 0 ? 1 : -1;
-      const desiredPos = new THREE.Vector3(
-        this.hawkEyeTarget.x + sideSign * 1.15,
-        0.58,
-        this.hawkEyeTarget.z + (this.hawkEyeTarget.z >= 0 ? 1.15 : -1.15)
-      );
-      const alpha = 1 - Math.exp(-6.5 * dt);
-      this.currentPos.lerp(desiredPos, alpha);
-      this.currentLook.lerp(this.hawkEyeTarget, alpha);
+      this.hawkEyeElapsed += dt;
+      const ease = this.getHawkEyeZoomProgress();
+      this.currentPos.lerpVectors(this.hawkEyeStartPos, this.hawkEyeEndPos, ease);
+      this.currentLook.lerpVectors(this.hawkEyeStartLook, this.hawkEyeEndLook, ease);
+      this.setFov(THREE.MathUtils.lerp(50, 32, ease));
       this.camera.position.copy(this.currentPos);
       this.camera.lookAt(this.currentLook);
       return;

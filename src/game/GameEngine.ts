@@ -102,6 +102,7 @@ export class GameEngine {
     reason: 'winner' | 'out' | 'net' | 'serve_fault';
     verdict?: HawkEyeVerdict;
   } | null = null;
+  private hawkEyeVerdictShown = false;
 
   private launcherTimer = 0;
   private shotCounter = 0;
@@ -972,14 +973,48 @@ export class GameEngine {
     const reason = verdict.isIn ? 'winner' : isServe ? 'serve_fault' : 'out';
 
     if (verdict.isCloseCall) {
-      // Non-blocking corner line-call graphic: preserve match rhythm without camera interruption
+      // Suspenseful slow-zoom Hawk-Eye replay: wide hold -> ease-in-out zoom -> reveal IN/OUT (tap to skip)
+      this.pendingPointData = { winner, reason, verdict };
+      this.hawkEyeVerdictShown = false;
+      this.phaseTimer = 3.05;
       this.arena.showHawkEyeMarker(true, x, z, verdict.isIn);
-      this.sound.playHawkEyeChime(verdict.isIn);
-      this.callbacks.onLineCall?.(verdict);
-      this.finalizePoint(winner, reason, x, z);
+      this.cameraRig.startHawkEyeFocus(x, z);
+      this.setPhase('HAWKEYE');
     } else {
       this.finalizePoint(winner, reason, x, z, verdict);
     }
+  }
+
+  public skipHawkEye(): void {
+    if (this.phase === 'HAWKEYE') {
+      this.finishHawkEye();
+    }
+  }
+
+  private revealHawkEyeVerdict(pd: { winner: 'player' | 'ai'; verdict?: HawkEyeVerdict }): void {
+    if (this.hawkEyeVerdictShown || !pd.verdict) return;
+    this.hawkEyeVerdictShown = true;
+    const v = pd.verdict;
+    this.sound.playHawkEyeChime(v.isIn);
+    this.callbacks.onLineCall?.(v);
+    this.callbacks.onPointBanner?.({
+      winner: pd.winner,
+      title: v.isIn ? '界內 IN' : '出界 OUT',
+      subtitle: `${v.nearestLineLabel} ${Math.abs(v.marginCm)} cm`,
+      hawkEye: v,
+    });
+  }
+
+  private finishHawkEye(): void {
+    if (!this.pendingPointData) return;
+    const pd = this.pendingPointData;
+    if (!this.hawkEyeVerdictShown) {
+      this.revealHawkEyeVerdict(pd);
+    }
+    this.pendingPointData = null;
+    this.arena.showHawkEyeMarker(false);
+    this.cameraRig.stopHawkEyeFocus();
+    this.finalizePoint(pd.winner, pd.reason, pd.verdict?.impactX, pd.verdict?.impactZ, pd.verdict);
   }
 
   private finalizePoint(
@@ -1574,12 +1609,11 @@ export class GameEngine {
       }
     } else if (this.phase === 'HAWKEYE') {
       this.phaseTimer -= rawDt;
+      if (this.pendingPointData && !this.hawkEyeVerdictShown && this.cameraRig.getHawkEyeZoomProgress() >= 0.96) {
+        this.revealHawkEyeVerdict(this.pendingPointData);
+      }
       if (this.phaseTimer <= 0 && this.pendingPointData) {
-        const pd = this.pendingPointData;
-        this.pendingPointData = null;
-        this.arena.showHawkEyeMarker(false);
-        this.cameraRig.stopHawkEyeFocus();
-        this.finalizePoint(pd.winner, pd.reason, pd.verdict?.impactX, pd.verdict?.impactZ, pd.verdict);
+        this.finishHawkEye();
       }
     } else if (this.phase === 'POINT_PAUSE') {
       this.phaseTimer -= rawDt;

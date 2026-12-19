@@ -826,7 +826,7 @@ export class GameEngine {
               : resolved.shotType === 'SAVE'
                 ? 5.4
                 : 3.6;
-      this.aiStamina = Math.max(0, this.aiStamina - baseCost * aiCaps.staminaDrainScale);
+      this.aiStamina = Math.max(0, this.aiStamina - baseCost * aiCaps.staminaDrainScale * this.ai.getStaminaDrainFactor());
     }
 
     if (this.phase !== 'MENU_DEMO') {

@@ -23,16 +23,16 @@ interface DifficultyModifiers {
 
 const DIFFICULTY_MODS: Record<AIDifficulty, DifficultyModifiers> = {
   amateur: {
-    reactionDelay: 0.36,
-    errorChance: 0.16,
-    cornerPrecision: 0.64,
-    statScale: 0.78,
+    reactionDelay: 0.44,
+    errorChance: 0.22,
+    cornerPrecision: 0.58,
+    statScale: 0.72,
   },
   club: {
     reactionDelay: 0.12,
-    errorChance: 0.05,
-    cornerPrecision: 0.84,
-    statScale: 0.94,
+    errorChance: 0.013,
+    cornerPrecision: 0.88,
+    statScale: 0.96,
   },
   pro: {
     reactionDelay: 0.05,
@@ -89,7 +89,7 @@ export class BadmintonAI {
         st === 'SMASH' || st === 'STICK_SMASH' || st === 'NET_KILL' || st === 'JUMP_SMASH';
       const repeatedSmash = isSmashShot(last.shotType) && isSmashShot(prev.shotType);
       if (repeatedSmash) {
-        reactionDelay *= 0.45;
+        reactionDelay *= this.difficulty === 'pro' ? 0.15 : 0.45;
       } else if (sameZone || sameType) {
         reactionDelay *= 0.65;
       }
@@ -118,6 +118,10 @@ export class BadmintonAI {
 
   public hasReacted(): boolean {
     return this.hasReactedToCurrentShot;
+  }
+
+  public getStaminaDrainFactor(): number {
+    return this.rival.staminaDrainFactor;
   }
 
   public getEffectiveStats(): AthleteStats {
@@ -179,7 +183,10 @@ export class BadmintonAI {
     } else {
       this.hasReactedToCurrentShot = false;
       this.currentIntercept = null;
-      const baseDepth = playerSpammingSmash && side === 'ai' ? 3.75 : 3.45;
+      const baseDepth =
+        side === 'ai'
+          ? this.rival.baseDepth + (playerSpammingSmash ? 0.30 : 0)
+          : 3.45;
       this.targetPos.set(
         this.anticipatedBaseOffset.x,
         0,
@@ -194,7 +201,8 @@ export class BadmintonAI {
     let desiredVx = 0;
     let desiredVz = 0;
     if (dist > 0.08) {
-      const speedCap = Math.min(effectiveMaxSpeed, dist * 5.2);
+      const k = shuttle.active && shuttleHeadingToMe ? 5.2 : this.rival.recoveryUrgency;
+      const speedCap = Math.min(effectiveMaxSpeed, dist * k);
       desiredVx = (toTargetX / dist) * speedCap;
       desiredVz = (toTargetZ / dist) * speedCap;
     }
@@ -250,16 +258,38 @@ export class BadmintonAI {
           intent = r < 0.22 ? 'finesse' : 'clear';
         }
       } else if (distNet < 5.35) {
-        // Any short or three-quarter clear is an immediate smashing opportunity!
-        const shortPunish = Math.min(0.95, this.rival.smashBias + 0.55);
-        if (r < shortPunish) {
-          intent = 'attack';
-          jumpSmash =
-            shuttlePos.y >= 2.08 &&
-            stamina > 30 &&
-            Math.random() < 0.62;
+        const arch = this.rival.archetype;
+        if (arch === 'control_rally' || arch === 'counter_defense') {
+          const punish = this.rival.smashBias + (arch === 'control_rally' ? 0.30 : 0.16);
+          if (r < punish) {
+            intent = 'attack';
+            jumpSmash = shuttlePos.y >= 2.15 && stamina > 40 && Math.random() < 0.32;
+          } else if (r < punish + this.rival.dropBias * 0.7) {
+            intent = 'finesse';
+          } else {
+            intent = 'clear';
+          }
+        } else if (arch === 'net_craft') {
+          if (r < this.rival.dropBias) {
+            intent = 'finesse';
+          } else if (r < this.rival.dropBias + this.rival.smashBias) {
+            intent = 'attack';
+            jumpSmash = shuttlePos.y >= 2.10 && stamina > 35 && Math.random() < 0.42;
+          } else {
+            intent = 'clear';
+          }
         } else {
-          intent = 'finesse';
+          // power_attack, speed_blitz, all_round punish short clears aggressively
+          const shortPunish = Math.min(0.95, this.rival.smashBias + 0.50);
+          if (r < shortPunish) {
+            intent = 'attack';
+            jumpSmash =
+              shuttlePos.y >= 2.08 &&
+              stamina > 30 &&
+              Math.random() < (arch === 'power_attack' ? 0.72 : arch === 'speed_blitz' ? 0.42 : 0.56);
+          } else {
+            intent = arch === 'speed_blitz' && Math.random() < 0.45 ? 'drive' : 'finesse';
+          }
         }
       } else if (playerSpammingClear && distNet < 6.05) {
         // Opponent is spamming deep clears: mix in sharp cross drops & stick smashes to draw them forward
@@ -281,7 +311,7 @@ export class BadmintonAI {
     } else if (!isHigh && playerSpammingSmash && this.difficulty !== 'amateur') {
       // High-percentage anti-smash defense: tight cross net block -> deep backhand-corner lift -> flat counter
       const r = Math.random();
-      if (r < 0.45) {
+      if (r < (this.rival.archetype === 'counter_defense' ? 0.55 : 0.45)) {
         intent = 'finesse';
       } else if (r < 0.80) {
         intent = 'clear';
@@ -291,7 +321,7 @@ export class BadmintonAI {
     } else if (distNet < 2.5) {
       intent = oppCrowdingNet || Math.random() > this.rival.netBias ? 'clear' : 'finesse';
     } else {
-      intent = Math.random() < 0.45 ? 'drive' : 'clear';
+      intent = Math.random() < this.rival.driveBias ? 'drive' : 'clear';
     }
 
     const openSideX = opponentPos.x >= 0 ? -1 : 1;

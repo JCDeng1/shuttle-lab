@@ -474,7 +474,7 @@ export class ShuttlePhysics {
         elevDeg = 28;
         speedMin = 6;
         speedMax = 30;
-        minNetClearance = Math.max(0.03, 0.06 + clearanceBias);
+        minNetClearance = Math.max(0.08, 0.18 + clearanceBias);
         break;
       case 'DROP':
       case 'SLICE_DROP':

@@ -57,9 +57,18 @@ export function computeDerivedCaps(stats: AthleteStats, fatigue = 0): DerivedPhy
   };
 }
 
+export type AIPlaystyleId =
+  | 'power_attack'
+  | 'speed_blitz'
+  | 'control_rally'
+  | 'counter_defense'
+  | 'net_craft'
+  | 'all_round';
+
 export interface RivalProfile {
   id: string;
   name: string;
+  archetype: AIPlaystyleId;
   styleLabel: string;
   description: string;
   stats: AthleteStats;
@@ -68,52 +77,111 @@ export interface RivalProfile {
   dropBias: number;
   netBias: number;
   clearBias: number;
+  driveBias: number;
+  /** Recovery base distance from net (meters) */
+  baseDepth: number;
+  /** How urgently AI sprints back to base between shots */
+  recoveryUrgency: number;
+  /** Multiplier on AI stamina drain (playstyle endurance cost) */
+  staminaDrainFactor: number;
 }
 
 export const RIVALS: RivalProfile[] = [
   {
     id: 'chen_yuxiang',
     name: '陳宇翔',
-    styleLabel: '拉吊控制型',
-    description: '擅長四角拉吊消耗體力，控球極穩、失誤極低',
-    stats: { power: 76, control: 90, footwork: 82, backhand: 80, stamina: 90 },
-    smashBias: 0.32,
-    dropBias: 0.38,
-    netBias: 0.42,
-    clearBias: 0.55,
+    archetype: 'control_rally',
+    styleLabel: '控制拉吊',
+    description: '擅長四角拉吊消耗對手體力，控球穩健、失誤率低',
+    stats: { power: 75, control: 90, footwork: 82, backhand: 82, stamina: 90 },
+    smashBias: 0.28,
+    dropBias: 0.46,
+    netBias: 0.44,
+    clearBias: 0.66,
+    driveBias: 0.34,
+    baseDepth: 3.45,
+    recoveryUrgency: 5.2,
+    staminaDrainFactor: 0.88,
   },
   {
     id: 'marcus_holm',
     name: '馬庫斯・霍姆',
-    styleLabel: '高點重殺型',
-    description: '身高臂長的高點重砲手，擅長中後場強勢下壓與跳殺',
-    stats: { power: 94, control: 78, footwork: 76, backhand: 72, stamina: 82 },
-    smashBias: 0.76,
-    dropBias: 0.26,
-    netBias: 0.25,
-    clearBias: 0.25,
+    archetype: 'power_attack',
+    styleLabel: '力量進攻',
+    description: '高點重砲手，強勢下壓與跳殺頻率極高，但體力消耗較快',
+    stats: { power: 94, control: 78, footwork: 76, backhand: 72, stamina: 80 },
+    smashBias: 0.78,
+    dropBias: 0.24,
+    netBias: 0.22,
+    clearBias: 0.24,
+    driveBias: 0.28,
+    baseDepth: 3.70,
+    recoveryUrgency: 4.8,
+    staminaDrainFactor: 1.12,
   },
   {
     id: 'takahashi_rin',
     name: '高橋凜',
-    styleLabel: '網前魔術型',
-    description: '細膩網前搓放與平抽壓迫，懲罰任何不夠深的高球',
-    stats: { power: 74, control: 92, footwork: 84, backhand: 86, stamina: 86 },
-    smashBias: 0.36,
-    dropBias: 0.46,
-    netBias: 0.72,
-    clearBias: 0.30,
+    archetype: 'net_craft',
+    styleLabel: '網前細膩',
+    description: '搓球放網與推球變化豐富，積極搶佔網前逼迫挑高',
+    stats: { power: 74, control: 92, footwork: 84, backhand: 86, stamina: 84 },
+    smashBias: 0.32,
+    dropBias: 0.56,
+    netBias: 0.78,
+    clearBias: 0.26,
+    driveBias: 0.44,
+    baseDepth: 3.00,
+    recoveryUrgency: 5.5,
+    staminaDrainFactor: 0.96,
   },
   {
     id: 'lin_kaiwen',
     name: '林凱文',
-    styleLabel: '極速全能宿敵',
-    description: '啟動步極快、攻防轉換犀利的全面宿敵',
-    stats: { power: 86, control: 86, footwork: 92, backhand: 84, stamina: 84 },
-    smashBias: 0.58,
-    dropBias: 0.36,
-    netBias: 0.52,
-    clearBias: 0.34,
+    archetype: 'all_round',
+    styleLabel: '全能均衡',
+    description: '攻守轉換流暢、各項能力均衡無明顯短板的全能對手',
+    stats: { power: 84, control: 84, footwork: 88, backhand: 82, stamina: 84 },
+    smashBias: 0.52,
+    dropBias: 0.38,
+    netBias: 0.48,
+    clearBias: 0.38,
+    driveBias: 0.50,
+    baseDepth: 3.40,
+    recoveryUrgency: 5.4,
+    staminaDrainFactor: 1.00,
+  },
+  {
+    id: 'zhou_mingze',
+    name: '周明澤',
+    archetype: 'speed_blitz',
+    styleLabel: '速度突擊',
+    description: '站位前壓、平抽搶網與突擊點殺極快，節奏兇猛',
+    stats: { power: 82, control: 78, footwork: 92, backhand: 78, stamina: 80 },
+    smashBias: 0.62,
+    dropBias: 0.28,
+    netBias: 0.45,
+    clearBias: 0.20,
+    driveBias: 0.72,
+    baseDepth: 3.10,
+    recoveryUrgency: 6.0,
+    staminaDrainFactor: 1.15,
+  },
+  {
+    id: 'sato_kenta',
+    name: '佐藤健太',
+    archetype: 'counter_defense',
+    styleLabel: '防守反擊',
+    description: '後場防守穩如銅牆、體能充沛，靠擋網挑球反擊對手失誤',
+    stats: { power: 72, control: 86, footwork: 84, backhand: 88, stamina: 94 },
+    smashBias: 0.22,
+    dropBias: 0.34,
+    netBias: 0.50,
+    clearBias: 0.60,
+    driveBias: 0.54,
+    baseDepth: 3.85,
+    recoveryUrgency: 5.4,
+    staminaDrainFactor: 0.82,
   },
 ];
 

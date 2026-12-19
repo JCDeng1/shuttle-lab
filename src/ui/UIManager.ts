@@ -285,6 +285,16 @@ export class UIManager {
                 </div>
               </div>
 
+              <div class="option-group" id="rival-style-group">
+                <span class="option-label">對手打法（6 種原創球風）</span>
+                <div class="segmented" id="rival-style-seg" style="grid-template-columns:repeat(3,1fr);">
+                  ${RIVALS.map(
+                    (r) =>
+                      `<button class="seg-btn ${r.id === this.engine.careerData.selectedRivalId ? 'selected' : ''}" data-rival-style="${r.id}">${r.styleLabel}</button>`
+                  ).join('')}
+                </div>
+              </div>
+
               <div class="option-group hidden" id="drill-group">
                 <span class="option-label">訓練與慢動作示範項目</span>
                 <div class="segmented" id="drill-seg" style="grid-template-columns:repeat(2,1fr);">
@@ -584,6 +594,9 @@ export class UIManager {
         const rival = RIVALS.find((r) => r.id === rid) ?? RIVALS[0];
         this.engine.ai.rival = rival;
         this.engine.saveManager.save(cd);
+        this.root.querySelectorAll('#rival-style-seg .seg-btn').forEach((b) =>
+          b.classList.toggle('selected', (b as HTMLElement).dataset.rivalStyle === rid)
+        );
         this.renderCareerPanel();
       });
     });
@@ -642,6 +655,19 @@ export class UIManager {
         diffBtns.forEach((b) => b.classList.remove('selected'));
         btn.classList.add('selected');
         this.selectedDiff = (btn as HTMLElement).dataset.diff as AIDifficulty;
+      });
+    });
+
+    // Rival playstyle segmented (synced with Career tab)
+    const styleBtns = this.root.querySelectorAll('#rival-style-seg .seg-btn');
+    styleBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rid = (btn as HTMLElement).dataset.rivalStyle!;
+        styleBtns.forEach((b) => b.classList.toggle('selected', b === btn));
+        this.engine.careerData.selectedRivalId = rid;
+        this.engine.ai.rival = RIVALS.find((r) => r.id === rid) ?? RIVALS[0];
+        this.engine.saveManager.save(this.engine.careerData);
+        this.renderCareerPanel();
       });
     });
 

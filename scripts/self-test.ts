@@ -550,7 +550,7 @@ interface MatchSimResult {
 function simulateMatch(opts: {
   seed: number;
   difficulty: AIDifficulty;
-  mode: 'clear_only' | 'mixed' | 'smash_spam';
+  mode: 'clear_only' | 'mixed' | 'smash_spam' | 'random_masher' | 'tactical_reader';
   rivalIndex?: number;
 }): MatchSimResult {
   seedRandom(opts.seed);
@@ -662,6 +662,37 @@ function simulateMatch(opts: {
               jumpSmash = simPhysics.pos.y >= 2.08;
               aimX = aPos.x >= 0 ? -0.78 : 0.78;
               aimZ = -0.3;
+            } else if (opts.mode === 'random_masher') {
+              const allIntents: ShotIntent[] = ['attack', 'clear', 'finesse', 'drive'];
+              intent = allIntents[Math.floor(Math.random() * allIntents.length)];
+              jumpSmash = intent === 'attack' && Math.random() < 0.25;
+              // Random mashing ignores opponent position and tends to drift toward the middle
+              aimX = (Math.random() - 0.5) * 0.70;
+              aimZ = (Math.random() - 0.5) * 0.70;
+            } else if (opts.mode === 'tactical_reader') {
+              // Reads opponent position (open side & front/back depth) when selecting shots
+              aimX = aPos.x >= 0 ? -0.80 : 0.80;
+              const oppDeep = Math.abs(aPos.z) > 4.2;
+              const oppNearNet = Math.abs(aPos.z) < 2.6;
+              if (simPhysics.pos.y >= 1.95 && simPhysics.pos.z < 4.9) {
+                if (oppDeep) {
+                  intent = 'finesse';
+                  aimZ = 0.35;
+                } else {
+                  intent = 'attack';
+                  jumpSmash = simPhysics.pos.y >= 2.15 && pStamina > 38;
+                  aimZ = -0.15;
+                }
+              } else if (oppNearNet) {
+                intent = 'clear';
+                aimZ = -0.7;
+              } else if (simPhysics.pos.z < 2.5) {
+                intent = oppDeep ? 'finesse' : 'clear';
+                aimZ = oppDeep ? 0.3 : -0.5;
+              } else {
+                intent = oppDeep ? 'finesse' : Math.random() < 0.55 ? 'drive' : 'clear';
+                aimZ = oppDeep ? 0.25 : -0.35;
+              }
             } else if (opts.mode === 'mixed') {
               const r = Math.random();
               if (simPhysics.pos.y >= 1.9 && r < 0.42) {
@@ -727,7 +758,7 @@ function simulateMatch(opts: {
 
       ai.updateMovement(dt, aPos, aVel, simPhysics, 'ai', aStamina);
       if (aVel.length() > 0.6) {
-        aStamina = Math.max(0, aStamina - dt * 2.0 * aiCaps.staminaDrainScale);
+        aStamina = Math.max(0, aStamina - dt * 2.0 * aiCaps.staminaDrainScale * ai.getStaminaDrainFactor());
       } else {
         aStamina = Math.min(100, aStamina + dt * 1.8);
       }
@@ -743,7 +774,10 @@ function simulateMatch(opts: {
         simPhysics.launch(aiShot.contactPoint, aiShot.velocity, 'ai', aiShot.shotType);
         aStamina = Math.max(
           0,
-          aStamina - (aiShot.shotType === 'JUMP_SMASH' ? 12.0 : aiShot.shotType === 'SMASH' ? 5.2 : aiShot.shotType === 'SAVE' ? 5.4 : 3.6) * aiCaps.staminaDrainScale
+          aStamina -
+            (aiShot.shotType === 'JUMP_SMASH' ? 12.0 : aiShot.shotType === 'SMASH' ? 5.2 : aiShot.shotType === 'SAVE' ? 5.4 : 3.6) *
+              aiCaps.staminaDrainScale *
+              ai.getStaminaDrainFactor()
         );
         rallyHits++;
         isFirst = false;
@@ -1347,4 +1381,75 @@ for (const sc of shotCases) {
   );
   console.log(`  - ${sc.expected.padEnd(12)} (${SHOT_LABELS_ZH[sc.expected]}): ${String(res.speedKmh).padStart(3)} km/h -> z=${f.endZ.toFixed(2)}m`);
 }
+
+// ---------------------------------------------------------------------------
+// TEST 15: 6 Original AI Playstyles & Amateur/Club Difficulty Win-Rate Targets
+// ---------------------------------------------------------------------------
+console.log('\n[Test 15] 6 AI Playstyles & Difficulty Rebalancing (Amateur vs Club):');
+assert(RIVALS.length === 6, `Expected 6 original AI rivals, got ${RIVALS.length}`);
+const archetypes = new Set(RIVALS.map((r) => r.archetype));
+assert(archetypes.size === 6, `Expected 6 distinct archetypes, got ${archetypes.size}`);
+for (const rival of RIVALS) {
+  const s = rival.stats;
+  assert(
+    Math.max(s.power, s.control, s.footwork, s.backhand, s.stamina) <= 96,
+    `${rival.name} stats exceed physical ceiling: ${JSON.stringify(s)}`
+  );
+  // Check shot-selection distribution signature across 200 overhead + net opportunities
+  const probeAI = new BadmintonAI();
+  probeAI.difficulty = 'club';
+  probeAI.rival = rival;
+  const counts: Record<string, number> = { attack: 0, clear: 0, finesse: 0, drive: 0 };
+  seedRandom(BASE_SEED + 500 + RIVALS.indexOf(rival));
+  for (let i = 0; i < 200; i++) {
+    const isNet = i % 3 === 0;
+    const ch = probeAI.chooseTacticalShot({
+      aiPos: new THREE.Vector3(0, 0, isNet ? -1.8 : -4.2),
+      opponentPos: new THREE.Vector3(0, 0, 3.6),
+      shuttlePos: new THREE.Vector3(0, isNet ? 1.25 : 2.15, isNet ? -1.6 : -4.1),
+      stamina: 85,
+    });
+    counts[ch.intent]++;
+  }
+  console.log(
+    `  - ${rival.styleLabel} (${rival.name}): atk=${counts.attack}, clr=${counts.clear}, fin=${counts.finesse}, drv=${counts.drive}, base=${rival.baseDepth}m, drain=${rival.staminaDrainFactor}x`
+  );
+}
+
+let mashAmtWins = 0;
+const mashAmtN = 18;
+for (let i = 0; i < mashAmtN; i++) {
+  const r = simulateMatch({ seed: BASE_SEED + 4100 + i, difficulty: 'amateur', mode: 'random_masher', rivalIndex: i % 6 });
+  if (r.winner === 'player') mashAmtWins++;
+}
+let mashClubWins = 0;
+const mashClubN = 18;
+for (let i = 0; i < mashClubN; i++) {
+  const r = simulateMatch({ seed: BASE_SEED + 4200 + i, difficulty: 'club', mode: 'random_masher', rivalIndex: i % 6 });
+  if (r.winner === 'player') mashClubWins++;
+}
+let readerClubWins = 0;
+const readerClubN = 24;
+for (let i = 0; i < readerClubN; i++) {
+  const r = simulateMatch({ seed: BASE_SEED + 4300 + i, difficulty: 'club', mode: 'tactical_reader', rivalIndex: i % 6 });
+  if (r.winner === 'player') readerClubWins++;
+}
+const mashAmtRate = mashAmtWins / mashAmtN;
+const mashClubRate = mashClubWins / mashClubN;
+const readerClubRate = readerClubWins / readerClubN;
+console.log(
+  `  - random_masher vs amateur: ${mashAmtWins}/${mashAmtN} (${(mashAmtRate * 100).toFixed(1)}%) [target >= 65%]`
+);
+console.log(
+  `  - random_masher vs club   : ${mashClubWins}/${mashClubN} (${(mashClubRate * 100).toFixed(1)}%) [target <= 30%]`
+);
+console.log(
+  `  - tactical_reader vs club : ${readerClubWins}/${readerClubN} (${(readerClubRate * 100).toFixed(1)}%) [target 35%-65%]`
+);
+assert(mashAmtRate >= 0.65, `Random masher vs amateur too hard: ${(mashAmtRate * 100).toFixed(1)}%`);
+assert(mashClubRate <= 0.30, `Random masher vs club too easy: ${(mashClubRate * 100).toFixed(1)}%`);
+assert(
+  readerClubRate >= 0.35 && readerClubRate <= 0.65,
+  `Tactical reader vs club out of [35%, 65%]: ${(readerClubRate * 100).toFixed(1)}%`
+);
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

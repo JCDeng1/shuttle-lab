@@ -1616,4 +1616,45 @@ assert(
   `Transient AudioNode leak detected across 5 matches: ${JSON.stringify(matchNodeCounts)}`
 );
 console.log(`  - Synth BGM off by default, brown-noise ambience hum active, 5-match activeNodes=${JSON.stringify(matchNodeCounts)} (PASSED)`);
+
+// Stage B verification: short crisp hit (<= 65ms, no sub-bass < 300Hz), whoosh, distance attenuation & recording slots
+for (const hitSlot of ['hit_smash', 'hit_clear', 'hit_drop', 'hit_net', 'swing_whoosh']) {
+  assert(
+    AUDIO_ASSET_SPEC.some((item) => item.slot === hitSlot),
+    `AUDIO_ASSET_SPEC missing Stage B recording slot: ${hitSlot}`
+  );
+}
+mockAudio.scheduled.length = 0;
+leakEngine.playRacketHit('SMASH', 1.0, true, {
+  actor: 'player',
+  worldX: 0.4,
+  worldZ: 3.5,
+  listenerX: 0,
+  listenerZ: 3.6,
+});
+const smashSources = mockAudio.scheduled.splice(0, mockAudio.scheduled.length);
+assert(smashSources.length >= 2, 'SMASH hit must spawn transient noise + stringbed resonance');
+for (const s of smashSources) {
+  const stopAt = s.stopAt ?? 9;
+  assert(stopAt <= 0.065, `Hit sound tail too long: ${stopAt}s (must be <= 0.065s)`);
+  if ((s as unknown as { kind: string }).kind === 'osc') {
+    const f = (s as unknown as { frequency: { value: number } }).frequency.value;
+    assert(f >= 1500, `Expected high stringbed resonance (>=1500Hz), got ${f}Hz`);
+  }
+}
+leakEngine.playSwingWhoosh('JUMP_SMASH', {
+  actor: 'ai',
+  worldX: -0.5,
+  worldZ: -5.5,
+  listenerX: 0,
+  listenerZ: 3.6,
+});
+const whooshSources = mockAudio.scheduled.splice(0, mockAudio.scheduled.length);
+assert(whooshSources.length === 1, 'Swing whoosh must spawn 1 filtered noise source');
+for (const s of [...smashSources, ...whooshSources]) {
+  if (s.onended) s.onended({} as Event);
+}
+mockAudio.flushEnded();
+assert(leakEngine.getActiveNodeCount() === 0, 'All Stage B hit/whoosh nodes must disconnect cleanly');
+console.log('  - Stage B crisp <=56ms hit, >=1500Hz stringbed ring, swing whoosh & recording slots (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

@@ -306,7 +306,17 @@ export class GameEngine {
     const lead = plan.zone === 'overhead' ? 0.26 : 0.2;
     if (plan.timeToImpact > lead) return;
     this.swing = { t: plan.timeToImpact, point: plan.point.clone() };
-    this.playerAnim.swingToContact(resolve(plan.point).animName, plan.timeToImpact, plan.point);
+    const previewShot = resolve(plan.point);
+    this.playerAnim.swingToContact(previewShot.animName, plan.timeToImpact, plan.point);
+    if (this.phase !== 'MENU_DEMO') {
+      this.sound.playSwingWhoosh(previewShot.shotType, {
+        actor: 'player',
+        worldX: plan.point.x,
+        worldZ: plan.point.z,
+        listenerX: this.playerPos.x,
+        listenerZ: this.playerPos.z,
+      });
+    }
   }
 
   public isTouchAutoFootwork(): boolean {
@@ -700,7 +710,13 @@ export class GameEngine {
     this.shuttle.launch(origin, vel, 'ai', shotType);
     this.shotCounter++;
     this.aiAnim.playAction(shotType === 'NET_SHOT' ? 'NET_LUNGE_FH' : 'OVERHEAD_CLEAR', undefined, origin);
-    this.sound.playRacketHit(shotType, 0.9, true, { actor: 'ai', worldX: origin.x });
+    this.sound.playRacketHit(shotType, 0.9, true, {
+      actor: 'ai',
+      worldX: origin.x,
+      worldZ: origin.z,
+      listenerX: this.playerPos.x,
+      listenerZ: this.playerPos.z,
+    });
     this.match.isFirstShotOfRally = false;
   }
 
@@ -734,7 +750,13 @@ export class GameEngine {
     this.shotCounter++;
     const anim = server === 'player' ? this.playerAnim : this.aiAnim;
     anim.playAction(resolved.animName, undefined, resolved.contactPoint);
-    this.sound.playRacketHit(resolved.shotType, 0.85, true, { actor: server, worldX: resolved.contactPoint.x });
+    this.sound.playRacketHit(resolved.shotType, 0.85, true, {
+      actor: server,
+      worldX: resolved.contactPoint.x,
+      worldZ: resolved.contactPoint.z,
+      listenerX: this.playerPos.x,
+      listenerZ: this.playerPos.z,
+    });
     if (isFlick && this.phase !== 'MENU_DEMO') {
       this.callbacks.onTelemetry?.({
         hitter: server,
@@ -786,6 +808,9 @@ export class GameEngine {
       this.sound.playRacketHit(resolved.shotType, resolved.powerFactor, resolved.timingGrade === 'PERFECT', {
         actor,
         worldX: resolved.contactPoint.x,
+        worldZ: resolved.contactPoint.z,
+        listenerX: this.playerPos.x,
+        listenerZ: this.playerPos.z,
       });
       this.arena.triggerImpactBurst(resolved.contactPoint, isSmash, this.cameraRig.camera);
       if (isSmash && hapticsOn) {
@@ -1855,6 +1880,15 @@ export class GameEngine {
     this.ai.windupTriggeredForShot = true;
     this.aiSwing = { t: plan.timeToImpact, point: plan.point.clone(), choice };
     this.aiAnim.swingToContact(preview.animName, plan.timeToImpact, plan.point);
+    if (this.phase !== 'MENU_DEMO') {
+      this.sound.playSwingWhoosh(preview.shotType, {
+        actor: 'ai',
+        worldX: plan.point.x,
+        worldZ: plan.point.z,
+        listenerX: this.playerPos.x,
+        listenerZ: this.playerPos.z,
+      });
+    }
   }
 
   public dispose(): void {

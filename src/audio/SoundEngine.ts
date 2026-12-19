@@ -23,10 +23,10 @@ export interface AudioAssetSpecItem {
 
 /** Optional user-supplied assets placed in public/audio/ and listed in public/audio/manifest.json */
 export const AUDIO_ASSET_SPEC: ReadonlyArray<AudioAssetSpecItem> = [
-  { slot: 'hit_smash', filenames: ['smash_1.mp3', 'smash_2.mp3', 'smash_3.mp3', 'smash_4.mp3'], durationSec: '0.32–0.50s', format: 'MP3 48kHz stereo', description: '重殺／跳殺／撲球（CC0 錄音＋自製場館殘響）' },
-  { slot: 'hit_clear', filenames: ['clear_1.mp3', 'clear_2.mp3', 'clear_3.mp3', 'clear_4.mp3'], durationSec: '0.32–0.50s', format: 'MP3 48kHz stereo', description: '高遠球／挑球／偷後場（CC0 錄音＋自製場館殘響）' },
-  { slot: 'hit_drive', filenames: ['drive_1.mp3', 'drive_2.mp3', 'drive_3.mp3', 'drive_4.mp3'], durationSec: '0.32–0.50s', format: 'MP3 48kHz stereo', description: '平抽球／推球（CC0 錄音＋自製場館殘響）' },
-  { slot: 'hit_drop', filenames: ['drop_1.mp3', 'drop_2.mp3', 'drop_3.mp3', 'drop_4.mp3'], durationSec: '0.32–0.50s', format: 'MP3 48kHz stereo', description: '劈吊／吊球／搓放網（CC0 錄音＋自製場館殘響）' },
+  { slot: 'hit_smash', filenames: ['smash_1.mp3', 'smash_2.mp3', 'smash_3.mp3', 'smash_4.mp3'], durationSec: '0.60s', format: 'MP3 48kHz mono', description: '重殺／跳殺／撲球（使用者本人球館錄製，-17 dB）' },
+  { slot: 'hit_clear', filenames: ['clear_1.mp3', 'clear_2.mp3', 'clear_3.mp3', 'clear_4.mp3'], durationSec: '0.48s', format: 'MP3 48kHz mono', description: '高遠球／挑球／偷後場（使用者本人球館錄製，-23 dB）' },
+  { slot: 'hit_drive', filenames: ['drive_1.mp3', 'drive_2.mp3', 'drive_3.mp3', 'drive_4.mp3'], durationSec: '0.26s', format: 'MP3 48kHz mono', description: '平抽球／推球（使用者本人球館錄製，-28 dB）' },
+  { slot: 'hit_drop', filenames: ['drop_1.mp3', 'drop_2.mp3', 'drop_3.mp3', 'drop_4.mp3'], durationSec: '0.22s', format: 'MP3 48kHz mono', description: '劈吊／吊球／搓放網（使用者本人球館錄製，-38 dB）' },
   { slot: 'swing_whoosh', filenames: ['swing_1.mp3', 'swing_2.mp3', 'swing_3.mp3', 'swing_4.mp3'], durationSec: '0.18–0.36s', format: 'MP3 48kHz stereo', description: '揮拍風切聲（CC0 錄音）' },
   { slot: 'floor', filenames: ['floor_1.mp3', 'floor_2.mp3', 'floor_3.mp3'], durationSec: '0.12–0.25s', format: 'MP3 48kHz mono', description: '羽球落地聲（Shuttle Lab 合成低沉悶響）' },
   { slot: 'hit_net', filenames: ['hit_net_1.ogg', 'hit_net_2.ogg'], durationSec: '0.04–0.09s', format: 'OGG/MP3 48kHz mono', description: '可選：獨立網前輕觸音（無檔時沿用 drop）' },
@@ -670,8 +670,7 @@ export class SoundEngine {
     if (sample) {
       const recPitch = 0.97 + Math.random() * 0.06; // +/- 3%
       const recVol = 0.90 + Math.random() * 0.20; // +/- 10%
-      const netSoftTrim = isNet ? 0.72 : 1.0; // Net touches share drop files -> keep slightly softer
-      const sweetBoost = isSweetSpot ? 1.08 : 0.92; // Preserve pre-baked tier loudness across smash/clear/drive/drop
+      const netSoftTrim = isNet ? 0.65 : 1.0; // Net touches share drop files -> keep even softer
 
       const src = this.ctx.createBufferSource();
       src.buffer = sample;
@@ -680,7 +679,7 @@ export class SoundEngine {
       const chain: AudioNode[] = [];
       let tail: AudioNode = src;
 
-      // Express sweet-spot crisply via subtle high-shelf brightness (NO descending chirp!)
+      // Express sweet-spot crisply via subtle high-shelf brightness ONLY (preserve baked -17/-23/-28/-38 dB tiers!)
       if (isSweetSpot && !isOpponent) {
         const shelf = this.ctx.createBiquadFilter();
         shelf.type = 'highshelf';
@@ -692,7 +691,7 @@ export class SoundEngine {
       }
 
       const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(netSoftTrim * sweetBoost * recVol, now);
+      gain.gain.setValueAtTime(netSoftTrim * recVol, now);
       tail.connect(gain);
       chain.push(gain);
 

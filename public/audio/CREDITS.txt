@@ -1,14 +1,9 @@
-SHUTTLE LAB 音效來源（全部為 CC0 1.0 公眾領域，可自由使用、修改、商用，不需標註）
+SHUTTLE LAB 音效來源
 剪輯、分類、等化與音量調整：Shuttle Lab
 
-- 擊球聲（smash / clear / drive / drop）：
-  * "University indoor gymnasium ambient at friday (badminton)" by lastraindrop — https://freesound.org/people/lastraindrop/sounds/734893/
-  * "Badminton.wav" by PerMagnusLindborg — https://freesound.org/people/PerMagnusLindborg/sounds/324244/
-  * "Badminton hit.WAV" by 14FPanskaBubik_Lukas — https://freesound.org/people/14FPanskaBubik_Lukas/sounds/418533/
-- 揮拍風切聲（swing）：
+- 擊球聲（smash / clear / drive / drop）：使用者本人於球館錄製
+- 揮拍風切聲（swing，CC0 1.0）：
   * "BADMINTON SWISH.WAV" by Blodeson — https://freesound.org/people/Blodeson/sounds/651857/
-
-說明：擊球聲取自上述錄音的擊球瞬間（約 50ms），再加上自製的合成場館殘響和低頻厚度。落地聲（floor_*）和球鞋摩擦聲（shoe_*）是 Shuttle Lab 自己合成的，不是錄音。
-
-- 觀眾歡呼（crowd_cheer_*）：mglennsound — https://freesound.org/s/678541/ 、 https://freesound.org/s/678543/ 、 https://freesound.org/s/678546/ ；ElevatorFan2020 — https://freesound.org/s/859009/
-- 觀眾惋惜（crowd_ohh_*）：ShangusBurger — https://freesound.org/s/764106/ 、 https://freesound.org/s/763997/ ；Crowd Ouch.wav — https://freesound.org/s/324897/
+- 落地聲（floor_*）與球鞋摩擦聲（shoe_*）：Shuttle Lab 自己合成
+- 觀眾歡呼（crowd_cheer_*，CC0 1.0）：mglennsound — https://freesound.org/s/678541/ 、 https://freesound.org/s/678543/ 、 https://freesound.org/s/678546/ ；ElevatorFan2020 — https://freesound.org/s/859009/
+- 觀眾惋惜（crowd_ohh_*，CC0 1.0）：ShangusBurger — https://freesound.org/s/764106/ 、 https://freesound.org/s/763997/ ；Crowd Ouch.wav — https://freesound.org/s/324897/

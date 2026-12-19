@@ -1997,8 +1997,13 @@ const jsApex = sampleClip('JUMP_SMASH', 0.50, clonePose(READY_POSE));
 assert(sjApex.pelvisOffset.y >= 0.34, `SMASH_JUMP apex must be airborne >= 0.34m, got ${sjApex.pelvisOffset.y.toFixed(2)}m`);
 assert(jsApex.pelvisOffset.y >= 0.54, `JUMP_SMASH apex must be airborne >= 0.54m, got ${jsApex.pelvisOffset.y.toFixed(2)}m`);
 
-// Crowd credits & removal of synthetic score whoosh ("咻") and sawtooth shout
+// Crowd credits & user court hit credits + removal of synthetic score whoosh ("咻") and sawtooth shout
 const creditsTxt = fs.readFileSync(creditsPath, 'utf8');
+assert(creditsTxt.includes('使用者本人於球館錄製'), 'CREDITS.txt must credit user court recordings');
+for (const oldAuthor of ['lastraindrop', 'PerMagnusLindborg', '14FPanskaBubik_Lukas']) {
+  assert(!creditsTxt.includes(oldAuthor), `CREDITS.txt should remove unused Freesound hit author: ${oldAuthor}`);
+}
+assert(!sndSource.includes('sweetBoost'), 'Recorded hit path must not apply sweetBoost volume flattening');
 for (const creditToken of ['mglennsound', 'ElevatorFan2020', 'ShangusBurger', '324897']) {
   assert(creditsTxt.includes(creditToken), `CREDITS.txt missing crowd credit: ${creditToken}`);
 }

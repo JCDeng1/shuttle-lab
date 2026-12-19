@@ -24,7 +24,7 @@ import {
   CommentaryEvent,
   selectChineseVoiceIndex,
 } from '../src/audio/CommentaryEngine';
-import { ActionAnimName } from '../src/character/BiomechPoses';
+import { ActionAnimName, clonePose, READY_POSE, sampleClip } from '../src/character/BiomechPoses';
 import { HumanRig, PLAYER_THEME, AI_THEME } from '../src/character/HumanRig';
 import { CharacterAnimator } from '../src/character/CharacterAnimator';
 
@@ -1211,6 +1211,7 @@ function measureContactDistances(side: 'player' | 'ai'): { mean: number; max: nu
   const cases: Array<{ name: ActionAnimName; hit: THREE.Vector3; lead: number }> = [
     { name: 'OVERHEAD_CLEAR', hit: new THREE.Vector3(0.35, 2.15, side === 'player' ? 4.2 : -4.2), lead: 0.26 },
     { name: 'OVERHEAD_DROP', hit: new THREE.Vector3(-0.20, 2.10, side === 'player' ? 4.4 : -4.4), lead: 0.26 },
+    { name: 'SMASH_JUMP', hit: new THREE.Vector3(0.28, 2.35, side === 'player' ? 3.9 : -3.9), lead: 0.30 },
     { name: 'JUMP_SMASH', hit: new THREE.Vector3(0.25, 2.45, side === 'player' ? 3.8 : -3.8), lead: 0.26 },
     { name: 'AROUND_THE_HEAD', hit: new THREE.Vector3(-0.35, 2.05, side === 'player' ? 4.5 : -4.5), lead: 0.26 },
     { name: 'BACKHAND_OVERHEAD', hit: new THREE.Vector3(-0.75, 1.95, side === 'player' ? 4.6 : -4.6), lead: 0.26 },
@@ -1917,5 +1918,42 @@ assert(
 const legacyCommSave = new SaveManager().load();
 assert(legacyCommSave.settings.commentaryEnabled === true, 'Default commentaryEnabled must be true');
 assert(legacyCommSave.settings.commentaryVolume === 0.85, 'Default commentaryVolume must be 0.85');
-console.log(`  - ${manifestTotalFiles} files (${(manifestTotalBytes / 1024).toFixed(1)} KB), dry bus, constant-pitch floor thud, 13 commentary events & zh-TW priority (PASSED)`);
+
+// v3 checks: no shoe sine chirp + jumping regular smash & jump-smash apex height
+const shoeFnStart = sndSource.indexOf('public playShoeSqueak(');
+const shoeFnEnd = sndSource.indexOf('public playHawkEyeChime(');
+const shoeFnSlice = sndSource.slice(shoeFnStart, shoeFnEnd);
+assert(!shoeFnSlice.includes('1950') && !shoeFnSlice.includes('createOscillator'), 'Shoe squeak fallback must NOT use a sine bird-chirp oscillator');
+mockAudio.scheduled.length = 0;
+leakEngine.playShoeSqueak(0.8, 0.2, false);
+const shoeNodes = mockAudio.scheduled.splice(0, mockAudio.scheduled.length);
+assert(shoeNodes.length === 1, 'Shoe scuff fallback must spawn 1 noise source');
+for (const s of shoeNodes) {
+  assert((s as unknown as { kind: string }).kind !== 'osc', 'Shoe scuff fallback must spawn 0 oscillators');
+  assert((s.stopAt ?? 9) <= 0.06, `Shoe scuff tail too long: ${s.stopAt}`);
+  if (s.onended) s.onended({} as Event);
+}
+mockAudio.flushEnded();
+assert(leakEngine.getActiveNodeCount() === 0, 'Shoe scuff nodes must disconnect cleanly');
+
+const smashCheck = ShotSystem.resolveShot({
+  actor: 'player',
+  actorPos: new THREE.Vector3(0, 0, 3.8),
+  shuttlePos: new THREE.Vector3(0.3, 2.35, 3.7),
+  shuttleVel: new THREE.Vector3(0, -1, 5),
+  intent: 'attack',
+  jumpSmashRequested: false,
+  aimTargetX: 0,
+  aimTargetZ: -0.2,
+  stamina: 95,
+  stats: DEFAULT_PLAYER_STATS,
+  physics: testPhys,
+});
+assert(smashCheck.shotType === 'SMASH' && smashCheck.animName === 'SMASH_JUMP', `Regular SMASH must jump via SMASH_JUMP, got ${smashCheck.shotType}/${smashCheck.animName}`);
+const sjApex = sampleClip('SMASH_JUMP', 0.50, clonePose(READY_POSE));
+const jsApex = sampleClip('JUMP_SMASH', 0.50, clonePose(READY_POSE));
+assert(sjApex.pelvisOffset.y >= 0.34, `SMASH_JUMP apex must be airborne >= 0.34m, got ${sjApex.pelvisOffset.y.toFixed(2)}m`);
+assert(jsApex.pelvisOffset.y >= 0.54, `JUMP_SMASH apex must be airborne >= 0.54m, got ${jsApex.pelvisOffset.y.toFixed(2)}m`);
+
+console.log(`  - ${manifestTotalFiles} files (${(manifestTotalBytes / 1024).toFixed(1)} KB), dry bus, constant-pitch floor thud, no shoe chirp, SMASH_JUMP apex=${sjApex.pelvisOffset.y.toFixed(2)}m & 13 commentary events (PASSED)`);
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

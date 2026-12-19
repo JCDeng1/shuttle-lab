@@ -860,38 +860,45 @@ export class SoundEngine {
     if (this.ctx.state === 'suspended') return;
     const now = this.ctx.currentTime;
     const scale = isOpponent ? 0.55 : 1.0;
+    const dryBus = this.hitsDryBus ?? this.footstepsBus;
 
     const sample = this.pickVariant('footstep');
     if (sample) {
+      const recPitch = 0.97 + Math.random() * 0.06; // +/- 3%
+      const recVol = 0.90 + Math.random() * 0.20; // +/- 10%
       const src = this.ctx.createBufferSource();
       src.buffer = sample;
-      src.playbackRate.value = this.pitchJitter();
+      src.playbackRate.value = recPitch;
       const g = this.ctx.createGain();
-      g.gain.value = 0.25 * intensity * scale;
+      g.gain.setValueAtTime(0.24 * intensity * scale * recVol, now);
       src.connect(g);
-      const routed = this.connectRouted(g, this.footstepsBus, worldX, isOpponent);
+      const routed = this.connectRouted(g, dryBus, worldX, isOpponent);
       this.trackNodes(src, [g, ...routed]);
       src.start(now);
       return;
     }
 
-    const osc = this.ctx.createOscillator();
-    osc.type = 'sine';
-    const startF = (1950 + Math.random() * 450) * this.pitchJitter();
-    osc.frequency.setValueAtTime(startF, now);
-    osc.frequency.exponentialRampToValueAtTime(startF * 1.24, now + 0.045);
-    osc.frequency.exponentialRampToValueAtTime(startF * 0.92, now + 0.09);
+    // Subtle filtered-noise court scuff fallback (NO sine chirp / bird-call sweep!)
+    const noiseBuf = this.crispNoiseBuffer ?? this.noiseBuffer;
+    if (!noiseBuf) return;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = noiseBuf;
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2600, now);
+    bp.Q.setValueAtTime(1.6, now);
 
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.045 * intensity * scale, now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    gain.gain.setValueAtTime(0.022 * intensity * scale, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
 
-    osc.connect(gain);
-    const routed = this.connectRouted(gain, this.footstepsBus, worldX, isOpponent);
-    this.trackNodes(osc, [gain, ...routed]);
-    osc.start(now);
-    osc.stop(now + 0.10);
+    noise.connect(bp);
+    bp.connect(gain);
+    const routed = this.connectRouted(gain, dryBus, worldX, isOpponent);
+    this.trackNodes(noise, [bp, gain, ...routed]);
+    noise.start(now);
+    noise.stop(now + 0.052);
   }
 
   public playHawkEyeChime(isIn: boolean): void {

@@ -358,7 +358,7 @@ export class GameEngine {
       return;
     }
 
-    const lead = plan.zone === 'overhead' ? 0.26 : 0.2;
+    const lead = plan.zone === 'overhead' ? (pre.intent === 'attack' ? 0.32 : 0.26) : 0.20;
     if (plan.timeToImpact > lead) return;
     this.swing = { t: plan.timeToImpact, point: plan.point.clone() };
     const previewShot = resolve(plan.point);
@@ -873,7 +873,7 @@ export class GameEngine {
     // If player already pre-wound into the swing (between 0.20 and 0.48), keep natural momentum smoothly.
     const alreadyWinding = anim.getCurrentAction() === resolved.animName && anim.getActionNormTime() >= 0.18 && anim.getActionNormTime() <= 0.48;
     if (!alreadyWinding && !anim.isSwingingToContact()) {
-      const entryNorm = resolved.shotType === 'JUMP_SMASH' ? 0.14 : 0.22;
+      const entryNorm = resolved.animName === 'JUMP_SMASH' || resolved.animName === 'SMASH_JUMP' ? 0.14 : 0.22;
       anim.playAction(resolved.animName, undefined, resolved.contactPoint, entryNorm);
     }
 
@@ -2074,7 +2074,7 @@ export class GameEngine {
       }
     }
 
-    const lead = plan.zone === 'overhead' ? 0.26 : 0.20;
+    const lead = plan.zone === 'overhead' ? 0.32 : 0.20;
     if (plan.timeToImpact > lead || !plan.reachable) return;
 
     const choice = this.ai.chooseTacticalShot({

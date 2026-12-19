@@ -441,10 +441,10 @@ export class ShotSystem {
           (shuttleHeight < 2.02 && distToNet > 3.2)
         ) {
           shotType = 'STICK_SMASH';
-          animName = isBackhandSide ? 'AROUND_THE_HEAD' : 'OVERHEAD_DROP';
+          animName = isBackhandSide ? 'AROUND_THE_HEAD' : 'SMASH_JUMP';
         } else {
           shotType = 'SMASH';
-          animName = 'OVERHEAD_CLEAR';
+          animName = 'SMASH_JUMP';
         }
       } else if (shuttleHeight >= 1.05) {
         shotType = 'DRIVE';

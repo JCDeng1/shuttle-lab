@@ -5,6 +5,7 @@ export type ActionAnimName =
   | 'SPLIT_STEP'
   | 'OVERHEAD_CLEAR'
   | 'OVERHEAD_DROP'
+  | 'SMASH_JUMP'
   | 'JUMP_SMASH'
   | 'AROUND_THE_HEAD'
   | 'BACKHAND_OVERHEAD'
@@ -350,6 +351,102 @@ const OVERHEAD_DROP_KEYFRAMES: Keyframe[] = [
       [-0.19, 0, 0.05],
       [0.19, 0, -0.10],
       { trail: 0.15 }
+    ),
+  },
+  { t: 1.0, pose: READY_POSE },
+];
+
+// Standard Overhead Smash Jump (+0.38m athletic hop + scissor kick for every regular smash)
+const SMASH_JUMP_KEYFRAMES: Keyframe[] = [
+  { t: 0.0, pose: READY_POSE },
+  {
+    t: 0.16,
+    pose: p(
+      [0, -0.20, 0.05],
+      [0, -56, 0],
+      [-18, -14, -4],
+      [-10, -10, -4],
+      [36, 28, 48],
+      94,
+      -44,
+      [-10, 0, 10],
+      [62, 12, -30],
+      68,
+      [-0.22, 0, -0.14],
+      [0.22, 0, 0.18],
+      { footLYawDeg: -22, footRYawDeg: -48 }
+    ),
+  },
+  {
+    t: 0.34,
+    pose: p(
+      [0, 0.30, 0],
+      [0, -64, 0],
+      [14, -24, -10],
+      [16, -20, -10],
+      [82, 92, 90],
+      108,
+      -84,
+      [-22, 0, 18],
+      [104, 16, -32],
+      46,
+      [-0.20, 0.26, -0.06],
+      [0.20, 0.22, 0.14],
+      { footLPitchDeg: -24, footRPitchDeg: -28, trail: 0.45 }
+    ),
+  },
+  {
+    t: 0.50,
+    pose: p(
+      [0, 0.38, -0.05],
+      [0, -4, 0],
+      [-14, 18, -11],
+      [-16, 20, -8],
+      [142, -20, 20],
+      14,
+      84,
+      [-26, 0, -10],
+      [14, 22, -38],
+      94,
+      [-0.18, 0.28, -0.32],
+      [0.21, 0.30, 0.34],
+      { footLPitchDeg: -10, footRPitchDeg: -36, trail: 1.0 }
+    ),
+  },
+  {
+    t: 0.74,
+    pose: p(
+      [0, -0.15, -0.14],
+      [0, 36, 0],
+      [-22, 26, 7],
+      [-14, 20, 5],
+      [34, -48, -22],
+      60,
+      90,
+      [-10, 0, -12],
+      [16, 22, -32],
+      80,
+      [-0.21, 0, -0.24],
+      [0.21, 0.04, 0.26],
+      { footRPitchDeg: -22, trail: 0.32 }
+    ),
+  },
+  {
+    t: 0.88,
+    pose: p(
+      [0, -0.14, -0.07],
+      [0, 14, 0],
+      [-16, 8, 2],
+      [-10, 6, 1],
+      [32, -16, 14],
+      78,
+      10,
+      [0, 0, -8],
+      [26, 16, -26],
+      82,
+      [-0.22, 0, -0.06],
+      [0.22, 0, 0.08],
+      { trail: 0.06 }
     ),
   },
   { t: 1.0, pose: READY_POSE },
@@ -1109,6 +1206,7 @@ export const ACTION_CLIP_MAP: Record<ActionAnimName, { duration: number; impactT
   SPLIT_STEP: { duration: 0.20, keyframes: SPLIT_STEP_KEYFRAMES },
   OVERHEAD_CLEAR: { duration: 0.54, keyframes: OVERHEAD_CLEAR_KEYFRAMES },
   OVERHEAD_DROP: { duration: 0.52, keyframes: OVERHEAD_DROP_KEYFRAMES },
+  SMASH_JUMP: { duration: 0.58, impactT: 0.50, keyframes: SMASH_JUMP_KEYFRAMES },
   JUMP_SMASH: { duration: 0.68, keyframes: JUMP_SMASH_KEYFRAMES },
   AROUND_THE_HEAD: { duration: 0.56, keyframes: AROUND_THE_HEAD_KEYFRAMES },
   BACKHAND_OVERHEAD: { duration: 0.58, keyframes: BACKHAND_OVERHEAD_KEYFRAMES },

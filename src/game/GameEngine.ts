@@ -118,6 +118,7 @@ export class GameEngine {
   private minimapPreviewCache: ShotLandingPreview[] = [];
   private lastAutoSplitShotId = -1;
   private lastPlayerHitPos = new THREE.Vector3(0, 0, 3.3);
+  private tmpHeadPos = new THREE.Vector3();
   private lastPlayerShotType: ShotType = 'SERVE_LOW';
   private rallyHadDivingSave = false;
   private rallyHadNetClip = false;
@@ -1658,7 +1659,11 @@ export class GameEngine {
       this.hitStopTimer -= rawDt;
       this.arena.updateEffects(rawDt);
       const jumpOffset = Math.max(0, this.playerRig.pelvis.position.y - this.playerRig.hipOffsetY);
-      this.cameraRig.update(rawDt, this.playerPos, this.shuttle.pos, false, jumpOffset);
+      this.playerRig.root.updateMatrixWorld(true);
+      this.cameraRig.update(rawDt, this.playerPos, this.shuttle.pos, false, jumpOffset, this.playerRig.getHeadWorldPos(this.tmpHeadPos));
+      if (this.playerRig.isFirstPersonMode()) {
+        this.playerRig.enforceFirstPersonArmsInFront(this.cameraRig.camera);
+      }
       this.arena.render(this.cameraRig.camera);
       return;
     }
@@ -1786,6 +1791,7 @@ export class GameEngine {
       : (this.match.mode === 'tutorial' && this.tutorialStep === 3 && this.tutorialStage === 'WAIT_ACTION'
           ? (this.shuttle.pos.z >= -0.8 ? rawDt * 0.34 : rawDt * 0.85)
           : simDt);
+    this.playerRig.resetArmBasePositions();
     this.playerAnim.update(simPoseDt, this.playerVel);
     this.aiAnim.update(simPoseDt, this.aiVel);
 
@@ -1827,13 +1833,18 @@ export class GameEngine {
     }
 
     const jumpOffset = Math.max(0, this.playerRig.pelvis.position.y - this.playerRig.hipOffsetY);
+    this.playerRig.root.updateMatrixWorld(true);
     this.cameraRig.update(
       rawDt,
       this.playerPos,
       this.shuttle.pos,
       this.phase === 'MENU_DEMO',
-      jumpOffset
+      jumpOffset,
+      this.playerRig.getHeadWorldPos(this.tmpHeadPos)
     );
+    if (this.playerRig.isFirstPersonMode()) {
+      this.playerRig.enforceFirstPersonArmsInFront(this.cameraRig.camera);
+    }
     this.arena.render(this.cameraRig.camera);
 
     // Throttled HUD updates (~20Hz)

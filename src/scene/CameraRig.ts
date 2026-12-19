@@ -18,6 +18,15 @@ export class CameraRig {
   private currentLook = new THREE.Vector3(0, 1.1, 0.2);
   private shakeIntensity = 0;
 
+  // First-person head-tracking & critically damped angular smoothing state
+  private fpInitialized = false;
+  private fpYaw = 0;
+  private fpPitch = 0;
+  private fpYawVel = 0;
+  private fpPitchVel = 0;
+  private fpFovBoost = 0;
+  private fpPrevQuat = new THREE.Quaternion();
+
   // Hawk-Eye suspenseful slow-zoom override (wide hold -> ease-in-out macro zoom)
   private hawkEyeActive = false;
   private hawkEyeTarget = new THREE.Vector3();
@@ -74,6 +83,7 @@ export class CameraRig {
   public stopHawkEyeFocus(): void {
     this.hawkEyeActive = false;
     this.hawkEyeElapsed = 0;
+    this.fpInitialized = false;
   }
 
   public isHawkEyeActive(): boolean {
@@ -100,9 +110,11 @@ export class CameraRig {
     playerPos: THREE.Vector3,
     shuttlePos: THREE.Vector3,
     isTitleDemo = false,
-    jumpOffset = 0
+    jumpOffset = 0,
+    headWorldPos?: THREE.Vector3
   ): void {
     if (this.hawkEyeActive) {
+      this.fpInitialized = false;
       this.setNear(0.15);
       this.hawkEyeElapsed += dt;
       const ease = this.getHawkEyeZoomProgress();
@@ -115,6 +127,7 @@ export class CameraRig {
     }
 
     if (this.orbitMode) {
+      this.fpInitialized = false;
       this.setNear(0.15);
       this.orbitTarget.lerp(new THREE.Vector3(playerPos.x, 1.05, playerPos.z), 1 - Math.exp(-10 * dt));
       const cosE = Math.cos(this.orbitElevation);
@@ -131,10 +144,11 @@ export class CameraRig {
     }
 
     if (this.preset === 'first_person' && !isTitleDemo) {
-      this.updateFirstPerson(dt, playerPos, shuttlePos, jumpOffset);
+      this.updateFirstPerson(dt, playerPos, shuttlePos, jumpOffset, headWorldPos);
       return;
     }
 
+    this.fpInitialized = false;
     this.setNear(0.15);
 
     if (this.preset === 'immersive' && !isTitleDemo) {
@@ -254,81 +268,162 @@ export class CameraRig {
     this.camera.lookAt(this.currentLook);
   }
 
-  /** First-person eye view showing own hands/racket and keeping the shuttle framed at all heights. */
+  private static smoothDamp(
+    current: number,
+    target: number,
+    velRef: { v: number },
+    smoothTime: number,
+    maxSpeed: number,
+    dt: number
+  ): number {
+    const safeDt = Math.max(1e-4, dt);
+    const st = Math.max(1e-4, smoothTime);
+    const omega = 2 / st;
+    const x = omega * safeDt;
+    const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+    let change = current - target;
+    const maxChange = maxSpeed * st;
+    change = THREE.MathUtils.clamp(change, -maxChange, maxChange);
+    const clampedTarget = current - change;
+    const temp = (velRef.v + omega * change) * safeDt;
+    velRef.v = (velRef.v - omega * temp) * exp;
+    let output = clampedTarget + (change + temp) * exp;
+    if ((target - current > 0) === (output > target)) {
+      output = target;
+      velRef.v = 0;
+    }
+    return output;
+  }
+
+  /** First-person eye view tracking the real head bone with critically damped, rate-limited rotation. */
   private updateFirstPerson(
     dt: number,
     playerPos: THREE.Vector3,
     shuttlePos: THREE.Vector3,
-    jumpOffset: number
+    jumpOffset: number,
+    headWorldPos?: THREE.Vector3
   ): void {
+    const safeDt = Math.max(1e-4, Math.min(dt, 0.1));
     const portrait = this.camera.aspect < 1;
-    this.setFov(portrait ? 84 : 74);
+    const baseFov = portrait ? 84 : 74;
     this.setNear(0.05);
 
-    const eyeY = 1.54 + Math.max(0, jumpOffset);
-    // Smoothly pull back only as the shuttle arcs overhead (no hard threshold snap)
-    const highBlend = THREE.MathUtils.smoothstep(shuttlePos.y, 2.0, 3.8);
-    const overheadPull =
-      highBlend * THREE.MathUtils.clamp((shuttlePos.z - (playerPos.z - 0.6)) * 0.55, 0, 0.55);
-    const desiredPos = new THREE.Vector3(playerPos.x, eyeY, playerPos.z - 0.12 + overheadPull);
+    // 1. Track real head bone world position + 0.08m forward eye offset with very short smoothing (tau = 0.032s)
+    const headPos = headWorldPos
+      ? headWorldPos.clone()
+      : new THREE.Vector3(playerPos.x, 1.54 + Math.max(0, jumpOffset), playerPos.z);
+    const yawForOffset = this.fpInitialized ? this.fpYaw : 0;
+    const fwdHoriz = new THREE.Vector3(Math.sin(yawForOffset), 0, -Math.cos(yawForOffset));
+    const targetEye = headPos.clone().addScaledVector(fwdHoriz, 0.08);
 
+    if (!this.fpInitialized) {
+      this.currentPos.copy(targetEye);
+    } else {
+      const posAlpha = 1 - Math.exp(-safeDt / 0.032);
+      this.currentPos.lerp(targetEye, posAlpha);
+      const offsetFromTarget = this.currentPos.clone().sub(targetEye);
+      if (offsetFromTarget.length() > 0.045) {
+        offsetFromTarget.setLength(0.045);
+        this.currentPos.copy(targetEye).add(offsetFromTarget);
+      }
+    }
+
+    // 2. Compute smooth target yaw/pitch toward court & shuttle (early turn as shuttle climbs or goes wide)
     const restX = playerPos.x * 0.45 + shuttlePos.x * 0.25;
     const restY = 1.32;
     const restZ = -2.6;
-    const pitchRest = Math.atan2(restY - desiredPos.y, desiredPos.z - restZ);
-    const yawRest = Math.atan2(restX - desiredPos.x, desiredPos.z - restZ);
+    const pitchRest = Math.atan2(restY - targetEye.y, Math.max(0.6, targetEye.z - restZ));
+    const yawRest = Math.atan2(restX - targetEye.x, Math.max(0.6, targetEye.z - restZ));
 
-    const dx = shuttlePos.x - desiredPos.x;
-    const dy = shuttlePos.y - desiredPos.y;
-    const dz = Math.max(0.45, desiredPos.z - shuttlePos.z);
-    const pitchShuttle = Math.atan2(dy, Math.hypot(dx, dz));
-    const yawShuttle = Math.atan2(dx, dz);
+    const dx = shuttlePos.x - targetEye.x;
+    const dy = shuttlePos.y - targetEye.y;
+    const rawDz = targetEye.z - shuttlePos.z;
+    const dzHoriz = Math.max(0.28, rawDz);
+    const pitchShuttle = Math.atan2(dy, Math.hypot(dx, dzHoriz));
+    const yawShuttle = Math.atan2(dx, Math.max(0.65, rawDz));
 
-    const halfV = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const halfV = THREE.MathUtils.degToRad((baseFov + this.fpFovBoost) / 2);
     const halfH = Math.atan(Math.tan(halfV) * this.camera.aspect);
 
-    const highLift = THREE.MathUtils.smoothstep(shuttlePos.y, 1.9, 5.2);
-    let pitch = THREE.MathUtils.lerp(pitchRest, pitchShuttle, 0.35 + highLift * 0.55);
-    pitch = THREE.MathUtils.clamp(pitch, pitchShuttle - halfV * 0.62, pitchShuttle + halfV * 0.62);
-    pitch = THREE.MathUtils.clamp(pitch, -0.45, 1.36);
+    const highLift = THREE.MathUtils.smoothstep(shuttlePos.y, 1.8, 4.8);
+    let desiredPitch = THREE.MathUtils.lerp(pitchRest, pitchShuttle, 0.42 + highLift * 0.50);
+    desiredPitch = THREE.MathUtils.clamp(desiredPitch, pitchShuttle - halfV * 0.58, pitchShuttle + halfV * 0.58);
+    desiredPitch = THREE.MathUtils.clamp(desiredPitch, -0.45, 1.38);
 
-    let yaw = THREE.MathUtils.lerp(yawRest, yawShuttle, 0.4 + highLift * 0.35);
-    yaw = THREE.MathUtils.clamp(yaw, yawShuttle - halfH * 0.62, yawShuttle + halfH * 0.62);
+    let desiredYaw = THREE.MathUtils.lerp(yawRest, yawShuttle, 0.45 + highLift * 0.30);
+    desiredYaw = THREE.MathUtils.clamp(desiredYaw, yawShuttle - halfH * 0.58, yawShuttle + halfH * 0.58);
+    desiredYaw = THREE.MathUtils.clamp(desiredYaw, -0.95, 0.95);
 
-    const D = 8;
-    const desiredLook = new THREE.Vector3(
-      desiredPos.x + Math.sin(yaw) * Math.cos(pitch) * D,
-      desiredPos.y + Math.sin(pitch) * D,
-      desiredPos.z - Math.cos(yaw) * Math.cos(pitch) * D
-    );
+    const buildQuatFromYawPitch = (yaw: number, pitch: number, pos: THREE.Vector3): THREE.Quaternion => {
+      const lookDir = new THREE.Vector3(
+        Math.sin(yaw) * Math.cos(pitch),
+        Math.sin(pitch),
+        -Math.cos(yaw) * Math.cos(pitch)
+      );
+      const m = new THREE.Matrix4().lookAt(pos, pos.clone().add(lookDir), THREE.Object3D.DEFAULT_UP);
+      return new THREE.Quaternion().setFromRotationMatrix(m);
+    };
 
-    this.currentPos.lerp(desiredPos, 1 - Math.exp(-18 * dt));
-    this.currentLook.lerp(desiredLook, 1 - Math.exp(-15 * dt));
+    if (!this.fpInitialized) {
+      this.fpYaw = desiredYaw;
+      this.fpPitch = desiredPitch;
+      this.fpYawVel = 0;
+      this.fpPitchVel = 0;
+      this.fpFovBoost = 0;
+      this.fpPrevQuat.copy(buildQuatFromYawPitch(this.fpYaw, this.fpPitch, this.currentPos));
+      this.fpInitialized = true;
+    } else {
+      const maxAngSpeed = THREE.MathUtils.degToRad(165);
+      const yVelRef = { v: this.fpYawVel };
+      const pVelRef = { v: this.fpPitchVel };
+      this.fpYaw = CameraRig.smoothDamp(this.fpYaw, desiredYaw, yVelRef, 0.12, maxAngSpeed, safeDt);
+      this.fpPitch = CameraRig.smoothDamp(this.fpPitch, desiredPitch, pVelRef, 0.12, maxAngSpeed, safeDt);
+      this.fpYawVel = yVelRef.v;
+      this.fpPitchVel = pVelRef.v;
+    }
 
-    this.camera.position.copy(this.currentPos);
+    // Apply tiny clamped shake within head radius
+    const renderPos = this.currentPos.clone();
     if (this.shakeIntensity > 0.002) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shakeIntensity * 0.35;
-      this.camera.position.y += (Math.random() - 0.5) * this.shakeIntensity * 0.35;
-      this.shakeIntensity *= Math.exp(-16 * dt);
+      const amp = Math.min(0.012, this.shakeIntensity * 0.18);
+      renderPos.x += (Math.random() - 0.5) * amp;
+      renderPos.y += (Math.random() - 0.5) * amp;
+      this.shakeIntensity *= Math.exp(-16 * safeDt);
     } else {
       this.shakeIntensity = 0;
     }
 
-    this.camera.lookAt(this.currentLook);
+    let finalQuat = buildQuatFromYawPitch(this.fpYaw, this.fpPitch, renderPos);
+
+    // Hard 3D angular speed cap (~168 deg/s) prevents any single-frame camera whip
+    const maxStep = Math.min(THREE.MathUtils.degToRad(168) * safeDt, THREE.MathUtils.degToRad(6.5));
+    const stepAngle = this.fpPrevQuat.angleTo(finalQuat);
+    if (stepAngle > maxStep && stepAngle > 1e-6) {
+      finalQuat = this.fpPrevQuat.clone().slerp(finalQuat, maxStep / stepAngle);
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(finalQuat).normalize();
+      this.fpPitch = Math.asin(THREE.MathUtils.clamp(fwd.y, -0.999, 0.999));
+      this.fpYaw = Math.atan2(fwd.x, -fwd.z);
+      this.fpYawVel *= 0.5;
+      this.fpPitchVel *= 0.5;
+    }
+
+    this.camera.position.copy(renderPos);
+    this.camera.quaternion.copy(finalQuat);
+    this.fpPrevQuat.copy(finalQuat);
+    this.currentLook.copy(renderPos).add(new THREE.Vector3(0, 0, -8).applyQuaternion(finalQuat));
     this.camera.updateMatrixWorld(true);
 
-    // Progressive frustum guard: gently pulls look target so shuttle stays framed without snapping
+    // 3. Soft dynamic FOV boost (max +6 deg) instead of hard-pulling camera rotation when shuttle nears frame edge
     const ndc = shuttlePos.clone().project(this.camera);
     const maxEdge = Math.max(Math.abs(ndc.x), Math.abs(ndc.y));
-    if (ndc.z > 0.99 || ndc.z < -1 || maxEdge > 0.84) {
-      const guardAlpha =
-        ndc.z > 0.99 || ndc.z < -1
-          ? 0.92
-          : THREE.MathUtils.clamp((maxEdge - 0.84) * 6.5, 0.18, 0.92);
-      this.currentLook.lerp(shuttlePos, guardAlpha);
-      this.camera.lookAt(this.currentLook);
-      this.camera.updateMatrixWorld(true);
-    }
+    const desiredBoost =
+      ndc.z < -1 || ndc.z > 1
+        ? 6
+        : maxEdge > 0.70
+          ? THREE.MathUtils.clamp((maxEdge - 0.70) * 24, 0, 6)
+          : 0;
+    this.fpFovBoost = THREE.MathUtils.lerp(this.fpFovBoost, desiredBoost, 1 - Math.exp(-8 * safeDt));
+    this.setFov(baseFov + this.fpFovBoost);
   }
 
   private setFov(fov: number): void {

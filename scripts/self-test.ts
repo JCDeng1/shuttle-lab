@@ -1691,18 +1691,51 @@ fpRigStable.root.traverse((obj) => {
 });
 const prevVis = hiddenObjs.map((o) => o.visible);
 let visFlips = 0;
+let maxHeadAbsZ = 0;
+let maxArmCamZ = -Infinity;
+const rotAnglesDeg: number[] = [];
+const prevCamQuat = new THREE.Quaternion();
+const headWorldTmp = new THREE.Vector3();
+const boneLocalTmp = new THREE.Vector3();
+const armBonesToCheck = [
+  fpRigStable.upperArmR,
+  fpRigStable.forearmR,
+  fpRigStable.wristR,
+  fpRigStable.upperArmL,
+  fpRigStable.forearmL,
+  fpRigStable.handL,
+];
 const simVel = new THREE.Vector3();
 const simPPos = new THREE.Vector3(0, 0, 3.6);
 const simSPos = new THREE.Vector3(0, 2.0, 0);
 for (let f = 0; f < 600; f++) {
   if (f === 60) fpAnimStable.playAction('OVERHEAD_CLEAR', 0.54, simSPos);
-  if (f === 220) fpAnimStable.playAction('JUMP_SMASH', 0.68, simSPos);
-  if (f === 420) fpAnimStable.playAction('DIVING_SAVE', 0.62, simSPos);
+  if (f === 180) fpAnimStable.playAction('SMASH_JUMP', 0.58, simSPos);
+  if (f === 280) fpAnimStable.playAction('JUMP_SMASH', 0.68, simSPos);
+  if (f === 400) fpAnimStable.playAction('DIVING_SAVE', 1.16, simSPos);
+  if (f === 510) fpAnimStable.playAction('NET_LUNGE_FH', 0.56, simSPos);
   const t = f / 60;
   simSPos.set(Math.sin(t * 1.9) * 2.1, 0.6 + (Math.sin(t * 1.3) * 0.5 + 0.5) * 6.8, -1.5 + Math.cos(t * 1.1) * 5.2);
   simVel.set(Math.cos(t * 1.2) * 3.0, 0, Math.sin(t * 0.9) * 2.0);
+  fpRigStable.resetArmBasePositions();
   fpAnimStable.update(1 / 60, simVel);
-  fpCamStable.update(1 / 60, simPPos, simSPos, false, Math.max(0, fpRigStable.pelvis.position.y - fpRigStable.hipOffsetY));
+  fpRigStable.root.updateMatrixWorld(true);
+  fpRigStable.getHeadWorldPos(headWorldTmp);
+  fpCamStable.update(1 / 60, simPPos, simSPos, false, Math.max(0, fpRigStable.pelvis.position.y - fpRigStable.hipOffsetY), headWorldTmp);
+  fpRigStable.enforceFirstPersonArmsInFront(fpCamStable.camera);
+
+  fpCamStable.camera.worldToLocal(boneLocalTmp.copy(headWorldTmp));
+  if (Math.abs(boneLocalTmp.z) > maxHeadAbsZ) maxHeadAbsZ = Math.abs(boneLocalTmp.z);
+  for (const ab of armBonesToCheck) {
+    ab.getWorldPosition(boneLocalTmp);
+    fpCamStable.camera.worldToLocal(boneLocalTmp);
+    if (boneLocalTmp.z > maxArmCamZ) maxArmCamZ = boneLocalTmp.z;
+  }
+  if (f > 0) {
+    rotAnglesDeg.push(THREE.MathUtils.radToDeg(prevCamQuat.angleTo(fpCamStable.camera.quaternion)));
+  }
+  prevCamQuat.copy(fpCamStable.camera.quaternion);
+
   for (let i = 0; i < hiddenObjs.length; i++) {
     if (hiddenObjs[i].visible !== prevVis[i]) {
       visFlips++;
@@ -1710,10 +1743,17 @@ for (let f = 0; f < 600; f++) {
     }
   }
 }
+rotAnglesDeg.sort((a, b) => a - b);
+const rotP95 = rotAnglesDeg[Math.floor(rotAnglesDeg.length * 0.95)] ?? 0;
+const rotMax = rotAnglesDeg[rotAnglesDeg.length - 1] ?? 0;
 assert(visFlips === 0, `First-person body visibility toggled ${visFlips} times in 600 frames!`);
+assert(maxHeadAbsZ < 0.15, `Head bone camera |z| exceeded 0.15m: ${maxHeadAbsZ.toFixed(3)}m`);
+assert(maxArmCamZ < -0.08, `Visible arm bone crossed near-plane guard (z >= -0.08m): maxZ=${maxArmCamZ.toFixed(3)}m`);
+assert(rotP95 < 3.0, `First-person rotation p95 exceeded 3 deg/frame: ${rotP95.toFixed(2)} deg`);
+assert(rotMax < 8.0, `First-person rotation max exceeded 8 deg/frame: ${rotMax.toFixed(2)} deg`);
 const geLoopSlice = geSource.slice(geSource.indexOf('private loop ='));
 assert(!geLoopSlice.includes('setFirstPersonMode('), 'GameEngine.loop() must not call setFirstPersonMode() per frame');
-console.log('  - 600 frames ran with 0 visibility toggles, frustumCulled=false verified (PASSED)');
+console.log(`  - 600 frames: flips=0, max|head.z|=${maxHeadAbsZ.toFixed(3)}m (<0.15), maxArmZ=${maxArmCamZ.toFixed(3)}m (<-0.08), rot p95=${rotP95.toFixed(2)}° (<3), max=${rotMax.toFixed(2)}° (<8) (PASSED)`);
 
 // ---------------------------------------------------------------------------
 // TEST 20: Suspenseful Slow-Zoom Hawk-Eye with Ease-In-Out & Tap-to-Skip

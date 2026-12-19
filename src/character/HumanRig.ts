@@ -95,6 +95,7 @@ export class HumanRig {
   // Ground contact shadow
   public readonly shadowMesh: THREE.Mesh;
   private readonly fpHiddenMeshes: THREE.Object3D[] = [];
+  private fpArmSleeveMat: THREE.MeshStandardMaterial | null = null;
   private firstPersonActive = false;
 
   constructor(palette: AthletePalette) {
@@ -243,9 +244,11 @@ export class HumanRig {
     });
 
     // 4. Attach seamless SkinnedMeshes directly to root
+    const matArmSleeve = matJersey.clone();
+    this.fpArmSleeveMat = matArmSleeve;
     const torsoMesh = buildTorsoSkinnedMesh(boneMap, palette, matSkin, matShorts, matJersey, this.skeleton);
-    const armRMesh = buildArmSkinnedMesh('R', boneMap, matSkin, matJersey, matBand, this.skeleton);
-    const armLMesh = buildArmSkinnedMesh('L', boneMap, matSkin, matJersey, matBand, this.skeleton);
+    const armRMesh = buildArmSkinnedMesh('R', boneMap, matSkin, matArmSleeve, matBand, this.skeleton);
+    const armLMesh = buildArmSkinnedMesh('L', boneMap, matSkin, matArmSleeve, matBand, this.skeleton);
     const legRMesh = buildLegSkinnedMesh('R', boneMap, matSkin, matShorts, matSock, this.skeleton);
     const legLMesh = buildLegSkinnedMesh('L', boneMap, matSkin, matShorts, matSock, this.skeleton);
     // Prevent close-up first-person frustum popping on animated SkinnedMeshes
@@ -315,6 +318,54 @@ export class HumanRig {
     for (const obj of this.fpHiddenMeshes) {
       obj.visible = !enabled;
     }
+    if (this.fpArmSleeveMat) {
+      this.fpArmSleeveMat.visible = !enabled;
+    }
+    if (!enabled) {
+      this.resetArmBasePositions();
+    }
+  }
+
+  public resetArmBasePositions(): void {
+    this.upperArmR.position.set(0.205, 0.20, 0);
+    this.upperArmL.position.set(-0.205, 0.20, 0);
+  }
+
+  public getHeadWorldPos(out = new THREE.Vector3()): THREE.Vector3 {
+    return this.head.getWorldPosition(out);
+  }
+
+  /** Ensures all visible arm bones stay safely ahead of the camera near plane in first-person mode. */
+  public enforceFirstPersonArmsInFront(camera: THREE.Camera, minForwardDist = 0.14): void {
+    if (!this.firstPersonActive) return;
+    this.resetArmBasePositions();
+    this.root.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+
+    const camFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+    const invChestQuat = new THREE.Quaternion();
+    this.chest.getWorldQuaternion(invChestQuat).invert();
+    const tmp = new THREE.Vector3();
+
+    const chains: Array<[THREE.Bone, THREE.Bone, THREE.Bone]> = [
+      [this.upperArmR, this.forearmR, this.wristR],
+      [this.upperArmL, this.forearmL, this.handL],
+    ];
+
+    for (const [upper, fore, end] of chains) {
+      let maxZ = -Infinity;
+      for (const bone of [upper, fore, end]) {
+        bone.getWorldPosition(tmp);
+        camera.worldToLocal(tmp);
+        if (tmp.z > maxZ) maxZ = tmp.z;
+      }
+      if (maxZ > -minForwardDist) {
+        const pushDist = maxZ + minForwardDist;
+        const deltaLocal = camFwd.clone().multiplyScalar(pushDist).applyQuaternion(invChestQuat);
+        upper.position.add(deltaLocal);
+      }
+    }
+    this.root.updateMatrixWorld(true);
   }
 
   public isFirstPersonMode(): boolean {

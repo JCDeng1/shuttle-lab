@@ -6,6 +6,12 @@ import {
   RIVALS,
   RadarStats,
 } from '../game/AthleteProfile';
+import {
+  CAREER_TIERS,
+  DEFAULT_APPEARANCE,
+  DominantHand,
+  createDefaultCareerProgress,
+} from '../game/CareerSystem';
 import { AIDifficulty } from '../game/BadmintonAI';
 import { HawkEyeVerdict } from '../game/HawkEyeSystem';
 import {
@@ -712,8 +718,11 @@ export class UIManager {
   private renderCareerPanel(): void {
     const panel = this.root.querySelector('#tab-career-panel')!;
     const cd = this.engine.careerData;
+    const career = cd.career ?? createDefaultCareerProgress();
+    const appearance = cd.appearance ?? { ...DEFAULT_APPEARANCE };
     const riskText = cd.fatigue > 75 ? '⚠️ 高疲勞 / 傷病風險' : cd.fatigue > 45 ? '輕度疲勞' : '狀態極佳';
     const riskColor = cd.fatigue > 75 ? '#f87171' : cd.fatigue > 45 ? '#facc15' : '#34d399';
+    const jerseySwatches = ['#f8fafc', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899'];
 
     const statLabels: Array<[keyof AthleteStats, string]> = [
       ['power', '殺球爆發'],
@@ -724,12 +733,42 @@ export class UIManager {
     ];
 
     panel.innerHTML = `
-      <div class="career-row">
-        <div>
-          <span style="color:var(--text-muted);">選手名稱</span>
-          <input id="career-name-input" class="name-input" type="text" maxlength="18" value="${cd.playerName.replace(/"/g, '&quot;')}" />
+      <div class="career-row" style="flex-direction:column;align-items:stretch;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            <span style="color:var(--text-muted);font-size:12px;">選手名稱</span>
+            <input id="career-name-input" class="name-input" type="text" maxlength="18" value="${cd.playerName.replace(/"/g, '&quot;')}" />
+          </div>
+          <div style="font-weight:700;font-size:13px;">戰績 ${cd.wins}勝 ${cd.losses}敗</div>
         </div>
-        <div style="font-weight:700;">戰績 ${cd.wins}勝 ${cd.losses}敗</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span style="color:var(--text-muted);">球衣主色</span>
+            ${jerseySwatches.map((hex) => `<button type="button" class="swatch-btn ${appearance.jerseyHex === hex ? 'selected' : ''}" data-jersey="${hex}" style="background:${hex};"></button>`).join('')}
+          </div>
+          <div style="display:flex;align-items:center;gap:5px;">
+            <span style="color:var(--text-muted);">慣用手</span>
+            <button type="button" class="mini-btn hand-btn ${career.dominantHand === 'right' ? 'active' : ''}" data-hand="right">右手</button>
+            <button type="button" class="mini-btn hand-btn ${career.dominantHand === 'left' ? 'active' : ''}" data-hand="left">左手</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="option-label" style="margin-top:8px;">生涯四級巡迴階梯（原創賽事）</div>
+      <div class="career-tier-grid">
+        ${CAREER_TIERS.map((tier, idx) => {
+          const unlocked = idx <= career.unlockedTierIndex;
+          const titles = career.titlesWon[tier.id] ?? 0;
+          return `
+            <div class="career-tier-card ${unlocked ? 'unlocked' : 'locked'}">
+              <div class="ct-head">
+                <b>${tier.nameZh}</b>
+                <span>${unlocked ? (titles > 0 ? `🏆 ${titles} 冠` : '可參賽') : '🔒 未解鎖'}</span>
+              </div>
+              <div class="ct-sub">${tier.subtitle}</div>
+            </div>
+          `;
+        }).join('')}
       </div>
 
       <div class="career-row">
@@ -773,8 +812,27 @@ export class UIManager {
     const nameInput = panel.querySelector('#career-name-input') as HTMLInputElement;
     nameInput.addEventListener('change', () => {
       cd.playerName = nameInput.value;
+      if (!cd.career) cd.career = createDefaultCareerProgress();
+      cd.career.created = true;
       this.engine.saveManager.save(cd);
       this.updateSaveBadge();
+    });
+
+    panel.querySelectorAll('.swatch-btn[data-jersey]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const hex = (btn as HTMLElement).dataset.jersey!;
+        const curr = cd.appearance ?? { ...DEFAULT_APPEARANCE };
+        this.engine.setPlayerAppearance({ ...curr, jerseyHex: hex });
+        this.renderCareerPanel();
+      });
+    });
+
+    panel.querySelectorAll('.hand-btn[data-hand]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const hand = (btn as HTMLElement).dataset.hand as DominantHand;
+        this.engine.setDominantHand(hand);
+        this.renderCareerPanel();
+      });
     });
 
     panel.querySelector('#career-rest-btn')?.addEventListener('click', () => {

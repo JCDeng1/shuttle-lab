@@ -1,5 +1,11 @@
 import { AthleteStats, DEFAULT_PLAYER_STATS, normalizeRivalId } from '../game/AthleteProfile';
 import { ControlScheme } from '../game/InputController';
+import {
+  CareerProgress,
+  DEFAULT_APPEARANCE,
+  PlayerAppearance,
+  createDefaultCareerProgress,
+} from '../game/CareerSystem';
 import { ArenaThemeId } from '../scene/ArenaScene';
 import { CameraPreset } from '../scene/CameraRig';
 
@@ -44,6 +50,8 @@ export interface CareerSaveData {
   recentResults?: Array<'W' | 'L'>;
   xp?: number;
   coins?: number;
+  career?: CareerProgress;
+  appearance?: PlayerAppearance;
 }
 
 export function computeMatchRewards(
@@ -115,6 +123,8 @@ export function createDefaultSave(): CareerSaveData {
     recentResults: [],
     xp: 0,
     coins: 0,
+    career: createDefaultCareerProgress(),
+    appearance: { ...DEFAULT_APPEARANCE },
   };
 }
 
@@ -208,6 +218,30 @@ export class SaveManager {
       }
       if (typeof newest.coins !== 'number' || !Number.isFinite(newest.coins)) {
         newest.coins = 0;
+      }
+      if (!newest.career) {
+        newest.career = createDefaultCareerProgress();
+      } else {
+        const def = createDefaultCareerProgress();
+        newest.career = {
+          created: Boolean(newest.career.created),
+          dominantHand: newest.career.dominantHand === 'left' ? 'left' : 'right',
+          unlockedTierIndex: Math.max(0, Math.min(3, newest.career.unlockedTierIndex ?? 0)),
+          titlesWon: newest.career.titlesWon ?? {},
+          rankingPoints: typeof newest.career.rankingPoints === 'number' ? newest.career.rankingPoints : def.rankingPoints,
+          level: typeof newest.career.level === 'number' ? Math.max(1, newest.career.level) : def.level,
+          skillPoints: typeof newest.career.skillPoints === 'number' ? Math.max(0, newest.career.skillPoints) : def.skillPoints,
+        };
+      }
+      if (!newest.appearance) {
+        newest.appearance = { ...DEFAULT_APPEARANCE };
+      } else {
+        newest.appearance = {
+          jerseyHex: newest.appearance.jerseyHex || DEFAULT_APPEARANCE.jerseyHex,
+          racketHex: newest.appearance.racketHex || DEFAULT_APPEARANCE.racketHex,
+          shoeHex: newest.appearance.shoeHex || DEFAULT_APPEARANCE.shoeHex,
+          headbandHex: newest.appearance.headbandHex || DEFAULT_APPEARANCE.headbandHex,
+        };
       }
       return newest;
     }

@@ -21,6 +21,12 @@ import {
   computeStaminaSpeedFactor,
   getRadarStats,
 } from './AthleteProfile';
+import {
+  DEFAULT_APPEARANCE,
+  DominantHand,
+  PlayerAppearance,
+  createDefaultCareerProgress,
+} from './CareerSystem';
 import { HitAuthorityArbiter } from '../network/SyncProtocol';
 import { CareerSaveData, SaveManager, computeMatchRewards } from '../storage/SaveManager';
 import { HawkEyeSystem, HawkEyeVerdict } from './HawkEyeSystem';
@@ -232,6 +238,7 @@ export class GameEngine {
     });
 
     this.playerRig = new HumanRig(PLAYER_THEME);
+    this.playerRig.applyAppearance(this.careerData.appearance ?? DEFAULT_APPEARANCE);
     this.aiRig = new HumanRig(AI_THEME);
     this.aiRig.root.rotation.y = Math.PI; // AI faces +Z
 
@@ -486,6 +493,21 @@ export class GameEngine {
   public setOrbitInspection(enabled: boolean): void {
     this.cameraRig.orbitMode = enabled;
     this.input.orbitModeActive = enabled;
+  }
+
+  public setPlayerAppearance(appearance: PlayerAppearance): void {
+    this.careerData.appearance = { ...appearance };
+    this.playerRig.applyAppearance(this.careerData.appearance);
+    this.saveManager.save(this.careerData);
+  }
+
+  public setDominantHand(hand: DominantHand): void {
+    if (!this.careerData.career) {
+      this.careerData.career = createDefaultCareerProgress();
+    }
+    this.careerData.career.dominantHand = hand;
+    this.careerData.career.created = true;
+    this.saveManager.save(this.careerData);
   }
 
   public setArenaTheme(id: ArenaThemeId): void {
@@ -1825,6 +1847,7 @@ export class GameEngine {
         fatigue: this.careerData.fatigue,
         physics: this.shuttle,
         timingDeltaSec: deltaSec,
+        dominantHand: this.careerData.career?.dominantHand ?? 'right',
       });
       this.applyShot('player', resolved);
       return;
@@ -1890,6 +1913,7 @@ export class GameEngine {
         stats: this.careerData.stats,
         fatigue: this.careerData.fatigue,
         physics: this.shuttle,
+        dominantHand: this.careerData.career?.dominantHand ?? 'right',
       });
       this.applyShot('player', resolved);
     } else if (planarDist > caps.reachRadius + 0.85) {

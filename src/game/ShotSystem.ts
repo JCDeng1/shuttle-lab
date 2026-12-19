@@ -63,6 +63,8 @@ export class ShotSystem {
     physics: ShuttlePhysics;
     /** Optional signed seconds until optimal intercept (+ early, - late) for Touch Auto-Footwork */
     timingDeltaSec?: number;
+    /** Optional dominant hand ('right' default; 'left' mirrors forehand/backhand lateral side) */
+    dominantHand?: 'right' | 'left';
   }): ResolvedShot {
     const {
       actor,
@@ -78,6 +80,7 @@ export class ShotSystem {
       fatigue = 0,
       physics,
       timingDeltaSec,
+      dominantHand = 'right',
     } = params;
 
     const caps = computeDerivedCaps(stats, fatigue);
@@ -157,6 +160,7 @@ export class ShotSystem {
       caps,
       incomingSpeed,
       shuttleVelY: shuttleVel.y,
+      dominantHand,
     });
     powerFactor = plan.powerFactor;
 
@@ -363,6 +367,7 @@ export class ShotSystem {
     caps: ReturnType<typeof computeDerivedCaps>;
     incomingSpeed: number;
     shuttleVelY: number;
+    dominantHand?: 'right' | 'left';
   }): {
     shotType: ShotType;
     animName: ActionAnimName;
@@ -393,10 +398,12 @@ export class ShotSystem {
       caps,
       incomingSpeed,
       shuttleVelY,
+      dominantHand = 'right',
     } = args;
     let powerFactor = args.powerFactor;
     const towardNetZ = actor === 'player' ? -1 : 1;
-    const localX = actor === 'player' ? shuttlePos.x - actorPos.x : -(shuttlePos.x - actorPos.x);
+    const rawLocalX = actor === 'player' ? shuttlePos.x - actorPos.x : -(shuttlePos.x - actorPos.x);
+    const localX = dominantHand === 'left' ? -rawLocalX : rawLocalX;
     const distToNet = Math.abs(actorPos.z);
     const shuttleHeight = shuttlePos.y;
 

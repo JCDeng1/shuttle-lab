@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PlayerAppearance } from '../game/CareerSystem';
 import {
   AI_PALETTE,
   AthletePalette,
@@ -97,8 +98,15 @@ export class HumanRig {
   private readonly fpHiddenMeshes: THREE.Object3D[] = [];
   private fpArmSleeveMat: THREE.MeshStandardMaterial | null = null;
   private firstPersonActive = false;
+  private basePalette: AthletePalette;
+  private matJersey: THREE.MeshStandardMaterial;
+  private matBand: THREE.MeshStandardMaterial;
+  private headbandMats: THREE.MeshStandardMaterial[] = [];
+  private shoeAccentMats: THREE.MeshStandardMaterial[] = [];
+  private racketFrameMats: THREE.MeshStandardMaterial[] = [];
 
   constructor(palette: AthletePalette) {
+    this.basePalette = { ...palette };
     // 1. Soft radial contact shadow under feet (subtle grounding without competing with directional shadow)
     const shadowGeo = new THREE.PlaneGeometry(0.86, 0.78);
     shadowGeo.rotateX(-Math.PI / 2);
@@ -224,6 +232,7 @@ export class HumanRig {
       roughness: 0.62,
       metalness: 0.04,
     });
+    this.matJersey = matJersey;
     const matShorts = new THREE.MeshStandardMaterial({
       color: palette.shortsColor,
       roughness: 0.72,
@@ -242,6 +251,7 @@ export class HumanRig {
       color: palette.headbandHex,
       roughness: 0.5,
     });
+    this.matBand = matBand;
 
     // 4. Attach seamless SkinnedMeshes directly to root
     const matArmSleeve = matJersey.clone();
@@ -267,6 +277,19 @@ export class HumanRig {
     const sneakerL = buildCourtSneaker(palette);
     this.footR.add(sneakerR);
     this.footL.add(sneakerL);
+    const collectColorMats = (rootObj: THREE.Object3D, targetHex: number, out: THREE.MeshStandardMaterial[]) => {
+      rootObj.traverse((child) => {
+        const mesh = child as THREE.Mesh;
+        if (mesh.isMesh && mesh.material instanceof THREE.MeshStandardMaterial) {
+          if (mesh.material.color.getHex() === targetHex) {
+            out.push(mesh.material);
+          }
+        }
+      });
+    };
+    collectColorMats(headModel, palette.headbandHex, this.headbandMats);
+    collectColorMats(sneakerR, palette.shoeAccentHex, this.shoeAccentMats);
+    collectColorMats(sneakerL, palette.shoeAccentHex, this.shoeAccentMats);
 
     // Track body meshes hidden only in first-person mode (arms, racket, trail stay visible)
     this.fpHiddenMeshes.push(torsoMesh, legRMesh, legLMesh, headModel, sneakerR, sneakerL, this.shadowMesh);
@@ -280,6 +303,7 @@ export class HumanRig {
       }
     });
     this.racketPivot.add(racketBuild.racketGroup);
+    collectColorMats(racketBuild.racketGroup, palette.racketFrameHex, this.racketFrameMats);
     this.racketHeadCenter = racketBuild.headCenter;
     this.racketTipMarker = racketBuild.tipMarker;
     this.racketBaseMarker = racketBuild.baseMarker;
@@ -310,6 +334,27 @@ export class HumanRig {
     this.trailMesh = new THREE.Mesh(trailGeo, trailMat);
     this.trailMesh.frustumCulled = false;
     this.trailMesh.visible = false;
+  }
+
+  public applyAppearance(appearance: PlayerAppearance): void {
+    const newTex = createJerseyTexture({
+      ...this.basePalette,
+      jerseyMain: appearance.jerseyHex,
+    });
+    const oldTex = this.matJersey.map;
+    this.matJersey.map = newTex;
+    this.matJersey.needsUpdate = true;
+    if (this.fpArmSleeveMat) {
+      this.fpArmSleeveMat.map = newTex;
+      this.fpArmSleeveMat.needsUpdate = true;
+    }
+    if (oldTex && oldTex !== newTex) {
+      oldTex.dispose();
+    }
+    this.matBand.color.set(appearance.headbandHex);
+    for (const m of this.headbandMats) m.color.set(appearance.headbandHex);
+    for (const m of this.shoeAccentMats) m.color.set(appearance.shoeHex);
+    for (const m of this.racketFrameMats) m.color.set(appearance.racketHex);
   }
 
   public setFirstPersonMode(enabled: boolean): void {

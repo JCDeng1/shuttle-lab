@@ -5,6 +5,7 @@ import { COURT, SHOT_LABELS_ZH, ShotType } from '../src/constants/court';
 import { ShuttlePhysics } from '../src/physics/ShuttlePhysics';
 import { ShotSystem } from '../src/game/ShotSystem';
 import { AIDifficulty, BadmintonAI, DIFFICULTY_LABELS_ZH } from '../src/game/BadmintonAI';
+import { CAREER_TIERS, DEFAULT_APPEARANCE, createDefaultCareerProgress } from '../src/game/CareerSystem';
 import { MatchManager, analyzeMatchLosses } from '../src/game/MatchManager';
 import { SaveManager, computeMatchRewards } from '../src/storage/SaveManager';
 import { InterceptPlanner } from '../src/game/InterceptPlanner';
@@ -2530,4 +2531,86 @@ console.log('\n[Test 31] Configurable Match Format & 3 Original Arena Themes:');
   }
 }
 console.log('  - 11/15/21-pt & bo1/bo3 rules, 3 original arenas & legacy save defaults verified (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 32: Career Profile, 4-Tier Ladder, Legacy Defaults & Left-Hand Mirroring
+// ---------------------------------------------------------------------------
+console.log('\n[Test 32] Career Profile, 4 Original Tiers & Left-Hand Mirroring:');
+{
+  assert(CAREER_TIERS.length === 4, `Expected 4 career tiers, got ${CAREER_TIERS.length}`);
+  const expectedNames = ['社區聯賽', '區域賽', '全國賽', '巡迴總決賽'];
+  for (let i = 0; i < 4; i++) {
+    assert(CAREER_TIERS[i].nameZh === expectedNames[i], `Tier ${i} name mismatch: ${CAREER_TIERS[i].nameZh}`);
+  }
+  const defCareer = createDefaultCareerProgress();
+  assert(defCareer.dominantHand === 'right' && defCareer.unlockedTierIndex === 0 && defCareer.level === 1, 'Default career state mismatch');
+
+  // Verify left-hand mirroring flips forehand/backhand lateral detection
+  const phys = new ShuttlePhysics();
+  const rRight = ShotSystem.resolveShot({
+    actor: 'player',
+    actorPos: new THREE.Vector3(0, 0, 4.5),
+    shuttlePos: new THREE.Vector3(-0.75, 2.15, 4.5), // player's left side
+    shuttleVel: new THREE.Vector3(0, -1, 5),
+    intent: 'clear',
+    jumpSmashRequested: false,
+    aimTargetX: 0,
+    aimTargetZ: 0,
+    stamina: 95,
+    physics: phys,
+    dominantHand: 'right',
+  });
+  const rLeft = ShotSystem.resolveShot({
+    actor: 'player',
+    actorPos: new THREE.Vector3(0, 0, 4.5),
+    shuttlePos: new THREE.Vector3(-0.75, 2.15, 4.5), // lefty's FOREHAND side!
+    shuttleVel: new THREE.Vector3(0, -1, 5),
+    intent: 'clear',
+    jumpSmashRequested: false,
+    aimTargetX: 0,
+    aimTargetZ: 0,
+    stamina: 95,
+    physics: phys,
+    dominantHand: 'left',
+  });
+  assert(
+    rRight.animName === 'BACKHAND_OVERHEAD' && rLeft.animName === 'OVERHEAD_CLEAR',
+    `Expected left-side overhead to be BH for righty & FH for lefty, got ${rRight.animName} vs ${rLeft.animName}`
+  );
+
+  // Legacy save defaults for career & appearance
+  const smPrev = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const oldPayload = {
+    version: 3 as const,
+    playerName: '生涯老玩家',
+    stats: { ...DEFAULT_PLAYER_STATS },
+    trainingPoints: 1,
+    fatigue: 0,
+    wins: 0,
+    losses: 0,
+    selectedRivalId: 'chen_yuxiang',
+    rivalWins: {},
+    settings: { cameraPreset: 'immersive' as CameraPreset, controlScheme: 'mouse_wasd' as const, assistFootwork: true, showLandingAid: true, touchPreview: false },
+    savedAtIso: new Date().toISOString(),
+  };
+  let h = 0x811c9dc5;
+  const js = JSON.stringify(oldPayload);
+  for (let i = 0; i < js.length; i++) { h ^= js.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  mem.set('shuttlelab_v3_save_0', JSON.stringify({ checksum: h >>> 0, payload: oldPayload }));
+  (globalThis as unknown as { localStorage: Partial<Storage> }).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  };
+  try {
+    const loaded = new SaveManager().load();
+    assert(loaded.career?.dominantHand === 'right' && loaded.career?.unlockedTierIndex === 0, 'Missing career defaults on legacy save');
+    assert(loaded.appearance?.jerseyHex === DEFAULT_APPEARANCE.jerseyHex, 'Missing appearance defaults on legacy save');
+  } finally {
+    if (smPrev) (globalThis as { localStorage?: Storage }).localStorage = smPrev;
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
+}
+console.log('  - 4 original tiers, left-hand FH/BH mirroring & legacy career/appearance migration (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

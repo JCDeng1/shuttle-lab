@@ -124,6 +124,7 @@ export class GameEngine {
   private tutorialAimOriginX = 0;
   private tutorialAimOriginZ = 0;
   private tutorialRetryNotice: string | undefined;
+  private tutorialSwitchedShot = false;
 
   constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks = {}) {
     this.callbacks = callbacks;
@@ -423,35 +424,39 @@ export class GameEngine {
     } else if (this.tutorialStep === 2) {
       highlightTarget = 'clear';
       message = isTouch
-        ? '球到頭頂了，點按「高遠」挑到後場'
+        ? '球還在飛！先點「高遠」，角色會自動跑位出手'
         : isKB
-          ? '球到頭頂了，按 K 打出高遠球'
-          : '球到頭頂了，按右鍵打出高遠球';
+          ? '球還在飛！先按 K 預選高遠，角色會自動出手'
+          : '球還在飛！先按右鍵預選高遠，角色會自動出手';
       hint = isTouch
-        ? '👆 點按右下「高遠」按鈕'
+        ? '👆 球過網前先點「高遠」，之後交給自動揮拍'
         : isKB
-          ? '⌨ 按下 K 鍵'
-          : '🖱 點擊滑鼠右鍵';
+          ? '⌨ 先按 K 鍵預選高遠'
+          : '🖱 先點擊滑鼠右鍵預選高遠';
     } else if (this.tutorialStep === 3) {
       highlightTarget = 'any_shot';
-      message = '慢動作來球！等縮圈變綠時按下擊球';
-      hint = isTouch
-        ? '✨ 綠圈閃亮時點按「高遠」或「殺球」'
+      message = isTouch
+        ? '出手前隨時可改！現在改選「劈吊」或「平抽」'
         : isKB
-          ? '✨ 綠圈閃亮時按 K 或 J 鍵'
-          : '✨ 綠圈閃亮時點擊滑鼠左鍵或右鍵';
+          ? '出手前隨時可改！按 L（劈吊）或 I（平抽）切換'
+          : '出手前隨時可改！按 E（劈吊）或 Q（平抽）切換';
+      hint = isTouch
+        ? '👆 已預選高遠，改點「劈吊」或「平抽」切換球種'
+        : isKB
+          ? '⌨ 按 L 或 I 鍵切換已預選球種'
+          : '🖱 按 E 或 Q 鍵切換已預選球種';
     } else {
       highlightTarget = 'smash';
       message = isTouch
-        ? '短高球機會！長按「殺球」蓄力再放開跳殺'
+        ? '短高球機會！長按「殺球」預選跳殺，自動起跳重扣'
         : isKB
-          ? '短高球機會！長按 J 蓄力再放開跳殺'
-          : '短高球機會！長按左鍵蓄力再放開跳殺';
+          ? '短高球機會！長按 J 預選跳殺，角色自動起跳重扣'
+          : '短高球機會！長按左鍵預選跳殺，角色自動起跳重扣';
       hint = isTouch
-        ? '🔥 長按「殺球」約 0.2 秒後放開'
+        ? '🔥 長按「殺球」約 0.15 秒（不用抓擊球點）'
         : isKB
-          ? '🔥 長按 J 鍵約 0.2 秒後放開'
-          : '🔥 長按左鍵約 0.2 秒後放開';
+          ? '🔥 長按 J 鍵約 0.15 秒'
+          : '🔥 長按滑鼠左鍵約 0.15 秒';
     }
 
     this.callbacks.onTutorialUpdate?.({
@@ -468,6 +473,9 @@ export class GameEngine {
     this.tutorialStep = step;
     this.tutorialRetryNotice = retryNotice;
     this.tutorialTimer = 0;
+    this.preselected = null;
+    this.swing = null;
+    this.tutorialSwitchedShot = false;
     this.trackedIncomingShotId = -1;
     this.incomingFlightElapsed = 0;
     this.incomingOptimalFlightTime = null;
@@ -505,7 +513,10 @@ export class GameEngine {
       this.shuttle.launch(origin, vel, 'ai', 'CLEAR');
       this.shotCounter++;
       this.aiAnim.playAction('OVERHEAD_CLEAR', undefined, origin);
-      this.tutorialStage = step === 3 ? 'WAIT_ACTION' : 'PREP';
+      if (step === 3) {
+        this.preselected = { intent: 'clear', jump: false };
+      }
+      this.tutorialStage = 'WAIT_ACTION';
       this.tutorialFrozen = false;
     } else {
       this.playerPos.set(0.0, 0, 3.65);
@@ -520,7 +531,7 @@ export class GameEngine {
       this.shuttle.launch(origin, vel, 'ai', 'LIFT');
       this.shotCounter++;
       this.aiAnim.playAction('OVERHEAD_CLEAR', undefined, origin);
-      this.tutorialStage = 'PREP';
+      this.tutorialStage = 'WAIT_ACTION';
       this.tutorialFrozen = false;
     }
 
@@ -1531,7 +1542,8 @@ export class GameEngine {
       const onPlayerSide = pred.landingZ > 0 && this.shuttle.vel.z > 0.1;
       if (onPlayerSide) {
         const displayPt = this.incomingOptimalPoint ?? pred.points[pred.points.length - 1];
-        const deltaSec = this.getSignedTimeToOptimal(pred);
+        const showRing = !this.usesPreselect() && this.match.mode !== 'tutorial';
+        const deltaSec = showRing ? this.getSignedTimeToOptimal(pred) : null;
         this.arena.setLandingAid(true, displayPt.x, displayPt.z, true, pred.points, deltaSec);
       } else {
         this.arena.setLandingAid(true, pred.landingX, pred.landingZ, false, pred.points, null);
@@ -1594,134 +1606,121 @@ export class GameEngine {
       return;
     }
 
-    if (this.tutorialStage === 'PREP') {
-      this.shuttle.update(dt);
-      this.syncIncomingOptimalPlan(dt);
-      this.ai.updateMovement(dt, this.aiPos, this.aiVel, this.shuttle, 'ai', 100);
-      // Keep tutorial player gently centered beneath feed so focus stays cleanly on the lesson
-      const targetZ = this.tutorialStep === 4 ? 3.65 : 4.30;
-      this.playerPos.x = THREE.MathUtils.lerp(this.playerPos.x, 0, Math.min(1, dt * 6));
-      this.playerPos.z = THREE.MathUtils.lerp(this.playerPos.z, targetZ, Math.min(1, dt * 6));
-
-      if (this.shuttle.active && this.shuttle.vel.z > 0.2) {
-        const dist = Math.hypot(this.shuttle.pos.x - this.playerPos.x, this.shuttle.pos.z - this.playerPos.z);
-        const freezeZ = this.tutorialStep === 4 ? 2.85 : 3.55;
-        const minH = this.tutorialStep === 4 ? 2.12 : 1.75;
-        const maxH = this.tutorialStep === 4 ? 2.55 : 2.34;
-        if (this.shuttle.pos.z >= freezeZ && this.shuttle.pos.y >= minH && this.shuttle.pos.y <= maxH && dist <= 0.6) {
-          this.tutorialFrozen = true;
-          this.tutorialStage = 'WAIT_ACTION';
-          this.input.clearAll();
-          this.emitTutorialState();
-        }
-      }
-      return;
-    }
-
-    if (this.tutorialStage === 'WAIT_ACTION' && this.tutorialStep === 3) {
-      // Slow-motion approach without freezing at the optimal point — player times ±60ms themselves
-      const stepDt = this.shuttle.pos.z >= -0.8 ? dt * 0.34 : dt * 0.85;
-      this.shuttle.update(stepDt);
-      this.syncIncomingOptimalPlan(stepDt);
-      this.ai.updateMovement(stepDt, this.aiPos, this.aiVel, this.shuttle, 'ai', 100);
-      this.playerPos.x = THREE.MathUtils.lerp(this.playerPos.x, 0, Math.min(1, stepDt * 6));
-      this.playerPos.z = THREE.MathUtils.lerp(this.playerPos.z, 4.30, Math.min(1, stepDt * 6));
-
-      if (!this.shuttle.active) return;
-
-      const ev = this.input.consumeQueuedShot(90);
-      if (!ev) return;
-
-      const pred = this.shuttle.predictTrajectory();
-      const deltaSec = this.getSignedTimeToOptimal(pred);
-      if (this.shuttle.pos.z <= 0.25 || deltaSec > 0.30) {
-        this.beginTutorialStep(3, '出拍太早了！等縮圈縮到綠色再按！');
-        return;
-      }
-
-      const resolved = ShotSystem.resolveShot({
-        actor: 'player',
-        actorPos: this.playerPos,
-        shuttlePos: this.shuttle.pos,
-        shuttleVel: this.shuttle.vel,
-        intent: ev.intent,
-        jumpSmashRequested: ev.jumpSmashRequested,
-        aimTargetX: this.input.aimTargetX,
-        aimTargetZ: this.input.aimTargetZ,
-        stamina: 100,
-        stats: this.careerData.stats,
-        fatigue: 0,
-        physics: this.shuttle,
-        timingDeltaSec: deltaSec,
-      });
-
-      if (resolved.timingGrade !== 'PERFECT') {
-        const reason =
-          resolved.timingGrade === 'EARLY'
-            ? '太早出手了！等縮圈收到底變綠再按！'
-            : resolved.timingGrade === 'LATE'
-              ? '太晚出手了！綠圈剛亮就要按！'
-              : '差一點點（GOOD），對準綠色 ±60ms 再試一次！';
-        this.beginTutorialStep(3, reason);
-        return;
-      }
-
-      this.tutorialFrozen = false;
-      this.applyShot('player', resolved);
-      this.tutorialRetryNotice = '✅ PERFECT 完美甜區！';
-      this.emitTutorialState();
-      this.tutorialStage = 'AFTER_SHOT';
-      this.tutorialTimer = 0.8;
-      return;
-    }
-
     if (this.tutorialStage === 'WAIT_ACTION') {
+      const ev = this.input.consumeQueuedShot(700);
+      const charge = this.input.getChargeState();
       if (this.tutorialStep === 4) {
         this.updatePlayerCharge();
       }
-      const ev = this.input.consumeQueuedShot(350);
-      if (!ev) return;
 
-      if (this.tutorialStep === 2 && ev.intent !== 'clear') {
-        this.beginTutorialStep(2, '試試點按「高遠」（或右鍵 / K）把球挑到後場！');
+      if (this.tutorialStep === 2) {
+        if (ev) {
+          if (ev.intent === 'clear') {
+            this.preselected = { intent: 'clear', jump: false };
+            this.tutorialRetryNotice = '✅ 已預選高遠！看角色自動跑位揮拍...';
+            this.emitTutorialState();
+          } else {
+            this.tutorialRetryNotice = '試試點「高遠」先預選球種！';
+            this.emitTutorialState();
+          }
+        }
+      } else if (this.tutorialStep === 3) {
+        if (ev && ev.intent !== 'clear') {
+          this.preselected = { intent: ev.intent, jump: ev.jumpSmashRequested };
+          this.tutorialSwitchedShot = true;
+          this.tutorialRetryNotice = '✅ 切換球種成功！等角色自動出手...';
+          this.emitTutorialState();
+        } else if (charge && charge.heldMs >= 130) {
+          this.preselected = { intent: 'attack', jump: true };
+          this.tutorialSwitchedShot = true;
+          this.tutorialRetryNotice = '✅ 已改選跳殺！等角色自動出手...';
+          this.emitTutorialState();
+        } else if (ev && ev.intent === 'clear') {
+          this.tutorialRetryNotice = '目前已經是高遠，改點「劈吊」或「平抽」切換！';
+          this.emitTutorialState();
+        }
+      } else if (this.tutorialStep === 4) {
+        if ((charge && charge.heldMs >= 130) || (ev && ev.intent === 'attack' && ev.jumpSmashRequested)) {
+          this.preselected = { intent: 'attack', jump: true };
+          this.tutorialRetryNotice = '✅ 已預選跳殺！準備起跳重扣...';
+          this.emitTutorialState();
+        } else if (ev && (ev.intent !== 'attack' || !ev.jumpSmashRequested)) {
+          this.tutorialRetryNotice = '長按「殺球」不放約 0.15 秒即可預選跳殺！';
+          this.emitTutorialState();
+        }
+      }
+
+      const readyToStrike =
+        (this.tutorialStep === 2 && this.preselected?.intent === 'clear') ||
+        (this.tutorialStep === 3 && this.tutorialSwitchedShot && this.preselected !== null) ||
+        (this.tutorialStep === 4 && this.preselected?.intent === 'attack' && this.preselected.jump);
+
+      if (readyToStrike) {
+        this.tutorialFrozen = false;
+      } else if (this.shuttle.active && this.shuttle.pos.z >= 2.2) {
+        // Gently pause in mid-air while waiting for preselection so player has all the time needed
+        this.tutorialFrozen = true;
         return;
       }
-      if (this.tutorialStep === 4 && (ev.intent !== 'attack' || !ev.jumpSmashRequested)) {
-        this.beginTutorialStep(4, '長按一下再放開才會起跳殺球喔！');
+
+      const stepDt = readyToStrike ? dt : dt * 0.58;
+      this.shuttle.update(stepDt);
+      this.syncIncomingOptimalPlan(stepDt);
+      this.ai.updateMovement(stepDt, this.aiPos, this.aiVel, this.shuttle, 'ai', 100);
+
+      const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
+      const speed = caps.maxSpeed;
+      const pred = this.shuttle.predictTrajectory();
+      const plan = InterceptPlanner.planIntercept('player', this.playerPos, speed, pred);
+      const targetX = this.swing ? this.swing.point.x - 0.30 : plan.point.x;
+      const targetZ = this.swing ? this.swing.point.z + 0.22 : (this.tutorialStep === 4 ? 3.65 : 4.30);
+      this.playerPos.x = THREE.MathUtils.lerp(this.playerPos.x, targetX, Math.min(1, stepDt * 7));
+      this.playerPos.z = THREE.MathUtils.lerp(this.playerPos.z, targetZ, Math.min(1, stepDt * 7));
+
+      if (!readyToStrike || !this.preselected || !this.shuttle.active) return;
+
+      const pre = this.preselected;
+      const resolve = (pos: THREE.Vector3) =>
+        ShotSystem.resolveShot({
+          actor: 'player',
+          actorPos: this.playerPos,
+          shuttlePos: pos,
+          shuttleVel: this.shuttle.vel,
+          intent: pre.intent,
+          jumpSmashRequested: pre.jump,
+          aimTargetX: this.input.aimTargetX,
+          aimTargetZ: this.input.aimTargetZ,
+          stamina: 100,
+          stats: this.careerData.stats,
+          fatigue: 0,
+          physics: this.shuttle,
+        });
+
+      if (this.swing) {
+        this.swing.t -= stepDt;
+        if (this.swing.t > stepDt * 0.5) return;
+        this.swing = null;
+        this.applyShot('player', resolve(this.shuttle.pos));
+        this.preselected = null;
+        this.sincePlayerHit = 0;
+        this.tutorialFrozen = false;
+        this.tutorialRetryNotice =
+          this.tutorialStep === 2
+            ? '✅ 高遠球自動擊出！'
+            : this.tutorialStep === 3
+              ? '✅ 臨場改球成功！'
+              : '✅ 霸氣跳殺！即將開始 7 分實戰！';
+        this.emitTutorialState();
+        this.tutorialStage = 'AFTER_SHOT';
+        this.tutorialTimer = this.tutorialStep === 4 ? 1.0 : 0.85;
         return;
       }
 
-      const resolved = ShotSystem.resolveShot({
-        actor: 'player',
-        actorPos: this.playerPos,
-        shuttlePos: this.shuttle.pos,
-        shuttleVel: this.shuttle.vel,
-        intent: ev.intent,
-        jumpSmashRequested: ev.jumpSmashRequested,
-        aimTargetX: this.input.aimTargetX,
-        aimTargetZ: this.input.aimTargetZ,
-        stamina: 100,
-        stats: this.careerData.stats,
-        fatigue: 0,
-        physics: this.shuttle,
-      });
-
-      if (this.tutorialStep === 3 && resolved.timingGrade !== 'PERFECT') {
-        this.beginTutorialStep(3, '差一點就到甜區，再試一次！');
-        return;
+      const lead = plan.zone === 'overhead' ? 0.26 : 0.2;
+      if (plan.timeToImpact <= lead) {
+        this.swing = { t: plan.timeToImpact, point: plan.point.clone() };
+        this.playerAnim.swingToContact(resolve(plan.point).animName, plan.timeToImpact, plan.point);
       }
-
-      this.tutorialFrozen = false;
-      this.applyShot('player', resolved);
-      this.tutorialRetryNotice =
-        this.tutorialStep === 2
-          ? '✅ 高遠球成功！'
-          : this.tutorialStep === 3
-            ? '✅ PERFECT 完美甜區！'
-            : '✅ 霸氣跳殺！即將開始 7 分實戰！';
-      this.emitTutorialState();
-      this.tutorialStage = 'AFTER_SHOT';
-      this.tutorialTimer = this.tutorialStep === 4 ? 1.0 : 0.8;
       return;
     }
 

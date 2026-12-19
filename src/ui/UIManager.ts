@@ -1464,8 +1464,8 @@ export class UIManager {
     } else if (state.highlightTarget === 'smash') {
       this.root.querySelector('.touch-shot-btn.attack')?.classList.add('tutorial-pulse');
     } else if (state.highlightTarget === 'any_shot') {
-      this.root.querySelector('.touch-shot-btn.clear')?.classList.add('tutorial-pulse');
-      this.root.querySelector('.touch-shot-btn.attack')?.classList.add('tutorial-pulse');
+      this.root.querySelector('.touch-shot-btn.finesse')?.classList.add('tutorial-pulse');
+      this.root.querySelector('.touch-shot-btn.drive')?.classList.add('tutorial-pulse');
     }
   }
 

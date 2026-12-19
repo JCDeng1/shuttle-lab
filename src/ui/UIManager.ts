@@ -359,26 +359,18 @@ export class UIManager {
             </div>
           </div>
 
-          <div class="menu-tabs">
-            <button id="tab-play-btn" class="tab-btn active">🏸 對戰 & 動作實驗室</button>
-            <button id="tab-career-btn" class="tab-btn">🏆 生涯 & 宿敵球風</button>
+          <div class="menu-hub-nav">
+            <button id="nav-quick" class="hub-btn active" type="button">⚡ 快速比賽</button>
+            <button id="nav-career" class="hub-btn" type="button">🏆 生涯</button>
+            <button id="nav-tournament" class="hub-btn" type="button">🗓 錦標賽</button>
+            <button id="nav-training" class="hub-btn" type="button">🎯 訓練</button>
+            <button id="nav-online" class="hub-btn" type="button">🌐 聯機</button>
+            <button id="nav-settings" class="hub-btn" type="button">⚙ 設定</button>
           </div>
 
           <div class="menu-scroll-area">
-            <p class="modal-sub">
-              左指小地圖選落點、右指選球種即可自動跑位；電腦支援滑鼠瞄準＋鍵盤移動。
-            </p>
-
-            <!-- Tab 1: Match Setup & Controls -->
+            <!-- Panel 1: Quick Match Setup -->
             <div id="tab-play-panel">
-              <div class="option-group">
-                <span class="option-label">選擇模式</span>
-                <div class="segmented" id="mode-seg" style="grid-template-columns:1fr 1fr;">
-                  <button class="seg-btn selected" data-mode="pro21">🏸 對戰比賽</button>
-                  <button class="seg-btn" data-mode="training">🔬 動作實驗室</button>
-                </div>
-              </div>
-
               <div class="option-group" id="format-group">
                 <span class="option-label">賽制設定（每局分數／局數）</span>
                 <div class="segmented" id="points-seg" style="grid-template-columns:repeat(3,1fr);">
@@ -421,16 +413,6 @@ export class UIManager {
                 </div>
               </div>
 
-              <div class="option-group hidden" id="drill-group">
-                <span class="option-label">訓練與慢動作示範項目</span>
-                <div class="segmented" id="drill-seg" style="grid-template-columns:repeat(2,1fr);">
-                  <button class="seg-btn selected" data-drill="mixed">實戰：全場四點拉吊</button>
-                  <button class="seg-btn" data-drill="clear_smash">實戰：高遠 / 跳殺</button>
-                  <button class="seg-btn" data-drill="showcase_jump_smash">示範：剪刀腳跳殺</button>
-                  <button class="seg-btn" data-drill="showcase_net_lunge">示範：網前跨步配重</button>
-                </div>
-              </div>
-
               <div class="option-group">
                 <span class="option-label">電腦鍵鼠操作配置</span>
                 <div class="segmented" id="scheme-seg" style="grid-template-columns:1fr 1fr 1fr;">
@@ -441,8 +423,37 @@ export class UIManager {
               </div>
             </div>
 
-            <!-- Tab 2: Career, Rivals, Fatigue & 3-Slot Save -->
+            <!-- Panel 2: Career, Ladder, Stats, Rankings & Cosmetic Shop -->
             <div id="tab-career-panel" class="career-panel hidden"></div>
+
+            <!-- Panel 3: Tournament Launcher & Bracket -->
+            <div id="tab-tournament-panel" class="hidden"></div>
+
+            <!-- Panel 4: Training & Action Lab -->
+            <div id="tab-training-panel" class="hidden">
+              <div class="hub-info-card">
+                <b>動作實驗室與實戰訓練</b>
+                <p>觀察揮拍生物力學、慢動作分解，或進行四點拉吊練習。更多專項訓練將於下一輪擴充。</p>
+              </div>
+              <div class="option-group" id="drill-group">
+                <span class="option-label">選擇訓練項目</span>
+                <div class="segmented" id="drill-seg" style="grid-template-columns:repeat(2,1fr);">
+                  <button class="seg-btn selected" data-drill="mixed">實戰：全場四點拉吊</button>
+                  <button class="seg-btn" data-drill="clear_smash">實戰：高遠 / 跳殺</button>
+                  <button class="seg-btn" data-drill="showcase_jump_smash">示範：剪刀腳跳殺</button>
+                  <button class="seg-btn" data-drill="showcase_net_lunge">示範：網前跨步配重</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel 5: Online Multiplayer Preview -->
+            <div id="tab-online-panel" class="hidden">
+              <div class="hub-info-card" style="text-align:center;padding:24px 16px;">
+                <div style="font-size:28px;margin-bottom:8px;">🌐</div>
+                <b>房間碼好友對戰</b>
+                <p style="margin-top:6px;">預計第 13 輪開放！將採用事件同步與低延遲仲裁機制，支援手機／平板與電腦跨裝置好友對戰。</p>
+              </div>
+            </div>
           </div>
 
           <div class="menu-footer-bar">
@@ -1059,45 +1070,105 @@ export class UIManager {
     }
   }
 
-  private bindEvents(): void {
-    // Menu Tabs
-    const tabPlayBtn = this.root.querySelector('#tab-play-btn')!;
-    const tabCareerBtn = this.root.querySelector('#tab-career-btn')!;
-    const tabPlayPanel = this.root.querySelector('#tab-play-panel')!;
-    const tabCareerPanel = this.root.querySelector('#tab-career-panel')!;
+  private renderTournamentPanel(): void {
+    const panel = this.root.querySelector('#tab-tournament-panel')!;
+    const cd = this.engine.careerData;
+    const career = cd.career ?? createDefaultCareerProgress();
+    const active = cd.activeTournament;
+    const activeCardHtml = active
+      ? `
+        <div class="hub-info-card" style="border-color:rgba(56,189,248,0.55);margin-bottom:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <b>進行中：${active.tierName}（${active.size} 人）</b>
+            <span style="font-size:11px;color:#fde047;">${active.status === 'CHAMPION' ? '已奪冠' : active.status === 'ELIMINATED' ? '已淘汰' : `第 ${active.currentRound + 1} 輪`}</span>
+          </div>
+          <button type="button" id="btn-open-active-bracket" class="primary-btn" style="margin-top:8px;padding:9px;font-size:14px;">🗓 查看賽程圖 / 繼續比賽</button>
+        </div>
+      `
+      : '';
 
-    tabPlayBtn.addEventListener('click', () => {
-      tabPlayBtn.classList.add('active');
-      tabCareerBtn.classList.remove('active');
-      tabPlayPanel.classList.remove('hidden');
-      tabCareerPanel.classList.add('hidden');
+    panel.innerHTML = `
+      ${activeCardHtml}
+      <div class="option-label">開新錦標賽（選擇級別與 8／16 人籤表）</div>
+      <div class="career-tier-grid" style="margin-top:6px;">
+        ${CAREER_TIERS.map((tier, idx) => {
+          const unlocked = idx <= career.unlockedTierIndex;
+          return `
+            <div class="career-tier-card ${unlocked ? 'unlocked' : 'locked'}">
+              <div class="ct-head"><b>${tier.nameZh}</b><span>${unlocked ? '可開賽' : '🔒 未解鎖'}</span></div>
+              <div class="ct-sub">${tier.subtitle}</div>
+              ${unlocked ? `
+                <div style="display:flex;gap:6px;margin-top:6px;">
+                  <button type="button" class="mini-btn" style="flex:1;" data-launch-t="${tier.id}" data-launch-size="8">8 人賽</button>
+                  <button type="button" class="mini-btn" style="flex:1;" data-launch-t="${tier.id}" data-launch-size="16">16 人賽</button>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    panel.querySelector('#btn-open-active-bracket')?.addEventListener('click', () => {
+      this.showBracketModal();
     });
-
-    tabCareerBtn.addEventListener('click', () => {
-      tabCareerBtn.classList.add('active');
-      tabPlayBtn.classList.remove('active');
-      tabCareerPanel.classList.remove('hidden');
-      tabPlayPanel.classList.add('hidden');
-      this.renderCareerPanel();
-    });
-
-    // Mode segmented
-    const modeBtns = this.root.querySelectorAll('#mode-seg .seg-btn');
-    const formatGroup = this.root.querySelector('#format-group')!;
-    const diffGroup = this.root.querySelector('#diff-group')!;
-    const rivalStyleGroup = this.root.querySelector('#rival-style-group')!;
-    const drillGroup = this.root.querySelector('#drill-group')!;
-    modeBtns.forEach((btn) => {
+    panel.querySelectorAll('[data-launch-t]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        modeBtns.forEach((b) => b.classList.remove('selected'));
-        btn.classList.add('selected');
-        this.selectedMode = (btn as HTMLElement).dataset.mode as GameMode;
-        const isTraining = this.selectedMode === 'training';
-        formatGroup.classList.toggle('hidden', isTraining);
-        diffGroup.classList.toggle('hidden', isTraining);
-        rivalStyleGroup.classList.toggle('hidden', isTraining);
-        drillGroup.classList.toggle('hidden', !isTraining);
+        const tierId = (btn as HTMLElement).dataset.launchT as CareerTierId;
+        const size = Number((btn as HTMLElement).dataset.launchSize) as 8 | 16;
+        this.engine.startTournament(tierId, size);
+        this.renderTournamentPanel();
+        this.showBracketModal();
       });
+    });
+  }
+
+  private bindEvents(): void {
+    // 6-Entry Main Menu Hub Navigation
+    const navButtons = {
+      quick: this.root.querySelector('#nav-quick')!,
+      career: this.root.querySelector('#nav-career')!,
+      tournament: this.root.querySelector('#nav-tournament')!,
+      training: this.root.querySelector('#nav-training')!,
+      online: this.root.querySelector('#nav-online')!,
+    };
+    const panels = {
+      quick: this.root.querySelector('#tab-play-panel')!,
+      career: this.root.querySelector('#tab-career-panel')!,
+      tournament: this.root.querySelector('#tab-tournament-panel')!,
+      training: this.root.querySelector('#tab-training-panel')!,
+      online: this.root.querySelector('#tab-online-panel')!,
+    };
+    const startBtn = this.root.querySelector('#btn-start') as HTMLButtonElement;
+
+    const activateHub = (key: keyof typeof navButtons) => {
+      (Object.keys(navButtons) as Array<keyof typeof navButtons>).forEach((k) => {
+        navButtons[k].classList.toggle('active', k === key);
+        panels[k].classList.toggle('hidden', k !== key);
+      });
+      if (key === 'quick') {
+        this.selectedMode = 'pro21';
+        startBtn.textContent = '踏上場館開戰';
+        startBtn.classList.remove('hidden');
+      } else if (key === 'training') {
+        this.selectedMode = 'training';
+        startBtn.textContent = '開始動作訓練';
+        startBtn.classList.remove('hidden');
+      } else {
+        startBtn.classList.add('hidden');
+      }
+      if (key === 'career') this.renderCareerPanel();
+      if (key === 'tournament') this.renderTournamentPanel();
+    };
+
+    navButtons.quick.addEventListener('click', () => activateHub('quick'));
+    navButtons.career.addEventListener('click', () => activateHub('career'));
+    navButtons.tournament.addEventListener('click', () => activateHub('tournament'));
+    navButtons.training.addEventListener('click', () => activateHub('training'));
+    navButtons.online.addEventListener('click', () => activateHub('online'));
+    this.root.querySelector('#nav-settings')!.addEventListener('click', () => {
+      this.settingsModalEl.classList.remove('hidden');
+      this.syncSettingsUI();
     });
 
     // Match points & best-of segmented

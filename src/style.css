@@ -2139,6 +2139,71 @@ body,
 .save-io-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .save-io-status { font-size: 11px; color: #38bdf8; min-height: 14px; }
 
+/* 6-Entry Main Menu Hub Navigation */
+.menu-hub-nav {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+  margin-top: 10px;
+}
+
+.hub-btn {
+  min-height: 42px;
+  padding: 6px 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.hub-btn.active {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: #10b981;
+  color: #ecfdf5;
+}
+
+.hub-info-card {
+  background: rgba(15, 23, 42, 0.76);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  padding: 12px 14px;
+  color: #e2e8f0;
+  font-size: 12.5px;
+}
+
+.hub-info-card p {
+  font-size: 11.5px;
+  color: #94a3b8;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+
+@media (max-width: 620px) {
+  .menu-hub-nav {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .hub-btn {
+    min-height: 44px;
+    font-size: 12px;
+  }
+}
+
+@media (max-height: 500px) {
+  .menu-hub-nav {
+    grid-template-columns: repeat(6, 1fr);
+    margin-top: 6px;
+  }
+  .hub-btn {
+    min-height: 36px;
+    font-size: 11px;
+  }
+}
+
 .settings-credits {
   margin-top: 10px;
   padding-top: 8px;

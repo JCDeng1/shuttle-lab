@@ -6,6 +6,7 @@ import { CharacterAnimator } from '../character/CharacterAnimator';
 import { ArenaScene } from '../scene/ArenaScene';
 import { CameraPreset, CameraRig, CAMERA_PRESET_LABELS } from '../scene/CameraRig';
 import { SoundEngine } from '../audio/SoundEngine';
+import { CommentaryEngine } from '../audio/CommentaryEngine';
 import { ShuttlePhysics } from '../physics/ShuttlePhysics';
 import { InputController } from './InputController';
 import { InterceptPlanner } from './InterceptPlanner';
@@ -53,12 +54,14 @@ export interface EngineCallbacks {
   onCameraPresetChange?: (label: string) => void;
   onTutorialUpdate?: (state: TutorialUIState | null) => void;
   onLineCall?: (verdict: HawkEyeVerdict) => void;
+  onCommentary?: (text: string) => void;
 }
 
 export class GameEngine {
   public readonly arena: ArenaScene;
   public readonly cameraRig: CameraRig;
   public readonly sound = new SoundEngine();
+  public readonly commentary = new CommentaryEngine();
   public readonly input: InputController;
   public readonly shuttle: ShuttlePhysics;
   public readonly match = new MatchManager();
@@ -116,6 +119,10 @@ export class GameEngine {
   private lastAutoSplitShotId = -1;
   private lastPlayerHitPos = new THREE.Vector3(0, 0, 3.3);
   private lastPlayerShotType: ShotType = 'SERVE_LOW';
+  private rallyHadDivingSave = false;
+  private rallyHadNetClip = false;
+  private lastPointWinner: 'player' | 'ai' | null = null;
+  private winStreakCount = 0;
 
   // Interactive 4-step Onboarding Tutorial state
   public tutorialStep: 0 | 1 | 2 | 3 | 4 = 0;
@@ -146,6 +153,11 @@ export class GameEngine {
     this.sound.setShoutVolume(this.careerData.settings.shoutVolume ?? 0.75);
     this.sound.setBgmVolume(this.careerData.settings.bgmVolume ?? 0.35);
     this.sound.setSynthBgmEnabled(this.careerData.settings.synthBgmEnabled ?? false);
+    this.commentary.onSubtitle = (text) => this.callbacks.onCommentary?.(text);
+    this.commentary.setEnabled(this.careerData.settings.commentaryEnabled ?? true);
+    this.commentary.setVolume(this.careerData.settings.commentaryVolume ?? 0.85);
+    this.commentary.setMasterVolume(this.careerData.settings.masterVolume ?? 0.85);
+    this.commentary.setMuted(this.sound.muted);
     const savedRival = RIVALS.find((r) => r.id === this.careerData.selectedRivalId) ?? RIVALS[0];
     this.ai.rival = savedRival;
 
@@ -153,7 +165,9 @@ export class GameEngine {
       onNetHit: (x, y, intensity, isClip) => {
         this.arena.triggerNetRipple(x, y, intensity);
         this.sound.playNetHit(isClip, x);
-        if (!isClip && (this.phase === 'RALLY' || this.phase === 'MENU_DEMO')) {
+        if (isClip) {
+          this.rallyHadNetClip = true;
+        } else if (this.phase === 'RALLY' || this.phase === 'MENU_DEMO') {
           this.handleNetFault();
         }
       },
@@ -215,6 +229,7 @@ export class GameEngine {
       if (this.phase === 'RALLY' || this.phase === 'SERVING') {
         this.setPhase('PAUSED');
         this.sound.setMatchBgmActive(false);
+        this.commentary.cancel();
       } else if (this.phase === 'PAUSED') {
         this.setPhase(this.shuttle.active ? 'RALLY' : 'SERVING');
         this.sound.setMatchBgmActive(this.match.mode !== 'tutorial');
@@ -424,6 +439,11 @@ export class GameEngine {
   public startGame(mode: GameMode, difficulty: AIDifficulty, drill: TrainingDrill = 'mixed'): void {
     this.sound.unlock();
     this.sound.resetMatchAudio();
+    this.commentary.cancel();
+    this.rallyHadDivingSave = false;
+    this.rallyHadNetClip = false;
+    this.lastPointWinner = null;
+    this.winStreakCount = 0;
     this.tutorialStep = 0;
     this.tutorialFrozen = false;
     this.callbacks.onTutorialUpdate?.(null);
@@ -613,6 +633,7 @@ export class GameEngine {
     this.tutorialFrozen = false;
     this.sound.resetMatchAudio();
     this.sound.setMatchBgmActive(false);
+    this.commentary.cancel();
     this.callbacks.onTutorialUpdate?.(null);
     this.timeScale = 1.0;
     this.preselected = null;
@@ -641,6 +662,9 @@ export class GameEngine {
 
   private beginServe(): void {
     this.input.clearAll();
+    this.commentary.cancel();
+    this.rallyHadDivingSave = false;
+    this.rallyHadNetClip = false;
     this.arena.showHawkEyeMarker(false);
     this.cameraRig.stopHawkEyeFocus();
 
@@ -1067,12 +1091,22 @@ export class GameEngine {
     z?: number,
     verdict?: HawkEyeVerdict
   ): void {
+    const rallyHitsCount = this.match.rallyHits;
+    const hadDive = this.rallyHadDivingSave;
+    const hadClip = this.rallyHadNetClip;
     const result = this.match.awardPoint(winner, reason, x, z, this.shuttle.lastHitter, {
       shotType: reason === 'winner' ? this.shuttle.lastShotType : this.lastPlayerShotType,
       playerPosX: this.lastPlayerHitPos.x,
       playerPosZ: this.lastPlayerHitPos.z,
     });
     this.callbacks.onScoreChange?.();
+
+    if (this.lastPointWinner === winner) {
+      this.winStreakCount++;
+    } else {
+      this.lastPointWinner = winner;
+      this.winStreakCount = 1;
+    }
 
     this.sound.setRallyTension(0);
     if (this.match.mode !== 'tutorial') {
@@ -1081,11 +1115,14 @@ export class GameEngine {
         (this.shuttle.lastShotType === 'SMASH' ||
           this.shuttle.lastShotType === 'JUMP_SMASH' ||
           this.shuttle.lastShotType === 'NET_KILL');
-      const isGamePoint =
-        !result.matchWon &&
-        (this.match.playerScore >= this.match.targetPoints - 1 ||
-          this.match.aiScore >= this.match.targetPoints - 1) &&
-        this.match.playerScore !== this.match.aiScore;
+      const setsToWin = this.match.mode === 'quick7' ? 1 : 2;
+      const pLead = this.match.playerScore >= this.match.targetPoints - 1 && this.match.playerScore > this.match.aiScore;
+      const aLead = this.match.aiScore >= this.match.targetPoints - 1 && this.match.aiScore > this.match.playerScore;
+      const isGamePoint = !result.matchWon && (pLead || aLead);
+      const isMatchPoint =
+        isGamePoint &&
+        ((pLead && this.match.playerSets >= setsToWin - 1) ||
+          (aLead && this.match.aiSets >= setsToWin - 1));
       this.sound.playPointReaction(winner);
       this.sound.playPlayerShout(winner, isSmashWinner);
       this.sound.playUmpireCall(
@@ -1094,6 +1131,23 @@ export class GameEngine {
         isGamePoint,
         result.matchWon
       );
+      if (this.match.mode !== 'training') {
+        const commEvent = this.commentary.pickEvent({
+          winner,
+          reason,
+          lastShotType: this.shuttle.lastShotType,
+          rallyHits: rallyHitsCount,
+          playerScore: this.match.playerScore,
+          aiScore: this.match.aiScore,
+          streakCount: this.winStreakCount,
+          hadDivingSave: hadDive,
+          hadNetClip: hadClip,
+          isGamePoint,
+          isMatchPoint,
+          isMatchOver: result.matchWon,
+        });
+        this.commentary.scheduleCommentary(commEvent, 420);
+      }
       if (result.matchWon) {
         this.sound.setMatchBgmActive(false);
       }
@@ -1144,6 +1198,7 @@ export class GameEngine {
   }
 
   private triggerDivingSave(actor: 'player' | 'ai', _reachRadius: number): void {
+    this.rallyHadDivingSave = true;
     const pos = actor === 'player' ? this.playerPos : this.aiPos;
     const dx = this.shuttle.pos.x - pos.x;
     const dz = this.shuttle.pos.z - pos.z;

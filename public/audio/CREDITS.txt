@@ -1,0 +1,11 @@
+SHUTTLE LAB 音效來源（全部為 CC0 1.0 公眾領域，可自由使用、修改、商用，不需標註）
+剪輯、分類、等化與音量調整：Shuttle Lab
+
+- 擊球聲（smash / clear / drive / drop）：
+  * "University indoor gymnasium ambient at friday (badminton)" by lastraindrop — https://freesound.org/people/lastraindrop/sounds/734893/
+  * "Badminton.wav" by PerMagnusLindborg — https://freesound.org/people/PerMagnusLindborg/sounds/324244/
+  * "Badminton hit.WAV" by 14FPanskaBubik_Lukas — https://freesound.org/people/14FPanskaBubik_Lukas/sounds/418533/
+- 揮拍風切聲（swing）：
+  * "BADMINTON SWISH.WAV" by Blodeson — https://freesound.org/people/Blodeson/sounds/651857/
+
+說明：擊球聲取自上述錄音的擊球瞬間（約 50ms），再加上自製的合成場館殘響和低頻厚度。落地聲（floor_*）和球鞋摩擦聲（shoe_*）是 Shuttle Lab 自己合成的，不是錄音。

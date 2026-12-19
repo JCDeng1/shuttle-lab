@@ -23,14 +23,14 @@ export interface AudioAssetSpecItem {
 
 /** Optional user-supplied assets placed in public/audio/ and listed in public/audio/manifest.json */
 export const AUDIO_ASSET_SPEC: ReadonlyArray<AudioAssetSpecItem> = [
-  { slot: 'hit_smash', filenames: ['hit_smash_1.ogg', 'hit_smash_2.ogg', 'hit_smash_3.ogg'], durationSec: '0.06–0.14s', format: 'OGG/MP3 48kHz mono', description: '重殺／跳殺／撲球清脆爆裂拍音（優先讀取）' },
-  { slot: 'hit_clear', filenames: ['hit_clear_1.ogg', 'hit_clear_2.ogg'], durationSec: '0.06–0.12s', format: 'OGG/MP3 48kHz mono', description: '高遠球／挑球／偷後場擊球音（優先讀取）' },
-  { slot: 'hit_drop', filenames: ['hit_drop_1.ogg', 'hit_drop_2.ogg'], durationSec: '0.05–0.10s', format: 'OGG/MP3 48kHz mono', description: '劈吊／吊球輕柔擊球音（優先讀取）' },
-  { slot: 'hit_net', filenames: ['hit_net_1.ogg', 'hit_net_2.ogg'], durationSec: '0.04–0.09s', format: 'OGG/MP3 48kHz mono', description: '搓球／放網／擋網／短發球輕觸音（優先讀取）' },
-  { slot: 'hit_drive', filenames: ['hit_drive_1.ogg', 'hit_drive_2.ogg'], durationSec: '0.05–0.11s', format: 'OGG/MP3 48kHz mono', description: '平抽球／推球清脆擊球音（優先讀取）' },
-  { slot: 'swing_whoosh', filenames: ['swing_whoosh_1.ogg', 'swing_whoosh_2.ogg'], durationSec: '0.08–0.18s', format: 'OGG/MP3 48kHz mono', description: '揮拍破空「咻」風切聲' },
+  { slot: 'hit_smash', filenames: ['smash_1.mp3', 'smash_2.mp3', 'smash_3.mp3', 'smash_4.mp3'], durationSec: '0.32–0.50s', format: 'MP3 48kHz stereo', description: '重殺／跳殺／撲球（CC0 錄音＋自製場館殘響）' },
+  { slot: 'hit_clear', filenames: ['clear_1.mp3', 'clear_2.mp3', 'clear_3.mp3', 'clear_4.mp3'], durationSec: '0.32–0.50s', format: 'MP3 48kHz stereo', description: '高遠球／挑球／偷後場（CC0 錄音＋自製場館殘響）' },
+  { slot: 'hit_drive', filenames: ['drive_1.mp3', 'drive_2.mp3', 'drive_3.mp3', 'drive_4.mp3'], durationSec: '0.32–0.50s', format: 'MP3 48kHz stereo', description: '平抽球／推球（CC0 錄音＋自製場館殘響）' },
+  { slot: 'hit_drop', filenames: ['drop_1.mp3', 'drop_2.mp3', 'drop_3.mp3', 'drop_4.mp3'], durationSec: '0.32–0.50s', format: 'MP3 48kHz stereo', description: '劈吊／吊球／搓放網（CC0 錄音＋自製場館殘響）' },
+  { slot: 'swing_whoosh', filenames: ['swing_1.mp3', 'swing_2.mp3', 'swing_3.mp3', 'swing_4.mp3'], durationSec: '0.18–0.36s', format: 'MP3 48kHz stereo', description: '揮拍風切聲（CC0 錄音）' },
+  { slot: 'floor', filenames: ['floor_1.mp3', 'floor_2.mp3', 'floor_3.mp3'], durationSec: '0.12–0.25s', format: 'MP3 48kHz mono', description: '羽球落地聲（Shuttle Lab 合成低沉悶響）' },
+  { slot: 'hit_net', filenames: ['hit_net_1.ogg', 'hit_net_2.ogg'], durationSec: '0.04–0.09s', format: 'OGG/MP3 48kHz mono', description: '可選：獨立網前輕觸音（無檔時沿用 drop）' },
   { slot: 'footstep', filenames: ['shoe_1.ogg', 'shoe_2.ogg'], durationSec: '0.10–0.22s', format: 'OGG/MP3 48kHz mono', description: '球鞋急停摩擦聲' },
-  { slot: 'shuttle_floor', filenames: ['floor_1.ogg'], durationSec: '0.12–0.25s', format: 'OGG/MP3 48kHz mono', description: '羽球落地聲' },
   { slot: 'crowd_ambience', filenames: ['crowd_ambience.ogg'], durationSec: '8–15s (無縫循環)', format: 'OGG/MP3 48kHz stereo', description: '場館底噪環境音' },
   { slot: 'crowd_cheer', filenames: ['crowd_cheer_1.ogg', 'crowd_cheer_2.ogg'], durationSec: '1.2–2.2s', format: 'OGG/MP3 48kHz stereo', description: '我方得分觀眾歡呼' },
   { slot: 'crowd_ohh', filenames: ['crowd_ohh_1.ogg'], durationSec: '0.8–1.5s', format: 'OGG/MP3 48kHz stereo', description: '失分觀眾惋惜聲' },
@@ -53,6 +53,7 @@ export class SoundEngine {
   private reverbNode: ConvolverNode | null = null;
   private reverbSendGain: GainNode | null = null;
   private hitsBus: GainNode | null = null;
+  private hitsDryBus: GainNode | null = null;
   private footstepsBus: GainNode | null = null;
   private crowdBus: GainNode | null = null;
   private uiBus: GainNode | null = null;
@@ -183,6 +184,7 @@ export class SoundEngine {
   private buildGraph(): void {
     if (!this.ctx) return;
     this.hitsBus = this.ctx.createGain();
+    this.hitsDryBus = this.ctx.createGain();
     this.footstepsBus = this.ctx.createGain();
     this.crowdBus = this.ctx.createGain();
     this.uiBus = this.ctx.createGain();
@@ -191,6 +193,7 @@ export class SoundEngine {
     this.bgmBus = this.ctx.createGain();
 
     this.hitsBus.gain.value = this.sfxVolume;
+    this.hitsDryBus.gain.value = this.sfxVolume;
     this.footstepsBus.gain.value = this.sfxVolume * 0.85;
     this.crowdBus.gain.value = this.crowdVolume;
     this.uiBus.gain.value = this.sfxVolume * 0.75;
@@ -214,6 +217,7 @@ export class SoundEngine {
     this.reverbNode = this.ctx.createConvolver();
 
     this.hitsBus.connect(this.masterGain);
+    this.hitsDryBus.connect(this.masterGain); // Pre-reverbed recordings bypass convolver reverb
     this.footstepsBus.connect(this.masterGain);
     this.crowdBus.connect(this.masterGain);
     this.uiBus.connect(this.masterGain);
@@ -343,6 +347,7 @@ export class SoundEngine {
     this.sfxVolume = Math.max(0, Math.min(1, vol));
     if (!this.ctx) return;
     if (this.hitsBus) this.hitsBus.gain.setTargetAtTime(this.sfxVolume, this.ctx.currentTime, 0.02);
+    if (this.hitsDryBus) this.hitsDryBus.gain.setTargetAtTime(this.sfxVolume, this.ctx.currentTime, 0.02);
     if (this.footstepsBus) this.footstepsBus.gain.setTargetAtTime(this.sfxVolume * 0.85, this.ctx.currentTime, 0.02);
     if (this.uiBus) this.uiBus.gain.setTargetAtTime(this.sfxVolume * 0.75, this.ctx.currentTime, 0.02);
   }
@@ -479,13 +484,13 @@ export class SoundEngine {
       shotType === 'BLOCK_NET' ||
       shotType === 'SERVE_LOW'
     ) {
-      return ['hit_net', 'drop'];
+      return ['hit_net', 'hit_drop', 'drop'];
     }
     if (shotType === 'DROP' || shotType === 'SLICE_DROP') {
       return ['hit_drop', 'drop'];
     }
     if (shotType === 'DRIVE' || shotType === 'NET_PUSH') {
-      return ['hit_drive', 'hit_clear', 'drive'];
+      return ['hit_drive', 'drive', 'hit_clear', 'clear'];
     }
     return ['hit_clear', 'clear'];
   }
@@ -589,15 +594,18 @@ export class SoundEngine {
       shotType === 'JUMP_SMASH';
     const pitchVar = 0.965 + Math.random() * 0.07;
 
-    const sample = this.pickVariant('swing_whoosh');
+    const sample = this.pickFirstVariant(['swing_whoosh', 'swing']);
     if (sample) {
+      const pitch3 = 0.97 + Math.random() * 0.06; // +/- 3%
+      const vol10 = 0.90 + Math.random() * 0.20; // +/- 10%
       const src = this.ctx.createBufferSource();
       src.buffer = sample;
-      src.playbackRate.value = pitchVar * (isSmash ? 1.12 : 0.96);
+      src.playbackRate.value = pitch3 * (isSmash ? 1.06 : 0.98);
       const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime((isSmash ? 0.24 : 0.11) * (0.94 + Math.random() * 0.12), now);
+      gain.gain.setValueAtTime((isSmash ? 0.92 : 0.56) * vol10, now);
       src.connect(gain);
-      const routed = this.connectRouted(gain, this.hitsBus, worldX, isOpponent, distM);
+      const dryBus = this.hitsDryBus ?? this.hitsBus;
+      const routed = this.connectRouted(gain, dryBus, worldX, isOpponent, distM);
       this.trackNodes(src, [gain, ...routed]);
       src.start(now);
       return;
@@ -657,19 +665,40 @@ export class SoundEngine {
     const isDrop = shotType === 'DROP' || shotType === 'SLICE_DROP';
     const isDrive = shotType === 'DRIVE' || shotType === 'NET_PUSH';
 
-    // 1. Prefer custom recorded audio file variant if available
+    // 1. Prefer custom recorded audio file variant if available (already contains hall reverb -> dry bus!)
     const sample = this.pickFirstVariant(this.mapShotSlots(shotType));
     if (sample) {
+      const recPitch = 0.97 + Math.random() * 0.06; // +/- 3%
+      const recVol = 0.90 + Math.random() * 0.20; // +/- 10%
+      const netSoftTrim = isNet ? 0.72 : 1.0; // Net touches share drop files -> keep slightly softer
+      const sweetBoost = isSweetSpot ? 1.08 : 0.92; // Preserve pre-baked tier loudness across smash/clear/drive/drop
+
       const src = this.ctx.createBufferSource();
       src.buffer = sample;
-      src.playbackRate.value = pitchVar * (isSweetSpot && !isOpponent ? 1.02 : 1.0);
+      src.playbackRate.value = recPitch;
+
+      const chain: AudioNode[] = [];
+      let tail: AudioNode = src;
+
+      // Express sweet-spot crisply via subtle high-shelf brightness (NO descending chirp!)
+      if (isSweetSpot && !isOpponent) {
+        const shelf = this.ctx.createBiquadFilter();
+        shelf.type = 'highshelf';
+        shelf.frequency.setValueAtTime(3200, now);
+        shelf.gain.setValueAtTime(2.5, now);
+        tail.connect(shelf);
+        tail = shelf;
+        chain.push(shelf);
+      }
 
       const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime((isSweetSpot ? 1.0 : 0.84) * pwrScale * volVar, now);
+      gain.gain.setValueAtTime(netSoftTrim * sweetBoost * recVol, now);
+      tail.connect(gain);
+      chain.push(gain);
 
-      src.connect(gain);
-      const routed = this.connectRouted(gain, this.hitsBus, worldX, isOpponent, distM);
-      this.trackNodes(src, [gain, ...routed]);
+      const dryBus = this.hitsDryBus ?? this.hitsBus;
+      const routed = this.connectRouted(gain, dryBus, worldX, isOpponent, distM);
+      this.trackNodes(src, [...chain, ...routed]);
       src.start(now);
       return;
     }
@@ -738,37 +767,55 @@ export class SoundEngine {
   public playFloorHit(worldX = 0, speed = 4): void {
     if (this.muted || !this.ctx || !this.hitsBus || this.ctx.state === 'suspended') return;
     const now = this.ctx.currentTime;
-    const jitter = this.pitchJitter();
-    const sample = this.pickVariant('floor');
+    const dryBus = this.hitsDryBus ?? this.hitsBus;
+    const sample = this.pickFirstVariant(['floor', 'shuttle_floor']);
     if (sample) {
+      const recPitch = 0.97 + Math.random() * 0.06; // +/- 3%
+      const recVol = 0.90 + Math.random() * 0.20; // +/- 10%
       const src = this.ctx.createBufferSource();
       src.buffer = sample;
-      src.playbackRate.value = jitter;
+      src.playbackRate.value = recPitch;
       const gain = this.ctx.createGain();
-      gain.gain.value = Math.max(0.25, Math.min(0.85, speed / 10));
+      gain.gain.setValueAtTime(Math.max(0.14, Math.min(0.36, speed / 22)) * recVol, now);
       src.connect(gain);
-      const routed = this.connectRouted(gain, this.hitsBus, worldX, false);
+      const routed = this.connectRouted(gain, dryBus, worldX, false);
       this.trackNodes(src, [gain, ...routed]);
       src.start(now);
       return;
     }
 
-    // Cork-on-PVC thump
+    // Short, muted, constant-pitch cork-on-PVC thud ("篤", <= 35ms, NO pitch glide!)
+    const v = Math.max(0.08, Math.min(0.22, speed / 24));
+    const noiseBuf = this.crispNoiseBuffer ?? this.noiseBuffer;
+    if (noiseBuf) {
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = noiseBuf;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(280, now);
+      lp.Q.setValueAtTime(0.7, now);
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(v * 0.75, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+      nSrc.connect(lp);
+      lp.connect(nGain);
+      const nRouted = this.connectRouted(nGain, dryBus, worldX, false);
+      this.trackNodes(nSrc, [lp, nGain, ...nRouted]);
+      nSrc.start(now);
+      nSrc.stop(now + 0.034);
+    }
+
     const osc = this.ctx.createOscillator();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(210 * jitter, now);
-    osc.frequency.exponentialRampToValueAtTime(68, now + 0.075);
-
+    osc.frequency.setValueAtTime(105, now);
     const gain = this.ctx.createGain();
-    const v = Math.max(0.14, Math.min(0.38, speed / 14));
-    gain.gain.setValueAtTime(v, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
-
+    gain.gain.setValueAtTime(v * 0.42, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
     osc.connect(gain);
-    const routed = this.connectRouted(gain, this.hitsBus, worldX, false);
+    const routed = this.connectRouted(gain, dryBus, worldX, false);
     this.trackNodes(osc, [gain, ...routed]);
     osc.start(now);
-    osc.stop(now + 0.09);
+    osc.stop(now + 0.032);
   }
 
   public playNetHit(isClip: boolean, worldX = 0): void {

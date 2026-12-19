@@ -17,6 +17,8 @@ export interface SaveSettings {
   shoutVolume?: number;
   bgmVolume?: number;
   synthBgmEnabled?: boolean;
+  commentaryEnabled?: boolean;
+  commentaryVolume?: number;
 }
 
 export interface CareerSaveData {
@@ -73,6 +75,8 @@ export function createDefaultSave(): CareerSaveData {
       shoutVolume: 0.75,
       bgmVolume: 0.35,
       synthBgmEnabled: false,
+      commentaryEnabled: true,
+      commentaryVolume: 0.85,
     },
     savedAtIso: new Date().toISOString(),
     tutorialCompleted: false,
@@ -147,6 +151,8 @@ export class SaveManager {
         shoutVolume: typeof newest.settings?.shoutVolume === 'number' ? newest.settings.shoutVolume : 0.75,
         bgmVolume: typeof newest.settings?.bgmVolume === 'number' ? newest.settings.bgmVolume : 0.35,
         synthBgmEnabled: newest.settings?.synthBgmEnabled ?? false,
+        commentaryEnabled: newest.settings?.commentaryEnabled ?? true,
+        commentaryVolume: typeof newest.settings?.commentaryVolume === 'number' ? newest.settings.commentaryVolume : 0.85,
       };
       if (typeof newest.tutorialCompleted !== 'boolean') {
         newest.tutorialCompleted = (newest.wins + newest.losses) > 0;

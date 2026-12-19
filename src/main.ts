@@ -17,6 +17,7 @@ const engine = new GameEngine(canvas, {
   onCameraPresetChange: (label) => ui?.updateCameraLabel(label),
   onTutorialUpdate: (state) => ui?.updateTutorial(state),
   onLineCall: (verdict) => ui?.showLineCall(verdict),
+  onCommentary: (text) => ui?.showCommentarySubtitle(text),
 });
 
 ui = new UIManager(hudRoot, engine);

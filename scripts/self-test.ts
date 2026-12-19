@@ -18,6 +18,12 @@ import { HawkEyeSystem } from '../src/game/HawkEyeSystem';
 import { ShotIntent } from '../src/game/InputController';
 import { CameraPreset, CameraRig } from '../src/scene/CameraRig';
 import { AUDIO_ASSET_SPEC, SoundEngine } from '../src/audio/SoundEngine';
+import {
+  COMMENTARY_LINES,
+  CommentaryEngine,
+  CommentaryEvent,
+  selectChineseVoiceIndex,
+} from '../src/audio/CommentaryEngine';
 import { ActionAnimName } from '../src/character/BiomechPoses';
 import { HumanRig, PLAYER_THEME, AI_THEME } from '../src/character/HumanRig';
 import { CharacterAnimator } from '../src/character/CharacterAnimator';
@@ -1780,4 +1786,135 @@ for (let i = 0; i < 40; i++) {
 assert(diveTypes.has('LIFT') && diveTypes.has('BLOCK_NET'), 'Diving save should produce both LIFT and BLOCK_NET depending on depth');
 assert(geSource.includes('this.playerDiveRecoveryTimer = 1.0;'), 'Player dive recovery timer must be ~1.0s (in [0.8, 1.2]s)');
 console.log('  - Strict trigger, LIFT/BLOCK_NET weak returns, AI<=player odds, 1.0s recovery (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 22: CC0 Audio Assets, Dry-Bus Routing, No Chirp/Glide & Commentary
+// ---------------------------------------------------------------------------
+console.log('\n[Test 22] CC0 Audio Assets, Dry-Bus Routing, Floor Thud & CommentaryEngine:');
+const audioDir = path.resolve(process.cwd(), 'public/audio');
+const manifestPath = path.join(audioDir, 'manifest.json');
+const creditsPath = path.join(audioDir, 'CREDITS.txt');
+assert(fs.existsSync(manifestPath), 'public/audio/manifest.json must exist');
+assert(fs.existsSync(creditsPath), 'public/audio/CREDITS.txt must exist');
+
+const manifestJson = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+  maxTotalBytes?: number;
+  slots?: Record<string, string[]>;
+};
+const expectedSlots: Record<string, number> = {
+  hit_smash: 4,
+  hit_clear: 4,
+  hit_drive: 4,
+  hit_drop: 4,
+  swing_whoosh: 4,
+  floor: 3,
+};
+let manifestTotalFiles = 0;
+let manifestTotalBytes = 0;
+for (const [slot, expectedCount] of Object.entries(expectedSlots)) {
+  const files = manifestJson.slots?.[slot] ?? [];
+  assert(files.length === expectedCount, `manifest slot ${slot} expected ${expectedCount} files, got ${files.length}`);
+  for (const fn of files) {
+    const full = path.join(audioDir, fn);
+    assert(fs.existsSync(full), `Missing audio asset listed in manifest: ${fn}`);
+    manifestTotalBytes += fs.statSync(full).size;
+    manifestTotalFiles++;
+  }
+}
+assert(manifestTotalFiles === 23, `Expected 23 registered CC0/synth MP3 files, got ${manifestTotalFiles}`);
+assert(manifestTotalBytes <= 1572864, `Total manifest audio bytes (${manifestTotalBytes}) exceeds 1.5 MB cap`);
+
+const sndSource = fs.readFileSync(path.resolve(process.cwd(), 'src/audio/SoundEngine.ts'), 'utf8');
+assert(!sndSource.includes('triggerSweetSpotCrisp'), 'triggerSweetSpotCrisp must be completely absent');
+assert(sndSource.includes('this.hitsDryBus.connect(this.masterGain);'), 'hitsDryBus must connect to masterGain');
+assert(!sndSource.includes('this.hitsDryBus.connect(this.reverbSendGain)'), 'hitsDryBus must NOT feed convolver reverb');
+const floorFnStart = sndSource.indexOf('public playFloorHit(');
+const floorFnEnd = sndSource.indexOf('public playNetHit(');
+const floorFnSlice = sndSource.slice(floorFnStart, floorFnEnd);
+assert(!floorFnSlice.includes('frequency.exponentialRampToValueAtTime'), 'Synthetic floor hit must NOT glide pitch');
+assert(!floorFnSlice.includes('210'), 'Old 210Hz floor chirp must be removed');
+
+// Verify synthetic floor hit spawns short thud (<= 35ms) with no oscillator pitch ramp
+mockAudio.scheduled.length = 0;
+leakEngine.playFloorHit(0.2, 6);
+const floorNodes = mockAudio.scheduled.splice(0, mockAudio.scheduled.length);
+assert(floorNodes.length >= 1, 'Synthetic floor hit must spawn audio nodes');
+for (const s of floorNodes) {
+  assert((s.stopAt ?? 9) <= 0.04, `Floor hit fallback must be ultra-short <=40ms, got ${s.stopAt}`);
+  if ((s as unknown as { kind: string }).kind === 'osc') {
+    const f = (s as unknown as { frequency: { value: number } }).frequency.value;
+    assert(f === 105, `Expected constant 105Hz muted floor thud, got ${f}Hz`);
+  }
+  if (s.onended) s.onended({} as Event);
+}
+mockAudio.flushEnded();
+assert(leakEngine.getActiveNodeCount() === 0, 'Floor hit nodes must disconnect cleanly');
+
+// Verify UI credit text
+const uiSrcForCredits = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/UIManager.ts'), 'utf8');
+assert(
+  uiSrcForCredits.includes('音效來源：Freesound（CC0），經 Shuttle Lab 處理'),
+  'Settings modal must display Freesound CC0 audio credits'
+);
+
+// Verify CommentaryEngine lines, length, no-repeat & Chinese voice priority
+const allCommEvents: CommentaryEvent[] = [
+  'match_over',
+  'match_point',
+  'game_point',
+  'diving_save',
+  'long_rally',
+  'streak',
+  'tied',
+  'net_clip',
+  'out',
+  'smash_winner',
+  'net_winner',
+  'opponent_error',
+  'player_error',
+];
+const commEngine = new CommentaryEngine();
+for (const ev of allCommEvents) {
+  const lines = COMMENTARY_LINES[ev];
+  assert(lines.length >= 4 && lines.length <= 6, `Commentary event ${ev} must have 4-6 lines, got ${lines.length}`);
+  for (const line of lines) {
+    assert(line.length >= 3 && line.length <= 8, `Commentary line "${line}" (${ev}) must be 3-8 chars`);
+  }
+  let prev = '';
+  for (let i = 0; i < 12; i++) {
+    const picked = commEngine.pickLine(ev);
+    assert(picked !== prev, `Commentary event ${ev} repeated "${picked}" consecutively`);
+    prev = picked;
+  }
+}
+assert(
+  selectChineseVoiceIndex([{ lang: 'en-US' }, { lang: 'zh-CN' }, { lang: 'zh-HK' }, { lang: 'zh-TW' }]) === 3,
+  'Voice priority must pick zh-TW first'
+);
+assert(
+  selectChineseVoiceIndex([{ lang: 'en-US' }, { lang: 'zh-CN' }, { lang: 'zh-HK' }]) === 2,
+  'Voice priority must pick zh-HK second'
+);
+assert(
+  selectChineseVoiceIndex([{ lang: 'en-US' }, { lang: 'zh-CN' }]) === 1,
+  'Voice priority must pick any zh* third'
+);
+assert(
+  selectChineseVoiceIndex([{ lang: 'en-US' }, { lang: 'ja-JP' }]) === -1,
+  'Voice priority must return -1 when no Chinese voice exists (subtitle only)'
+);
+assert(
+  commEngine.pickEvent({
+    winner: 'player', reason: 'winner', lastShotType: 'SMASH', rallyHits: 12,
+    playerScore: 7, aiScore: 5, streakCount: 4, hadDivingSave: true, hadNetClip: true,
+    isGamePoint: false, isMatchPoint: false, isMatchOver: true,
+  }) === 'match_over',
+  'Commentary priority must put match_over first'
+);
+
+// Legacy save defaults for commentary
+const legacyCommSave = new SaveManager().load();
+assert(legacyCommSave.settings.commentaryEnabled === true, 'Default commentaryEnabled must be true');
+assert(legacyCommSave.settings.commentaryVolume === 0.85, 'Default commentaryVolume must be 0.85');
+console.log(`  - ${manifestTotalFiles} files (${(manifestTotalBytes / 1024).toFixed(1)} KB), dry bus, constant-pitch floor thud, 13 commentary events & zh-TW priority (PASSED)`);
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

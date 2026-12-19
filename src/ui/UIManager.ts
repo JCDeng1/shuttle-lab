@@ -70,6 +70,11 @@ export class UIManager {
   private settingShoutVolEl!: HTMLInputElement;
   private settingBgmVolEl!: HTMLInputElement;
   private settingSynthBgmBtnEl!: HTMLButtonElement;
+  private settingCommentaryBtnEl!: HTMLButtonElement;
+  private settingCommentaryVolEl!: HTMLInputElement;
+  private settingCommentaryValEl!: HTMLElement;
+  private commentarySubtitleEl!: HTMLElement;
+  private commentaryTimeout: number | null = null;
   private settingMasterValEl!: HTMLElement;
   private settingSfxValEl!: HTMLElement;
   private settingCrowdValEl!: HTMLElement;
@@ -216,6 +221,9 @@ export class UIManager {
         <div id="tut-hint" class="tut-hint">👆 拖曳左下小地圖角落</div>
         <div id="tut-retry" class="tut-retry hidden"></div>
       </div>
+
+      <!-- Single-line Commentary Subtitle (top center, auto-fades ~2s) -->
+      <div id="commentary-subtitle" class="commentary-subtitle hidden"></div>
 
       <div id="serve-prompt" class="serve-prompt faded">
         發球準備中：按 <b>滑鼠左鍵</b> 發貼網短球，或 <b>右鍵</b> 發後場高遠球
@@ -421,9 +429,18 @@ export class UIManager {
               <button id="setting-synth-bgm-btn" class="mini-btn">${this.engine.careerData.settings.synthBgmEnabled ? '開啟' : '關閉'}</button>
             </div>
             <div class="setting-row">
+              <span>🎙 比賽解說</span>
+              <button id="setting-commentary-btn" class="mini-btn">${(this.engine.careerData.settings.commentaryEnabled ?? true) ? '開啟' : '關閉'}</button>
+            </div>
+            <div class="setting-row">
+              <span>🗣 解說音量 <b id="val-commentary-vol">${Math.round((this.engine.careerData.settings.commentaryVolume ?? 0.85) * 100)}%</b></span>
+              <input id="setting-commentary-vol" class="vol-slider" type="range" min="0" max="100" value="${Math.round((this.engine.careerData.settings.commentaryVolume ?? 0.85) * 100)}" />
+            </div>
+            <div class="setting-row">
               <span>🎓 新手教學</span>
               <button id="btn-setting-tutorial" class="mini-btn">重玩教學</button>
             </div>
+            <div class="settings-credits">音效來源：Freesound（CC0），經 Shuttle Lab 處理</div>
           </div>
         </div>
       </div>
@@ -526,6 +543,10 @@ export class UIManager {
     this.settingShoutVolEl = this.root.querySelector('#setting-shout-vol')!;
     this.settingBgmVolEl = this.root.querySelector('#setting-bgm-vol')!;
     this.settingSynthBgmBtnEl = this.root.querySelector('#setting-synth-bgm-btn')!;
+    this.settingCommentaryBtnEl = this.root.querySelector('#setting-commentary-btn')!;
+    this.settingCommentaryVolEl = this.root.querySelector('#setting-commentary-vol')!;
+    this.settingCommentaryValEl = this.root.querySelector('#val-commentary-vol')!;
+    this.commentarySubtitleEl = this.root.querySelector('#commentary-subtitle')!;
     this.settingMasterValEl = this.root.querySelector('#val-master-vol')!;
     this.settingSfxValEl = this.root.querySelector('#val-sfx-vol')!;
     this.settingCrowdValEl = this.root.querySelector('#val-crowd-vol')!;
@@ -918,7 +939,9 @@ export class UIManager {
     });
 
     this.settingSoundBtnEl.addEventListener('click', () => {
-      this.engine.sound.setMuted(!this.engine.sound.muted);
+      const nextMuted = !this.engine.sound.muted;
+      this.engine.sound.setMuted(nextMuted);
+      this.engine.commentary.setMuted(nextMuted);
       this.engine.sound.playUIClick();
       this.syncSettingsUI();
     });
@@ -927,6 +950,7 @@ export class UIManager {
       const val = Number(this.settingMasterVolEl.value) / 100;
       this.engine.sound.unlock();
       this.engine.sound.setMasterVolume(val);
+      this.engine.commentary.setMasterVolume(val);
       this.engine.careerData.settings.masterVolume = val;
       this.engine.saveManager.save(this.engine.careerData);
       this.settingMasterValEl.textContent = `${this.settingMasterVolEl.value}%`;
@@ -984,6 +1008,22 @@ export class UIManager {
       this.engine.careerData.settings.synthBgmEnabled = next;
       this.engine.saveManager.save(this.engine.careerData);
       this.syncSettingsUI();
+    });
+
+    this.settingCommentaryBtnEl.addEventListener('click', () => {
+      const next = !(this.engine.careerData.settings.commentaryEnabled ?? true);
+      this.engine.commentary.setEnabled(next);
+      this.engine.careerData.settings.commentaryEnabled = next;
+      this.engine.saveManager.save(this.engine.careerData);
+      this.syncSettingsUI();
+    });
+
+    this.settingCommentaryVolEl.addEventListener('input', () => {
+      const val = Number(this.settingCommentaryVolEl.value) / 100;
+      this.engine.commentary.setVolume(val);
+      this.engine.careerData.settings.commentaryVolume = val;
+      this.engine.saveManager.save(this.engine.careerData);
+      this.settingCommentaryValEl.textContent = `${this.settingCommentaryVolEl.value}%`;
     });
 
     this.root.querySelector('#btn-pause')!.addEventListener('click', () => {
@@ -1053,6 +1093,12 @@ export class UIManager {
     const synthOn = Boolean(this.engine.careerData.settings.synthBgmEnabled);
     this.settingSynthBgmBtnEl.textContent = synthOn ? '開啟' : '關閉';
     this.settingSynthBgmBtnEl.classList.toggle('off', !synthOn);
+    const commOn = this.engine.careerData.settings.commentaryEnabled ?? true;
+    this.settingCommentaryBtnEl.textContent = commOn ? '開啟' : '關閉';
+    this.settingCommentaryBtnEl.classList.toggle('off', !commOn);
+    const comv = Math.round((this.engine.careerData.settings.commentaryVolume ?? 0.85) * 100);
+    this.settingCommentaryVolEl.value = String(comv);
+    this.settingCommentaryValEl.textContent = `${comv}%`;
 
     this.menuAssistBtnEl.classList.toggle('selected', this.selectedAssist);
     this.menuAssistBtnEl.textContent = this.selectedAssist ? '🦶 輔助步法：開' : '🦶 輔助步法：關';
@@ -1533,6 +1579,20 @@ export class UIManager {
     this.telemetryTimeout = window.setTimeout(() => {
       this.telemetryEl.classList.add('hidden');
     }, 2600);
+  }
+
+  public showCommentarySubtitle(text: string): void {
+    if (!this.commentarySubtitleEl || !text) return;
+    this.commentarySubtitleEl.textContent = `🎙 ${text}`;
+    this.commentarySubtitleEl.classList.remove('hidden', 'fading');
+    if (this.commentaryTimeout) window.clearTimeout(this.commentaryTimeout);
+    this.commentaryTimeout = window.setTimeout(() => {
+      this.commentarySubtitleEl.classList.add('fading');
+      this.commentaryTimeout = window.setTimeout(() => {
+        this.commentarySubtitleEl.classList.add('hidden');
+        this.commentarySubtitleEl.classList.remove('fading');
+      }, 280);
+    }, 1850);
   }
 
   public showPointBanner(ev: PointBannerEvent): void {

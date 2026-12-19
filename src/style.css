@@ -2114,6 +2114,31 @@ body,
 .shop-eq-tag { font-size: 10px; font-weight: 800; color: #34d399; white-space: nowrap; }
 .shop-buy-btn { color: #fde047; border-color: rgba(250, 204, 21, 0.45); }
 
+/* Save JSON Export/Import */
+.save-io-box {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.save-io-head { font-size: 12px; font-weight: 700; color: #e2e8f0; }
+.save-json-textarea {
+  width: 100%;
+  background: rgba(2, 6, 23, 0.78);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 11px;
+  font-family: ui-monospace, monospace;
+  resize: vertical;
+}
+.save-io-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.save-io-status { font-size: 11px; color: #38bdf8; min-height: 14px; }
+
 .settings-credits {
   margin-top: 10px;
   padding-top: 8px;

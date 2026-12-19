@@ -35,6 +35,7 @@ import {
 } from '../game/GameEngine';
 import { ControlScheme, ShotIntent } from '../game/InputController';
 import { DRILL_LABELS_ZH, GameMode, SetSummary, TrainingDrill, analyzeMatchLosses } from '../game/MatchManager';
+import { exportSaveJson } from '../storage/SaveManager';
 import { ARENA_THEMES, ArenaThemeId } from '../scene/ArenaScene';
 import { CAMERA_PRESET_LABELS } from '../scene/CameraRig';
 
@@ -540,6 +541,15 @@ export class UIManager {
             <div class="setting-row">
               <span>🎓 新手教學</span>
               <button id="btn-setting-tutorial" class="mini-btn">重玩教學</button>
+            </div>
+            <div class="save-io-box">
+              <div class="save-io-head">💾 存檔匯出／匯入（JSON）</div>
+              <textarea id="save-json-input" class="save-json-textarea" rows="3" placeholder="點「匯出」產生存檔文字，或貼上後點「匯入」"></textarea>
+              <div class="save-io-actions">
+                <button id="btn-export-save" type="button" class="mini-btn">匯出存檔 JSON</button>
+                <button id="btn-import-save" type="button" class="mini-btn">匯入存檔 JSON</button>
+              </div>
+              <div id="save-io-status" class="save-io-status"></div>
             </div>
             <div class="settings-credits">音效來源：Freesound（CC0），經 Shuttle Lab 處理</div>
           </div>
@@ -1443,6 +1453,32 @@ export class UIManager {
       this.engine.careerData.settings.commentarySubtitles = next;
       this.engine.saveManager.save(this.engine.careerData);
       this.syncSettingsUI();
+    });
+
+    this.root.querySelector('#btn-export-save')?.addEventListener('click', () => {
+      const json = exportSaveJson(this.engine.careerData);
+      const area = this.root.querySelector('#save-json-input') as HTMLTextAreaElement;
+      const status = this.root.querySelector('#save-io-status')!;
+      area.value = json;
+      area.select?.();
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(json).catch(() => {});
+      }
+      status.textContent = `已匯出 v4 存檔（${json.length} 字元）`;
+    });
+
+    this.root.querySelector('#btn-import-save')?.addEventListener('click', () => {
+      const area = this.root.querySelector('#save-json-input') as HTMLTextAreaElement;
+      const status = this.root.querySelector('#save-io-status')!;
+      const res = this.engine.importCareerSaveJson(area.value);
+      if (res.ok) {
+        status.textContent = '✅ 匯入成功，已更新球員與進度';
+        this.renderCareerPanel();
+        this.syncSettingsUI();
+        this.updateSaveBadge();
+      } else {
+        status.textContent = `⚠️ ${res.error ?? '匯入失敗'}`;
+      }
     });
 
     this.root.querySelector('#btn-pause')!.addEventListener('click', () => {

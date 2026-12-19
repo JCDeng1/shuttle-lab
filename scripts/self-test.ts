@@ -26,7 +26,13 @@ import {
   purchaseCosmetic,
 } from '../src/game/CosmeticShop';
 import { MatchManager, analyzeMatchLosses } from '../src/game/MatchManager';
-import { SaveManager, computeMatchRewards } from '../src/storage/SaveManager';
+import {
+  CURRENT_SAVE_VERSION,
+  SaveManager,
+  computeMatchRewards,
+  exportSaveJson,
+  importSaveJson,
+} from '../src/storage/SaveManager';
 import { InterceptPlanner } from '../src/game/InterceptPlanner';
 import {
   computeDerivedCaps,
@@ -2727,4 +2733,55 @@ console.log('\n[Test 36] Coin-Only Cosmetic Shop & Zero Stat Impact:');
   assert(JSON.stringify(capsBefore) === JSON.stringify(capsAfter), 'Cosmetics must never alter physics caps');
 }
 console.log('  - 16 cosmetics, coin deduction, insufficient-funds guard & zero stat impact (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 37: Save v3 -> v4 Migration & JSON Copy-Paste Export/Import
+// ---------------------------------------------------------------------------
+console.log('\n[Test 37] Save v3->v4 Migration & JSON Export/Import:');
+{
+  const smPrev = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const oldV3 = {
+    version: 3 as const,
+    playerName: '遷移測試',
+    stats: { ...DEFAULT_PLAYER_STATS, power: 110 }, // intentionally above cap
+    trainingPoints: 3,
+    fatigue: 0,
+    wins: 5,
+    losses: 2,
+    selectedRivalId: 'chen_yuxiang',
+    rivalWins: {},
+    settings: { cameraPreset: 'immersive' as CameraPreset, controlScheme: 'mouse_wasd' as const, assistFootwork: true, showLandingAid: true, touchPreview: false },
+    savedAtIso: new Date().toISOString(),
+  };
+  let h = 0x811c9dc5;
+  const js = JSON.stringify(oldV3);
+  for (let i = 0; i < js.length; i++) { h ^= js.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  mem.set('shuttlelab_v3_save_0', JSON.stringify({ checksum: h >>> 0, payload: oldV3 }));
+  (globalThis as unknown as { localStorage: Partial<Storage> }).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  };
+  try {
+    const sm = new SaveManager();
+    const migrated = sm.load();
+    assert(migrated.version === CURRENT_SAVE_VERSION, `Expected migrated version ${CURRENT_SAVE_VERSION}, got ${migrated.version}`);
+    assert(migrated.stats.power === 95, `Migrated power must clamp to 95, got ${migrated.stats.power}`);
+    migrated.coins = 320;
+    migrated.career!.rankingPoints = 480;
+    const exported = exportSaveJson(migrated);
+    const imported = importSaveJson(exported);
+    assert(imported.ok && imported.data.coins === 320 && imported.data.career?.rankingPoints === 480, 'Export/import round-trip failed');
+
+    const badJson = importSaveJson('{broken');
+    assert(!badJson.ok, 'Malformed JSON must be rejected');
+    const tampered = importSaveJson(exported.replace('"coins":320', '"coins":99999'));
+    assert(!tampered.ok, 'Tampered checksum must be rejected');
+  } finally {
+    if (smPrev) (globalThis as { localStorage?: Storage }).localStorage = smPrev;
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
+}
+console.log('  - v3->v4 migration, stat cap clamp, JSON round-trip & tamper rejection (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

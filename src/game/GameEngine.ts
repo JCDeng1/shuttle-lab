@@ -39,7 +39,7 @@ import {
   recordPlayerMatchResult,
 } from './TournamentSystem';
 import { HitAuthorityArbiter } from '../network/SyncProtocol';
-import { CareerSaveData, SaveManager, computeMatchRewards } from '../storage/SaveManager';
+import { CareerSaveData, SaveManager, computeMatchRewards, importSaveJson } from '../storage/SaveManager';
 import { HawkEyeSystem, HawkEyeVerdict } from './HawkEyeSystem';
 import { GameMode, MatchFormatOptions, MatchManager, SetSummary, TrainingDrill } from './MatchManager';
 
@@ -570,6 +570,22 @@ export class GameEngine {
       bestOf: t.bestOf,
     });
     return true;
+  }
+
+  public importCareerSaveJson(jsonText: string): { ok: boolean; error?: string } {
+    const res = importSaveJson(jsonText);
+    if (!res.ok) return { ok: false, error: res.error };
+    this.careerData = res.data;
+    this.saveManager.save(this.careerData);
+    this.playerRig.applyAppearance(this.careerData.appearance ?? DEFAULT_APPEARANCE);
+    this.arena.setArenaTheme(this.careerData.settings.arenaTheme ?? 'shuttle_lab_arena');
+    this.sound.setMasterVolume(this.careerData.settings.masterVolume ?? 0.85);
+    this.sound.setSfxVolume(this.careerData.settings.sfxVolume ?? 0.90);
+    this.sound.setCrowdVolume(this.careerData.settings.crowdVolume ?? 0.70);
+    this.commentary.setEnabled(this.careerData.settings.commentaryEnabled ?? true);
+    this.commentary.setSubtitlesEnabled(this.careerData.settings.commentarySubtitles ?? false);
+    this.commentary.setVolume(this.careerData.settings.commentaryVolume ?? 0.85);
+    return { ok: true };
   }
 
   public setArenaTheme(id: ArenaThemeId): void {

@@ -1,4 +1,10 @@
-import { AthleteStats, DEFAULT_PLAYER_STATS, normalizeRivalId } from '../game/AthleteProfile';
+import {
+  AthleteStats,
+  DEFAULT_PLAYER_STATS,
+  STAT_CAP,
+  STAT_MIN,
+  normalizeRivalId,
+} from '../game/AthleteProfile';
 import { ControlScheme } from '../game/InputController';
 import {
   CareerProgress,
@@ -34,8 +40,10 @@ export interface SaveSettings {
   matchBestOf?: 1 | 3;
 }
 
+export const CURRENT_SAVE_VERSION = 4;
+
 export interface CareerSaveData {
-  version: 3;
+  version: 3 | 4;
   playerName: string;
   stats: AthleteStats;
   trainingPoints: number;
@@ -89,7 +97,7 @@ const SAVE_KEYS = [
 
 export function createDefaultSave(): CareerSaveData {
   return {
-    version: 3,
+    version: CURRENT_SAVE_VERSION,
     playerName: '羽球挑戰者',
     stats: { ...DEFAULT_PLAYER_STATS },
     trainingPoints: 6,
@@ -149,6 +157,147 @@ function sanitizePlayerName(raw: string): string {
   return trimmed.length > 0 ? trimmed : '羽球挑戰者';
 }
 
+export function migrateSaveData(raw: unknown): CareerSaveData | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Partial<CareerSaveData>;
+  if (candidate.version !== 3 && candidate.version !== 4) return null;
+
+  const clampStat = (v: unknown, fallback: number) =>
+    Math.max(STAT_MIN, Math.min(STAT_CAP, typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : fallback));
+
+  const newest: CareerSaveData = {
+    ...(createDefaultSave()),
+    ...candidate,
+    version: CURRENT_SAVE_VERSION,
+  };
+  newest.playerName = sanitizePlayerName(typeof newest.playerName === 'string' ? newest.playerName : '');
+  newest.selectedRivalId = normalizeRivalId(typeof newest.selectedRivalId === 'string' ? newest.selectedRivalId : 'chen_yuxiang');
+  newest.stats = {
+    power: clampStat(candidate.stats?.power, DEFAULT_PLAYER_STATS.power),
+    control: clampStat(candidate.stats?.control, DEFAULT_PLAYER_STATS.control),
+    footwork: clampStat(candidate.stats?.footwork, DEFAULT_PLAYER_STATS.footwork),
+    backhand: clampStat(candidate.stats?.backhand, DEFAULT_PLAYER_STATS.backhand),
+    stamina: clampStat(candidate.stats?.stamina, DEFAULT_PLAYER_STATS.stamina),
+    netPlay: clampStat(candidate.stats?.netPlay, DEFAULT_PLAYER_STATS.netPlay ?? 74),
+  };
+
+  const migratedWins: Record<string, number> = {};
+  for (const [k, v] of Object.entries(newest.rivalWins ?? {})) {
+    const nk = normalizeRivalId(k);
+    migratedWins[nk] = (migratedWins[nk] ?? 0) + (typeof v === 'number' ? v : 0);
+  }
+  newest.rivalWins = migratedWins;
+  newest.settings = {
+    cameraPreset: newest.settings?.cameraPreset ?? 'immersive',
+    controlScheme: newest.settings?.controlScheme ?? 'mouse_wasd',
+    assistFootwork: newest.settings?.assistFootwork ?? true,
+    showLandingAid: newest.settings?.showLandingAid ?? true,
+    touchPreview: newest.settings?.touchPreview ?? false,
+    joystickMove: newest.settings?.joystickMove ?? false,
+    hapticsEnabled: newest.settings?.hapticsEnabled ?? true,
+    masterVolume: typeof newest.settings?.masterVolume === 'number' ? newest.settings.masterVolume : 0.85,
+    sfxVolume: typeof newest.settings?.sfxVolume === 'number' ? newest.settings.sfxVolume : 0.90,
+    crowdVolume: typeof newest.settings?.crowdVolume === 'number' ? newest.settings.crowdVolume : 0.70,
+    umpireVolume: typeof newest.settings?.umpireVolume === 'number' ? newest.settings.umpireVolume : 0.85,
+    shoutVolume: typeof newest.settings?.shoutVolume === 'number' ? newest.settings.shoutVolume : 0.75,
+    bgmVolume: typeof newest.settings?.bgmVolume === 'number' ? newest.settings.bgmVolume : 0.35,
+    synthBgmEnabled: newest.settings?.synthBgmEnabled ?? false,
+    commentaryEnabled: newest.settings?.commentaryEnabled ?? true,
+    commentaryVolume: typeof newest.settings?.commentaryVolume === 'number' ? newest.settings.commentaryVolume : 0.85,
+    commentarySubtitles: newest.settings?.commentarySubtitles ?? false,
+    arenaTheme: newest.settings?.arenaTheme ?? 'shuttle_lab_arena',
+    matchPoints: newest.settings?.matchPoints ?? 21,
+    matchBestOf: newest.settings?.matchBestOf ?? 3,
+  };
+  if (typeof candidate.tutorialCompleted !== 'boolean') {
+    newest.tutorialCompleted = (newest.wins + newest.losses) > 0;
+  }
+  if (!candidate.defaultDifficulty) {
+    newest.defaultDifficulty = (newest.wins + newest.losses) > 0 ? 'club' : 'amateur';
+  }
+  if (typeof newest.minimapHintSeen !== 'boolean') newest.minimapHintSeen = false;
+  if (!Array.isArray(newest.recentResults)) newest.recentResults = [];
+  if (typeof newest.xp !== 'number' || !Number.isFinite(newest.xp)) newest.xp = 0;
+  if (typeof newest.coins !== 'number' || !Number.isFinite(newest.coins)) newest.coins = 0;
+  if (!newest.career) {
+    newest.career = createDefaultCareerProgress();
+  } else {
+    const def = createDefaultCareerProgress();
+    newest.career = {
+      created: Boolean(newest.career.created),
+      dominantHand: newest.career.dominantHand === 'left' ? 'left' : 'right',
+      unlockedTierIndex: Math.max(0, Math.min(3, newest.career.unlockedTierIndex ?? 0)),
+      titlesWon: newest.career.titlesWon ?? {},
+      rankingPoints: typeof newest.career.rankingPoints === 'number' ? newest.career.rankingPoints : def.rankingPoints,
+      level: typeof newest.career.level === 'number' ? Math.max(1, newest.career.level) : def.level,
+      skillPoints: typeof newest.career.skillPoints === 'number' ? Math.max(0, newest.career.skillPoints) : def.skillPoints,
+    };
+  }
+  if (!newest.appearance) {
+    newest.appearance = { ...DEFAULT_APPEARANCE };
+  } else {
+    newest.appearance = {
+      jerseyHex: newest.appearance.jerseyHex || DEFAULT_APPEARANCE.jerseyHex,
+      racketHex: newest.appearance.racketHex || DEFAULT_APPEARANCE.racketHex,
+      shoeHex: newest.appearance.shoeHex || DEFAULT_APPEARANCE.shoeHex,
+      headbandHex: newest.appearance.headbandHex || DEFAULT_APPEARANCE.headbandHex,
+    };
+  }
+  if (!Array.isArray(newest.ownedCosmetics) || newest.ownedCosmetics.length === 0) {
+    newest.ownedCosmetics = [...DEFAULT_OWNED_COSMETICS];
+  }
+  if (newest.activeTournament === undefined) {
+    newest.activeTournament = null;
+  }
+  return newest;
+}
+
+export function exportSaveJson(data: CareerSaveData): string {
+  const payload: CareerSaveData = {
+    ...data,
+    version: CURRENT_SAVE_VERSION,
+    playerName: sanitizePlayerName(data.playerName),
+    savedAtIso: new Date().toISOString(),
+  };
+  const payloadJson = JSON.stringify(payload);
+  return JSON.stringify({
+    format: 'shuttle-lab-save',
+    version: CURRENT_SAVE_VERSION,
+    checksum: computeChecksum(payloadJson),
+    payload,
+  });
+}
+
+export function importSaveJson(
+  jsonText: string
+): { ok: true; data: CareerSaveData } | { ok: false; error: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText.trim());
+  } catch {
+    return { ok: false, error: 'JSON 格式錯誤，請確認複製內容完整' };
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    return { ok: false, error: '無效的存檔格式' };
+  }
+  const obj = parsed as Partial<WrappedSave> & { format?: string };
+  let rawPayload: unknown = parsed;
+  if (obj.payload && typeof obj.payload === 'object') {
+    if (typeof obj.checksum === 'number') {
+      const checkJson = JSON.stringify(obj.payload);
+      if (computeChecksum(checkJson) !== obj.checksum) {
+        return { ok: false, error: '存檔校驗碼不符（內容可能已損毀或被修改）' };
+      }
+    }
+    rawPayload = obj.payload;
+  }
+  const migrated = migrateSaveData(rawPayload);
+  if (!migrated) {
+    return { ok: false, error: '不支援的存檔版本或欄位不完整' };
+  }
+  return { ok: true, data: migrated };
+}
+
 export class SaveManager {
   private writeSlot = 0;
   public activeBackupCount = 0;
@@ -162,7 +311,8 @@ export class SaveManager {
         const raw = localStorage.getItem(key);
         if (!raw) continue;
         const parsed = JSON.parse(raw) as WrappedSave;
-        if (!parsed || !parsed.payload || parsed.payload.version !== 3) continue;
+        if (!parsed || !parsed.payload) continue;
+        if (parsed.payload.version !== 3 && parsed.payload.version !== 4) continue;
         const payloadJson = JSON.stringify(parsed.payload);
         if (computeChecksum(payloadJson) !== parsed.checksum) continue;
 
@@ -177,85 +327,8 @@ export class SaveManager {
 
     this.activeBackupCount = validCount;
     if (newest) {
-      newest.playerName = sanitizePlayerName(newest.playerName);
-      newest.selectedRivalId = normalizeRivalId(newest.selectedRivalId);
-      const migratedWins: Record<string, number> = {};
-      for (const [k, v] of Object.entries(newest.rivalWins ?? {})) {
-        const nk = normalizeRivalId(k);
-        migratedWins[nk] = (migratedWins[nk] ?? 0) + (typeof v === 'number' ? v : 0);
-      }
-      newest.rivalWins = migratedWins;
-      newest.settings = {
-        cameraPreset: newest.settings?.cameraPreset ?? 'immersive',
-        controlScheme: newest.settings?.controlScheme ?? 'mouse_wasd',
-        assistFootwork: newest.settings?.assistFootwork ?? true,
-        showLandingAid: newest.settings?.showLandingAid ?? true,
-        touchPreview: newest.settings?.touchPreview ?? false,
-        joystickMove: newest.settings?.joystickMove ?? false,
-        hapticsEnabled: newest.settings?.hapticsEnabled ?? true,
-        masterVolume: typeof newest.settings?.masterVolume === 'number' ? newest.settings.masterVolume : 0.85,
-        sfxVolume: typeof newest.settings?.sfxVolume === 'number' ? newest.settings.sfxVolume : 0.90,
-        crowdVolume: typeof newest.settings?.crowdVolume === 'number' ? newest.settings.crowdVolume : 0.70,
-        umpireVolume: typeof newest.settings?.umpireVolume === 'number' ? newest.settings.umpireVolume : 0.85,
-        shoutVolume: typeof newest.settings?.shoutVolume === 'number' ? newest.settings.shoutVolume : 0.75,
-        bgmVolume: typeof newest.settings?.bgmVolume === 'number' ? newest.settings.bgmVolume : 0.35,
-        synthBgmEnabled: newest.settings?.synthBgmEnabled ?? false,
-        commentaryEnabled: newest.settings?.commentaryEnabled ?? true,
-        commentaryVolume: typeof newest.settings?.commentaryVolume === 'number' ? newest.settings.commentaryVolume : 0.85,
-        commentarySubtitles: newest.settings?.commentarySubtitles ?? false,
-        arenaTheme: newest.settings?.arenaTheme ?? 'shuttle_lab_arena',
-        matchPoints: newest.settings?.matchPoints ?? 21,
-        matchBestOf: newest.settings?.matchBestOf ?? 3,
-      };
-      if (typeof newest.tutorialCompleted !== 'boolean') {
-        newest.tutorialCompleted = (newest.wins + newest.losses) > 0;
-      }
-      if (!newest.defaultDifficulty) {
-        newest.defaultDifficulty = (newest.wins + newest.losses) > 0 ? 'club' : 'amateur';
-      }
-      if (typeof newest.minimapHintSeen !== 'boolean') {
-        newest.minimapHintSeen = false;
-      }
-      if (!Array.isArray(newest.recentResults)) {
-        newest.recentResults = [];
-      }
-      if (typeof newest.xp !== 'number' || !Number.isFinite(newest.xp)) {
-        newest.xp = 0;
-      }
-      if (typeof newest.coins !== 'number' || !Number.isFinite(newest.coins)) {
-        newest.coins = 0;
-      }
-      if (!newest.career) {
-        newest.career = createDefaultCareerProgress();
-      } else {
-        const def = createDefaultCareerProgress();
-        newest.career = {
-          created: Boolean(newest.career.created),
-          dominantHand: newest.career.dominantHand === 'left' ? 'left' : 'right',
-          unlockedTierIndex: Math.max(0, Math.min(3, newest.career.unlockedTierIndex ?? 0)),
-          titlesWon: newest.career.titlesWon ?? {},
-          rankingPoints: typeof newest.career.rankingPoints === 'number' ? newest.career.rankingPoints : def.rankingPoints,
-          level: typeof newest.career.level === 'number' ? Math.max(1, newest.career.level) : def.level,
-          skillPoints: typeof newest.career.skillPoints === 'number' ? Math.max(0, newest.career.skillPoints) : def.skillPoints,
-        };
-      }
-      if (!newest.appearance) {
-        newest.appearance = { ...DEFAULT_APPEARANCE };
-      } else {
-        newest.appearance = {
-          jerseyHex: newest.appearance.jerseyHex || DEFAULT_APPEARANCE.jerseyHex,
-          racketHex: newest.appearance.racketHex || DEFAULT_APPEARANCE.racketHex,
-          shoeHex: newest.appearance.shoeHex || DEFAULT_APPEARANCE.shoeHex,
-          headbandHex: newest.appearance.headbandHex || DEFAULT_APPEARANCE.headbandHex,
-        };
-      }
-      if (!Array.isArray(newest.ownedCosmetics) || newest.ownedCosmetics.length === 0) {
-        newest.ownedCosmetics = [...DEFAULT_OWNED_COSMETICS];
-      }
-      if (newest.activeTournament === undefined) {
-        newest.activeTournament = null;
-      }
-      return newest;
+      const migrated = migrateSaveData(newest);
+      if (migrated) return migrated;
     }
 
     const fresh = createDefaultSave();
@@ -264,6 +337,7 @@ export class SaveManager {
   }
 
   public save(data: CareerSaveData): void {
+    data.version = CURRENT_SAVE_VERSION;
     data.playerName = sanitizePlayerName(data.playerName);
     data.savedAtIso = new Date().toISOString();
 

@@ -553,10 +553,12 @@ export function buildLegSkinnedMesh(
     { y: 0.22, rx: 0.043, rz: 0.047, offsetX: cx, offsetZ: 0.006, weights: [bShin, 1.0], matIndex: 0 },
     { y: 0.31, rx: 0.054, rz: 0.060, offsetX: cx, offsetZ: 0.012, weights: [bShin, 1.0], matIndex: 0 },
     { y: 0.39, rx: 0.053, rz: 0.056, offsetX: cx, offsetZ: 0.005, weights: [bShin, 0.96, bThigh, 0.04], matIndex: 0 },
-    // Smooth 5-ring Knee cubic blend (y = 0.47)
+    // Smooth 7-ring Knee cubic blend (y = 0.47) to prevent pinching under deep lunge flexion
     { y: 0.43, rx: 0.052, rz: 0.054, offsetX: cx, weights: [bShin, 0.88, bThigh, 0.12], matIndex: 0 },
+    { y: 0.44, rx: 0.0522, rz: 0.0545, offsetX: cx, weights: [bShin, 0.78, bThigh, 0.22], matIndex: 0 },
     { y: 0.45, rx: 0.052, rz: 0.054, offsetX: cx, weights: [bShin, 0.70, bThigh, 0.30], matIndex: 0 },
     { y: 0.47, rx: 0.053, rz: 0.055, offsetX: cx, weights: [bShin, 0.50, bThigh, 0.50], matIndex: 0 },
+    { y: 0.48, rx: 0.054, rz: 0.056, offsetX: cx, weights: [bThigh, 0.62, bShin, 0.38], matIndex: 0 },
     { y: 0.49, rx: 0.055, rz: 0.057, offsetX: cx, weights: [bThigh, 0.70, bShin, 0.30], matIndex: 0 },
     { y: 0.515, rx: 0.058, rz: 0.061, offsetX: cx, weights: [bThigh, 0.88, bShin, 0.12], matIndex: 0 },
     // Sculpted Quadriceps / Hamstring
@@ -566,6 +568,8 @@ export function buildLegSkinnedMesh(
     { y: 0.676, rx: 0.075, rz: 0.081, offsetX: cx, offsetZ: -0.003, weights: [bThigh, 1.0], matIndex: 1 },
     { y: 0.682, rx: 0.087, rz: 0.091, offsetX: cx, weights: [bThigh, 1.0], matIndex: 1 },
     { y: 0.79, rx: 0.090, rz: 0.096, offsetX: cx, weights: [bThigh, 0.9, bHip, 0.1], matIndex: 1 },
+    // Hip-to-shorts overlap ring eliminates crease clipping at deep hip flexion
+    { y: 0.84, rx: 0.093, rz: 0.100, offsetX: cx * 0.92, weights: [bThigh, 0.68, bHip, 0.32], matIndex: 1 },
     { y: 0.88, rx: 0.094, rz: 0.102, offsetX: cx * 0.85, weights: [bHip, 0.5, bThigh, 0.5], matIndex: 1 },
     { y: 0.92, rx: 0.078, rz: 0.085, offsetX: cx * 0.6, weights: [boneMap.pelvis, 0.75, bThigh, 0.25], matIndex: 1 },
   ];
@@ -742,6 +746,14 @@ export function buildAthleticHead(palette: AthletePalette, matSkin: THREE.Materi
     browGeo.rotateY(-s * 0.22);
     browGeo.translate(s * 0.032, 0.118, -0.093);
     browParts.push(normalizeStaticGeo(browGeo));
+
+    // Crisp upper eyelash arc to give eyes clearer athletic definition
+    const lashGeo = new THREE.TorusGeometry(0.0118, 0.0019, 6, 10, Math.PI * 0.82);
+    lashGeo.rotateZ(Math.PI * 0.09);
+    lashGeo.scale(1.12, 0.72, 0.55);
+    lashGeo.rotateY(-s * 0.22);
+    lashGeo.translate(s * 0.031, 0.1055, -0.0968);
+    browParts.push(normalizeStaticGeo(lashGeo));
   }
 
   group.add(new THREE.Mesh(mergeGeometries(scleraParts, false), matSclera));
@@ -813,6 +825,9 @@ export function buildAthleticHead(palette: AthletePalette, matSkin: THREE.Materi
       [v3(-0.024, 0.112, 0.090), v3(-0.026, 0.070, 0.098), v3(-0.018, 0.030, 0.090), 0.021],
       [v3(0.024, 0.112, 0.090), v3(0.026, 0.070, 0.098), v3(0.018, 0.030, 0.090), 0.021],
       [v3(0.0, 0.116, 0.094), v3(0.0, 0.072, 0.102), v3(0.0, 0.026, 0.094), 0.022],
+      // Extra layered back-crown volume strands for richer rear silhouette
+      [v3(-0.022, 0.202, 0.020), v3(-0.032, 0.172, 0.096), v3(-0.028, 0.110, 0.108), 0.026],
+      [v3(0.022, 0.202, 0.020), v3(0.032, 0.172, 0.096), v3(0.028, 0.110, 0.108), 0.026],
     ];
     for (const [a, m, t, r] of backLayers) {
       addHairStrand(hairParts, a, m, t, r, r * 0.72, 0.003, 0.60);

@@ -275,19 +275,38 @@ const OVERHEAD_CLEAR_KEYFRAMES: Keyframe[] = [
     t: 0.72,
     // Diagonal follow-through across non-racket hip + rear leg steps forward
     pose: p(
-      [0, -0.08, -0.12],
-      [0, 28, 0],
-      [-14, 22, 6],
-      [-10, 18, 4],
-      [48, -38, -14],
-      48,
-      86,
-      [-6, 0, -12],
-      [18, 20, -30],
-      76,
+      [0, -0.09, -0.12],
+      [0, 32, 0],
+      [-16, 26, 7],
+      [-12, 20, 5],
+      [42, -44, -18],
+      56,
+      88,
+      [-6, 0, -14],
+      [18, 22, -32],
+      78,
       [-0.19, 0, 0.14],
       [0.19, 0, -0.18],
       { footLYawDeg: 10, footRYawDeg: 18, trail: 0.3 }
+    ),
+  },
+  {
+    t: 0.86,
+    // Crisp recoil / racket tucked forward to ready recovery
+    pose: p(
+      [0, -0.13, -0.06],
+      [0, 14, 0],
+      [-16, 8, 2],
+      [-10, 6, 1],
+      [34, -18, 12],
+      76,
+      12,
+      [-4, 0, -8],
+      [26, 16, -26],
+      80,
+      [-0.21, 0, 0.04],
+      [0.21, 0, -0.06],
+      { trail: 0.05 }
     ),
   },
   { t: 1.0, pose: READY_POSE },
@@ -398,21 +417,40 @@ const JUMP_SMASH_KEYFRAMES: Keyframe[] = [
   },
   {
     t: 0.72,
-    // Non-racket LEFT leg lands first absorbing force while right leg follows through
+    // Non-racket LEFT leg lands first absorbing force while torso twists & racket tucks across hip
     pose: p(
-      [0, -0.15, -0.14],
-      [0, 34, 0],
-      [-22, 24, 6],
-      [-14, 18, 4],
-      [40, -46, -20],
-      54,
-      90,
-      [-8, 0, -10],
-      [18, 22, -32],
+      [0, -0.19, -0.15],
+      [0, 40, 0],
+      [-24, 30, 8],
+      [-16, 22, 6],
+      [32, -52, -24],
+      62,
+      94,
+      [-10, 0, -12],
+      [14, 24, -34],
+      82,
+      [-0.21, 0, -0.26],
+      [0.21, 0.04, 0.28],
+      { footRPitchDeg: -22, trail: 0.38 }
+    ),
+  },
+  {
+    t: 0.86,
+    // Balanced recoil recovery: weight sinks briefly, racket lifts back to guard
+    pose: p(
+      [0, -0.16, -0.08],
+      [0, 16, 0],
+      [-18, 10, 2],
+      [-12, 6, 1],
+      [32, -16, 14],
       78,
-      [-0.20, 0, -0.24],
-      [0.20, 0.05, 0.26],
-      { footRPitchDeg: -22, trail: 0.35 }
+      10,
+      [0, 0, -8],
+      [26, 16, -26],
+      82,
+      [-0.22, 0, -0.06],
+      [0.22, 0, 0.08],
+      { trail: 0.06 }
     ),
   },
   { t: 1.0, pose: READY_POSE },
@@ -1185,6 +1223,8 @@ export function evaluateLocomotionPose(
   const stride = 0.26 * moveBlend;
 
   const isRetreating = localVz > 0.45;
+  const isDiagonalCrossover =
+    !isRetreating && Math.abs(localVx) > 1.5 && Math.abs(localVz) > 1.0 && speed > 3.1;
   const isLateral = Math.abs(localVx) > Math.abs(localVz) * 1.1;
 
   const base = clonePose(READY_POSE);
@@ -1207,16 +1247,44 @@ export function evaluateLocomotionPose(
       THREE.MathUtils.degToRad(14),
       THREE.MathUtils.degToRad(-32)
     );
-    base.footL.set(-0.20, liftL, -0.06 + c * stride * 0.65);
-    base.footR.set(0.20, liftR, 0.06 - c * stride * 0.65);
-  } else if (isLateral) {
+    // Rear-court chasse rhythm: trailing foot gathers toward lead foot each cycle
+    const chasse = (s + 1) * 0.5;
+    base.footL.set(-0.20, liftL, -0.06 + (chasse - 0.5) * stride * 0.9);
+    base.footR.set(0.20, liftR, 0.06 - (chasse - 0.5) * stride * 0.9);
+  } else if (isDiagonalCrossover) {
+    // Fast diagonal Crossover step (交叉步): rear leg swings across midline past front foot
     const dirSign = Math.sign(localVx);
-    const stepX = c * stride * 0.9 * dirSign;
+    const crossSwing = c * stride * 1.15 * dirSign;
+    base.pelvisRot.y = THREE.MathUtils.degToRad(-32 * dirSign * moveBlend);
+    base.spineRot.y = THREE.MathUtils.degToRad(20 * dirSign * moveBlend);
+    base.spineRot.x = THREE.MathUtils.degToRad(-20 * moveBlend - 8);
+    base.spineRot.z = THREE.MathUtils.degToRad(-10 * dirSign * moveBlend);
+    base.shoulderR.set(
+      THREE.MathUtils.degToRad(44 - 10 * s * dirSign),
+      THREE.MathUtils.degToRad(-18 * dirSign),
+      THREE.MathUtils.degToRad(20)
+    );
+    base.shoulderL.set(
+      THREE.MathUtils.degToRad(28 + 14 * s * dirSign),
+      THREE.MathUtils.degToRad(14 * dirSign),
+      THREE.MathUtils.degToRad(-32)
+    );
+    base.footL.set(-0.14 + crossSwing * 0.95, liftL * 1.15, -c * stride * 0.85);
+    base.footR.set(0.14 - crossSwing * 0.95, liftR * 1.15, c * stride * 0.85);
+    base.footLYaw = THREE.MathUtils.degToRad(-14 * dirSign * moveBlend);
+    base.footRYaw = THREE.MathUtils.degToRad(-14 * dirSign * moveBlend);
+  } else if (isLateral) {
+    // Lateral Chasse (側併步): lead foot opens wide, trailing foot draws close beside it
+    const dirSign = Math.sign(localVx);
+    const chasse = (s + 1) * 0.5;
+    const spread = 0.14 + chasse * 0.24 * moveBlend;
+    const glide = (chasse - 0.5) * 0.16 * dirSign * moveBlend;
     base.pelvisRot.y = THREE.MathUtils.degToRad(-16 * dirSign * moveBlend);
-    base.spineRot.z = THREE.MathUtils.degToRad(-8 * dirSign * moveBlend);
-    base.spineRot.x = THREE.MathUtils.degToRad(-16);
-    base.footL.set(-0.27 + stepX * 0.72, liftL, -0.04);
-    base.footR.set(0.27 - stepX * 0.72, liftR, 0.04);
+    base.spineRot.z = THREE.MathUtils.degToRad(-9 * dirSign * moveBlend);
+    base.spineRot.x = THREE.MathUtils.degToRad(-17);
+    base.pelvisOffset.y = -0.13 - 0.05 * moveBlend + Math.abs(c) * 0.032 * moveBlend;
+    base.footL.set(-spread + glide, liftL, -0.04);
+    base.footR.set(spread + glide, liftR, 0.04);
   } else {
     base.spineRot.x = THREE.MathUtils.degToRad(-18 * moveBlend - 10);
     base.pelvisRot.y = THREE.MathUtils.degToRad(-12 * Math.sign(localVx || 0.01) * moveBlend);

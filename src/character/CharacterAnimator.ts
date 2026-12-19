@@ -33,6 +33,9 @@ export class CharacterAnimator {
   private breathPhase = Math.random() * Math.PI * 2;
   private prevStepSign = 1;
   private lungeStepTriggered = false;
+  private prevPlanarSpeed = 0;
+  private prevPelvisOffsetY = 0;
+  private weightSink = 0;
 
   private anticipationType: AnticipationType = 'NONE';
   private anticipationWeight = 0;
@@ -276,6 +279,21 @@ export class CharacterAnimator {
     const alpha = 1 - Math.exp(-blendRate * dt);
     interpolatePoses(this.currentPose, this.targetPose, alpha, this.currentPose);
 
+    // Stage G: landing & sharp braking weight-sink impulse (damped spring recovery)
+    let sinkImpulse = 0;
+    if (this.prevPlanarSpeed - planarSpeed > 1.6) {
+      sinkImpulse = Math.max(sinkImpulse, Math.min(0.065, (this.prevPlanarSpeed - planarSpeed) * 0.018));
+    }
+    if (this.prevPelvisOffsetY > 0.14 && this.currentPose.pelvisOffset.y <= 0.02) {
+      sinkImpulse = Math.max(sinkImpulse, 0.08);
+    }
+    if (sinkImpulse > 0) {
+      this.weightSink = Math.min(0.095, this.weightSink + sinkImpulse);
+    }
+    this.weightSink *= Math.exp(-9.5 * dt);
+    this.prevPlanarSpeed = planarSpeed;
+    this.prevPelvisOffsetY = this.currentPose.pelvisOffset.y;
+
     this.applyPoseToRig(this.currentPose, dt);
     this.applyContactIK(dt);
   }
@@ -283,7 +301,7 @@ export class CharacterAnimator {
   private applyPoseToRig(pose: BiomechPose, dt: number): void {
     this.rig.pelvis.position.set(
       pose.pelvisOffset.x,
-      this.rig.hipOffsetY + pose.pelvisOffset.y,
+      this.rig.hipOffsetY + pose.pelvisOffset.y - this.weightSink,
       pose.pelvisOffset.z
     );
     this.rig.pelvis.rotation.copy(pose.pelvisRot);
@@ -297,6 +315,7 @@ export class CharacterAnimator {
     );
 
     this.rig.spine.rotation.copy(pose.spineRot);
+    this.rig.spine.rotation.x -= this.weightSink * 0.85;
     this.rig.chest.rotation.copy(pose.chestRot);
 
     this.rig.upperArmR.rotation.copy(pose.shoulderR);

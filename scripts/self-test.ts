@@ -51,6 +51,13 @@ import {
 } from '../src/network/OnlineProtocol';
 import { ClockSyncEstimator } from '../src/network/ClockSync';
 import { RemoteInterpolator } from '../src/network/RemoteInterpolator';
+import {
+  RateLimiter,
+  generateRoomCode,
+  isValidRoomCode,
+  isValidScorePayload,
+  validateShotEvent,
+} from '../server/src/protocol';
 import { ShotIntent } from '../src/game/InputController';
 import { ARENA_THEMES, ArenaThemeId } from '../src/scene/ArenaScene';
 import { CameraPreset, CameraRig } from '../src/scene/CameraRig';
@@ -2792,6 +2799,70 @@ console.log('\n[Test 37] Save v3->v4 Migration & JSON Export/Import:');
   }
 }
 console.log('  - v3->v4 migration, stat cap clamp, JSON round-trip & tamper rejection (PASSED)');
+
+// TEST 38: Server Protocol, Room Code Alphabet, Anti-Cheat Validation & Rate Limiter
+console.log('\n[Test 38] Server Protocol, Room Code Hygiene, Anti-Cheat & RateLimiter:');
+{
+  const forbiddenChars = new Set(['0', 'O', '1', 'I', 'L']);
+  for (let i = 0; i < 1000; i++) {
+    const code = generateRoomCode();
+    assert(code.length === 5 && isValidRoomCode(code), `Invalid generated room code: ${code}`);
+    for (const ch of code) {
+      assert(!forbiddenChars.has(ch), `Ambiguous char ${ch} found in room code ${code}`);
+    }
+  }
+  assert(!isValidRoomCode('0O1IL') && !isValidRoomCode('ABC'), 'Bad room codes must fail validation');
+
+  const validShot = {
+    seq: 1,
+    clientTimeMs: 1000,
+    shotType: 'SMASH',
+    origin: [0.5, 2.3, 4.0],
+    velocity: [0.5, -2.0, -35.0],
+    targetX: 0.8,
+    targetZ: -5.0,
+    seed: 12345,
+    isServe: false,
+  };
+  assert(validateShotEvent(validShot, 'host').ok, 'Valid host shot must pass');
+  assert(!validateShotEvent({ ...validShot, velocity: [0, 0, -200] }, 'host').ok, 'Overspeed shot (>125 m/s) must fail');
+  assert(!validateShotEvent({ ...validShot, origin: [9.0, 2.0, 4.0] }, 'host').ok, 'Out-of-bounds origin must fail');
+  assert(!validateShotEvent({ ...validShot, origin: [0, 2.0, -2.0] }, 'host').ok, 'Host hitting from guest half must fail');
+  assert(!validateShotEvent({ ...validShot, origin: [0, 2.0, 2.0] }, 'guest').ok, 'Guest hitting from host half must fail');
+  assert(!validateShotEvent({ ...validShot, velocity: [NaN, 0, -20] }, 'host').ok, 'NaN velocity must fail');
+  assert(!validateShotEvent({ ...validShot, shotType: 'LASER_SHOT' }, 'host').ok, 'Unknown shotType must fail');
+
+  assert(
+    isValidScorePayload({
+      hostScore: 11, guestScore: 9, hostSets: 1, guestSets: 0,
+      server: 'host', setHistory: [], matchOver: true, matchWinner: 'host',
+    }),
+    'Valid score payload must pass'
+  );
+  assert(
+    !isValidScorePayload({
+      hostScore: 99, guestScore: 0, hostSets: 0, guestSets: 0,
+      server: 'host', setHistory: [], matchOver: false, matchWinner: null,
+    }),
+    'Score > 30 must fail validation'
+  );
+
+  const rl = new RateLimiter();
+  assert(rl.check('shot_event', 1000) === 'ok', 'First shot allowed');
+  assert(rl.check('shot_event', 1100) === 'rate_limited', 'Rapid shot (<220ms) must be rate_limited');
+  assert(rl.check('shot_event', 1250) === 'ok', 'Shot after 250ms allowed');
+  let droppedPos = 0;
+  for (let i = 0; i < 40; i++) {
+    if (rl.check('pos', 3000 + i * 10) === 'drop') droppedPos++;
+  }
+  assert(droppedPos >= 4, `Expected excess pos updates (>35/s) dropped, got ${droppedPos}`);
+  let floodHit = false;
+  for (let i = 0; i < 160; i++) {
+    if (rl.check('ping', 5000 + i) === 'flood') floodHit = true;
+  }
+  assert(floodHit, 'Severe flood (>150/s) must return flood verdict');
+}
+console.log('  - 1000 room codes, shot/score bounds & RateLimiter verified (PASSED)');
 
 // TEST 39: Deterministic Online Sync, Mirroring, ClockSync & RemoteInterpolator
 console.log('\n[Test 39] Deterministic Online Sync, Mirroring, ClockSync & Interpolation:');

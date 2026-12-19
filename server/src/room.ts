@@ -7,6 +7,7 @@ import {
   OnlineRoomPhase,
   OnlineScorePayload,
   OnlineSide,
+  RateLimiter,
   RoomStatePayload,
   ServerToClientMessage,
   isValidPositionPayload,
@@ -62,6 +63,7 @@ function createInitialRoom(roomCode: string): StoredRoomState {
 
 export class BadmintonRoom extends DurableObject<Env> {
   private state: StoredRoomState = createInitialRoom('');
+  private limiters = new Map<WebSocket, RateLimiter>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -178,6 +180,28 @@ export class BadmintonRoom extends DurableObject<Env> {
     const msg = parseClientMessage(raw);
     if (!msg) {
       this.send(ws, { type: 'error', code: 'BAD_REQUEST', message: 'Invalid message format' });
+      return;
+    }
+
+    let limiter = this.limiters.get(ws);
+    if (!limiter) {
+      limiter = new RateLimiter();
+      this.limiters.set(ws, limiter);
+    }
+    const rl = limiter.check(msg.type);
+    if (rl === 'flood') {
+      this.send(ws, { type: 'error', code: 'RATE_LIMITED', message: '訊息過於頻繁，已中斷連線' });
+      try {
+        ws.close(1008, 'Flood detected');
+      } catch {
+        // ignore
+      }
+      this.limiters.delete(ws);
+      return;
+    }
+    if (rl === 'drop') return;
+    if (rl === 'rate_limited') {
+      this.send(ws, { type: 'error', code: 'RATE_LIMITED', message: '操作過快，請稍候' });
       return;
     }
 
@@ -481,6 +505,7 @@ export class BadmintonRoom extends DurableObject<Env> {
   }
 
   private async handleDisconnect(ws: WebSocket, explicitLeave: boolean): Promise<void> {
+    this.limiters.delete(ws);
     const att = this.getAttachment(ws);
     if (!att) return;
     if (att.role === 'spectator') {

@@ -399,3 +399,47 @@ export function parseClientMessage(raw: string): ClientToServerMessage | null {
   if (typeof obj.type !== 'string') return null;
   return obj as ClientToServerMessage;
 }
+
+export type RateLimitVerdict = 'ok' | 'drop' | 'rate_limited' | 'flood';
+
+/**
+ * Per-socket sliding-window rate limiter protecting the Durable Object relay from
+ * spam, impossible shot frequencies, and message floods.
+ */
+export class RateLimiter {
+  private msgTimestamps: number[] = [];
+  private posTimestamps: number[] = [];
+  private lastShotMs = -Infinity;
+
+  public check(type: string, nowMs: number = Date.now()): RateLimitVerdict {
+    const windowStart = nowMs - 1000;
+    while (this.msgTimestamps.length > 0 && this.msgTimestamps[0] < windowStart) {
+      this.msgTimestamps.shift();
+    }
+    this.msgTimestamps.push(nowMs);
+
+    if (this.msgTimestamps.length > 150) {
+      return 'flood';
+    }
+    if (this.msgTimestamps.length > 60) {
+      return type === 'pos' ? 'drop' : 'rate_limited';
+    }
+
+    if (type === 'shot_event') {
+      if (nowMs - this.lastShotMs < 220) {
+        return 'rate_limited';
+      }
+      this.lastShotMs = nowMs;
+    } else if (type === 'pos') {
+      while (this.posTimestamps.length > 0 && this.posTimestamps[0] < windowStart) {
+        this.posTimestamps.shift();
+      }
+      if (this.posTimestamps.length >= 35) {
+        return 'drop';
+      }
+      this.posTimestamps.push(nowMs);
+    }
+
+    return 'ok';
+  }
+}

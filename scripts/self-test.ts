@@ -12,6 +12,8 @@ import {
   computeDerivedCaps,
   computeStaminaSpeedFactor,
   DEFAULT_PLAYER_STATS,
+  getRadarStats,
+  PLAYER_REGION,
   RIVALS,
 } from '../src/game/AthleteProfile';
 import { HawkEyeSystem } from '../src/game/HawkEyeSystem';
@@ -2213,4 +2215,61 @@ console.log('\n[Test 24] Immersive Camera Full-Body (Pelvis NDC y in [-0.85, 0.6
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// TEST 25: Broadcast Match Intro Fictional Regions, 5-Axis Radar & Legacy Save
+// ---------------------------------------------------------------------------
+console.log('\n[Test 25] Match Intro Fictional Regions, 5-Axis Radar & recentResults Migration:');
+{
+  assert(PLAYER_REGION.code === 'SLB' && PLAYER_REGION.colors.length === 3, 'PLAYER_REGION must have 3-color fictional badge');
+  const codes = new Set<string>([PLAYER_REGION.code]);
+  for (const r of RIVALS) {
+    assert(r.region.code.length === 3 && r.region.colors.length === 3, `Rival ${r.id} missing 3-color fictional region`);
+    assert(!codes.has(r.region.code), `Duplicate fictional region code: ${r.region.code}`);
+    codes.add(r.region.code);
+    assert(r.recentForm.length === 5, `Rival ${r.id} must have 5 recentForm entries`);
+    const radar = getRadarStats(r.stats, r.netBias);
+    for (const val of Object.values(radar)) {
+      assert(val >= 0 && val <= 100 && Number.isFinite(val), `Radar stat out of [0,100] for ${r.id}: ${val}`);
+    }
+  }
+  const smPrev = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const oldPayload = {
+    version: 3 as const,
+    playerName: '測試者',
+    stats: { ...DEFAULT_PLAYER_STATS },
+    trainingPoints: 1,
+    fatigue: 0,
+    wins: 2,
+    losses: 1,
+    selectedRivalId: 'chen_yuxiang',
+    rivalWins: {},
+    settings: {
+      cameraPreset: 'immersive' as CameraPreset,
+      controlScheme: 'mouse_wasd' as const,
+      assistFootwork: true,
+      showLandingAid: true,
+      touchPreview: false,
+    },
+    savedAtIso: new Date().toISOString(),
+  };
+  let h = 0x811c9dc5;
+  const js = JSON.stringify(oldPayload);
+  for (let i = 0; i < js.length; i++) { h ^= js.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  mem.set('shuttlelab_v3_save_0', JSON.stringify({ checksum: h >>> 0, payload: oldPayload }));
+  (globalThis as unknown as { localStorage: Partial<Storage> }).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  };
+  try {
+    const loaded = new SaveManager().load();
+    assert(Array.isArray(loaded.recentResults) && loaded.recentResults.length === 0, 'Legacy save must default recentResults to []');
+  } finally {
+    if (smPrev) (globalThis as { localStorage?: Storage }).localStorage = smPrev;
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
+}
+console.log('  - 7 unique fictional regions, 5-axis radar in [0,100], legacy recentResults migration (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

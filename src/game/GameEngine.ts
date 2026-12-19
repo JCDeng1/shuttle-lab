@@ -12,13 +12,46 @@ import { InputController } from './InputController';
 import { InterceptPlanner } from './InterceptPlanner';
 import { ShotSystem, ResolvedShot, ShotLandingPreview, TimingGrade } from './ShotSystem';
 import { BadmintonAI, AIDifficulty } from './BadmintonAI';
-import { RIVALS, computeDerivedCaps, computeStaminaSpeedFactor } from './AthleteProfile';
+import {
+  FictionalRegion,
+  PLAYER_REGION,
+  RIVALS,
+  RadarStats,
+  computeDerivedCaps,
+  computeStaminaSpeedFactor,
+  getRadarStats,
+} from './AthleteProfile';
 import { HitAuthorityArbiter } from '../network/SyncProtocol';
 import { CareerSaveData, SaveManager } from '../storage/SaveManager';
 import { HawkEyeSystem, HawkEyeVerdict } from './HawkEyeSystem';
 import { GameMode, MatchManager, TrainingDrill } from './MatchManager';
 
-export type EnginePhase = 'MENU_DEMO' | 'SERVING' | 'RALLY' | 'POINT_PAUSE' | 'HAWKEYE' | 'PAUSED' | 'MATCH_OVER';
+export type EnginePhase =
+  | 'MENU_DEMO'
+  | 'MATCH_INTRO'
+  | 'SERVING'
+  | 'RALLY'
+  | 'POINT_PAUSE'
+  | 'HAWKEYE'
+  | 'PAUSED'
+  | 'MATCH_OVER';
+
+export interface MatchIntroPlayerCard {
+  name: string;
+  region: FictionalRegion;
+  styleLabel: string;
+  recordLabel: string;
+  recentForm: Array<'W' | 'L'>;
+  radar: RadarStats;
+}
+
+export interface MatchIntroData {
+  tournamentName: string;
+  arenaName: string;
+  formatLabel: string;
+  player: MatchIntroPlayerCard;
+  opponent: MatchIntroPlayerCard;
+}
 
 export interface TelemetryEvent {
   hitter: 'player' | 'ai';
@@ -56,6 +89,7 @@ export interface EngineCallbacks {
   onLineCall?: (verdict: HawkEyeVerdict) => void;
   onQuickCall?: (isIn: boolean) => void;
   onChallengeOffer?: (offer: { visible: boolean; remaining: number }) => void;
+  onMatchIntro?: (data: MatchIntroData | null) => void;
   onCommentary?: (text: string) => void;
 }
 
@@ -480,9 +514,57 @@ export class GameEngine {
       this.beginTutorialStep(1);
     } else {
       this.sound.setMatchBgmActive(true);
-      this.beginServe();
+      this.startMatchIntro();
     }
     this.callbacks.onScoreChange?.();
+  }
+
+  private startMatchIntro(): void {
+    this.playerPos.set(0.95, 0, 2.85);
+    this.aiPos.set(-0.95, 0, -2.95);
+    this.playerVel.set(0, 0, 0);
+    this.aiVel.set(0, 0, 0);
+    this.ai.resetToBase();
+    this.arena.resetShuttleTrail();
+    this.shuttle.holdAt(new THREE.Vector3(0.95 + 0.36, 1.18, 2.85 - 0.48), -1);
+    this.phaseTimer = 3.0;
+    this.setPhase('MATCH_INTRO');
+
+    const cd = this.careerData;
+    const rival = this.ai.rival;
+    const rWins = cd.rivalWins[rival.id] ?? 0;
+    this.callbacks.onMatchIntro?.({
+      tournamentName: 'Shuttle Lab Open',
+      arenaName: 'Shuttle Lab Arena · Court 1',
+      formatLabel: this.match.mode === 'quick7' ? '7 分快速賽・一局決勝' : '21 分正規賽・三戰兩勝',
+      player: {
+        name: cd.playerName,
+        region: PLAYER_REGION,
+        styleLabel: '挑戰者',
+        recordLabel: `${cd.wins}勝 ${cd.losses}敗`,
+        recentForm: (cd.recentResults ?? []).slice(-5),
+        radar: getRadarStats(cd.stats, 0.45),
+      },
+      opponent: {
+        name: rival.name,
+        region: rival.region,
+        styleLabel: rival.styleLabel,
+        recordLabel: `交手 ${rWins} 勝`,
+        recentForm: rival.recentForm,
+        radar: getRadarStats(rival.stats, rival.netBias),
+      },
+    });
+  }
+
+  public skipMatchIntro(): void {
+    if (this.phase === 'MATCH_INTRO') {
+      this.finishMatchIntro();
+    }
+  }
+
+  private finishMatchIntro(): void {
+    this.callbacks.onMatchIntro?.(null);
+    this.beginServe();
   }
 
   public startTutorial(): void {
@@ -661,6 +743,7 @@ export class GameEngine {
     this.clearChallengeOffer();
     this.activeChallengeReplay = null;
     this.pendingPointData = null;
+    this.callbacks.onMatchIntro?.(null);
     this.setupDemoRally();
   }
 
@@ -1806,6 +1889,11 @@ export class GameEngine {
         actor: 'ai',
       });
       if (aShot) this.applyShot('ai', aShot);
+    } else if (this.phase === 'MATCH_INTRO') {
+      this.phaseTimer -= rawDt;
+      if (this.phaseTimer <= 0) {
+        this.finishMatchIntro();
+      }
     } else if (this.phase === 'SERVING') {
       if (this.challengeOfferTimer > 0) {
         this.challengeOfferTimer -= rawDt;

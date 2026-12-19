@@ -1,8 +1,14 @@
 import { COURT } from '../constants/court';
-import { AthleteStats, RIVALS } from '../game/AthleteProfile';
+import { AthleteStats, FictionalRegion, RIVALS, RadarStats } from '../game/AthleteProfile';
 import { AIDifficulty } from '../game/BadmintonAI';
 import { HawkEyeVerdict } from '../game/HawkEyeSystem';
-import { GameEngine, PointBannerEvent, TelemetryEvent, TutorialUIState } from '../game/GameEngine';
+import {
+  GameEngine,
+  MatchIntroData,
+  PointBannerEvent,
+  TelemetryEvent,
+  TutorialUIState,
+} from '../game/GameEngine';
 import { ControlScheme, ShotIntent } from '../game/InputController';
 import { DRILL_LABELS_ZH, GameMode, TrainingDrill, analyzeMatchLosses } from '../game/MatchManager';
 import { CAMERA_PRESET_LABELS } from '../scene/CameraRig';
@@ -103,6 +109,7 @@ export class UIManager {
   private lineCallCanvasEl!: HTMLCanvasElement;
   private quickCallBadgeEl!: HTMLElement;
   private challengeBtnEl!: HTMLButtonElement;
+  private matchIntroEl!: HTMLElement;
   private quickCallTimeout: number | null = null;
   private diagHeadlineEl!: HTMLElement;
   private diagAdviceEl!: HTMLElement;
@@ -238,6 +245,23 @@ export class UIManager {
       <!-- Tap-to-skip overlay during suspenseful Hawk-Eye slow-zoom replay -->
       <div id="hawkeye-skip-overlay" class="hawkeye-skip-overlay interactive hidden">
         <div class="hawkeye-skip-pill">鷹眼慢動作重播・點一下跳過</div>
+      </div>
+
+      <!-- Broadcast 3s Match Intro Overlay (Skippable) -->
+      <div id="match-intro-overlay" class="match-intro-overlay interactive hidden">
+        <div class="match-intro-inner">
+          <div class="intro-header">
+            <div id="intro-tournament" class="intro-tournament">Shuttle Lab Open</div>
+            <div id="intro-arena" class="intro-arena">Shuttle Lab Arena · Court 1</div>
+            <div id="intro-format" class="intro-format"></div>
+          </div>
+          <div class="intro-cards-row">
+            <div id="intro-card-player" class="intro-player-card"></div>
+            <div class="intro-vs">VS</div>
+            <div id="intro-card-opponent" class="intro-player-card"></div>
+          </div>
+          <div class="intro-skip-hint">點一下畫面跳過開場介紹</div>
+        </div>
       </div>
 
       <!-- Bottom-Left Stamina & Split-Step Card (Timing Ring is now diegetic on court!) -->
@@ -584,6 +608,7 @@ export class UIManager {
     this.lineCallCanvasEl = this.root.querySelector('#line-call-canvas')!;
     this.quickCallBadgeEl = this.root.querySelector('#quick-call-badge')!;
     this.challengeBtnEl = this.root.querySelector('#btn-challenge')!;
+    this.matchIntroEl = this.root.querySelector('#match-intro-overlay')!;
     this.diagHeadlineEl = this.root.querySelector('#diag-headline')!;
     this.diagAdviceEl = this.root.querySelector('#diag-advice')!;
     this.trainWeaknessBtnEl = this.root.querySelector('#btn-train-weakness')!;
@@ -1055,6 +1080,10 @@ export class UIManager {
 
     this.challengeBtnEl.addEventListener('click', () => {
       this.engine.requestPlayerChallenge();
+    });
+
+    this.matchIntroEl.addEventListener('click', () => {
+      this.engine.skipMatchIntro();
     });
 
     // Training Lab controls
@@ -1706,11 +1735,130 @@ export class UIManager {
     }, 2500);
   }
 
+  private renderRegionBadgeHtml(region: FictionalRegion): string {
+    return `<span class="region-badge" title="${region.name}">
+      <span class="region-swatch" style="background:${region.colors[0]}"></span>
+      <span class="region-swatch" style="background:${region.colors[1]}"></span>
+      <span class="region-swatch" style="background:${region.colors[2]}"></span>
+      <span class="region-code">${region.code}</span>
+    </span>`;
+  }
+
+  private drawRadarChart(canvas: HTMLCanvasElement, radar: RadarStats, color: string): void {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    const cx = w / 2;
+    const cy = h / 2 + 2;
+    const maxR = Math.min(w, h) * 0.34;
+    ctx.clearRect(0, 0, w, h);
+
+    const axes: Array<{ label: string; value: number }> = [
+      { label: '力量', value: radar.power },
+      { label: '速度', value: radar.speed },
+      { label: '控制', value: radar.control },
+      { label: '耐力', value: radar.stamina },
+      { label: '網前', value: radar.net },
+    ];
+    const n = axes.length;
+    const angleAt = (i: number) => -Math.PI / 2 + (i * Math.PI * 2) / n;
+
+    // Grid rings
+    for (const frac of [0.33, 0.66, 1.0]) {
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const a = angleAt(i);
+        const x = cx + Math.cos(a) * maxR * frac;
+        const y = cy + Math.sin(a) * maxR * frac;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Spokes & labels
+    ctx.font = '700 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < n; i++) {
+      const a = angleAt(i);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a) * maxR, cy + Math.sin(a) * maxR);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.stroke();
+      const lx = cx + Math.cos(a) * (maxR + 14);
+      const ly = cy + Math.sin(a) * (maxR + 12);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(axes[i].label, lx, ly);
+    }
+
+    // Data polygon
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = angleAt(i);
+      const frac = Math.max(0.15, Math.min(1, axes[i].value / 100));
+      const x = cx + Math.cos(a) * maxR * frac;
+      const y = cy + Math.sin(a) * maxR * frac;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = color === '#38bdf8' ? 'rgba(56, 189, 248, 0.28)' : 'rgba(251, 113, 133, 0.28)';
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  public showMatchIntro(data: MatchIntroData | null): void {
+    if (!data) {
+      this.matchIntroEl.classList.add('hidden');
+      return;
+    }
+    this.root.querySelector('#intro-tournament')!.textContent = data.tournamentName;
+    this.root.querySelector('#intro-arena')!.textContent = data.arenaName;
+    this.root.querySelector('#intro-format')!.textContent = data.formatLabel;
+
+    const fillCard = (id: string, p: MatchIntroData['player'], accent: string) => {
+      const card = this.root.querySelector(id)!;
+      const formHtml = p.recentForm.length > 0
+        ? p.recentForm.map((r) => `<span class="form-chip ${r === 'W' ? 'win' : 'loss'}">${r}</span>`).join('')
+        : '<span class="form-empty">首戰</span>';
+      card.innerHTML = `
+        <div class="intro-card-top">
+          ${this.renderRegionBadgeHtml(p.region)}
+          <span class="intro-style-pill">${p.styleLabel}</span>
+        </div>
+        <div class="intro-player-name">${p.name}</div>
+        <div class="intro-meta-row">
+          <span class="intro-region-name">${p.region.name}</span>
+          <span class="intro-record">${p.recordLabel}</span>
+        </div>
+        <div class="intro-form-row">近期 ${formHtml}</div>
+        <canvas class="intro-radar-canvas" width="128" height="112"></canvas>
+      `;
+      const canvas = card.querySelector('.intro-radar-canvas') as HTMLCanvasElement;
+      this.drawRadarChart(canvas, p.radar, accent);
+    };
+
+    fillCard('#intro-card-player', data.player, '#38bdf8');
+    fillCard('#intro-card-opponent', data.opponent, '#fb7185');
+    this.matchIntroEl.classList.remove('hidden');
+  }
+
   public updatePhase(phase: string): void {
     const showServeHint = phase === 'SERVING' && this.engine.match.server === 'player';
     this.servePromptEl.classList.toggle('faded', !showServeHint);
     this.pauseModalEl.classList.toggle('hidden', phase !== 'PAUSED');
     this.hawkEyeSkipEl?.classList.toggle('hidden', phase !== 'HAWKEYE');
+    if (phase !== 'MATCH_INTRO') {
+      this.matchIntroEl.classList.add('hidden');
+    }
 
     if (phase === 'MATCH_OVER') {
       this.showAnalyticsModal();

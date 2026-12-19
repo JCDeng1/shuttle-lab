@@ -65,12 +65,45 @@ export type AIPlaystyleId =
   | 'net_craft'
   | 'all_round';
 
+export interface FictionalRegion {
+  code: string;
+  name: string;
+  colors: [string, string, string];
+}
+
+export const PLAYER_REGION: FictionalRegion = {
+  code: 'SLB',
+  name: '翠羽邦',
+  colors: ['#10b981', '#facc15', '#0f172a'],
+};
+
+export interface RadarStats {
+  power: number;
+  speed: number;
+  control: number;
+  stamina: number;
+  net: number;
+}
+
+export function getRadarStats(stats: AthleteStats, netBias = 0.45): RadarStats {
+  const clamp100 = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+  return {
+    power: clamp100(stats.power),
+    speed: clamp100(stats.footwork),
+    control: clamp100(stats.control),
+    stamina: clamp100(stats.stamina),
+    net: clamp100(stats.control * 0.55 + stats.backhand * 0.25 + netBias * 22),
+  };
+}
+
 export interface RivalProfile {
   id: string;
   name: string;
   archetype: AIPlaystyleId;
   styleLabel: string;
   description: string;
+  region: FictionalRegion;
+  recentForm: Array<'W' | 'L'>;
   stats: AthleteStats;
   /** Tactical weights */
   smashBias: number;
@@ -93,6 +126,8 @@ export const RIVALS: RivalProfile[] = [
     archetype: 'control_rally',
     styleLabel: '控制拉吊',
     description: '擅長四角拉吊消耗對手體力，控球穩健、失誤率低',
+    region: { code: 'EGD', name: '翡翠港', colors: ['#059669', '#ecfdf5', '#134e4a'] },
+    recentForm: ['W', 'W', 'L', 'W', 'W'],
     stats: { power: 75, control: 90, footwork: 82, backhand: 82, stamina: 90 },
     smashBias: 0.28,
     dropBias: 0.46,
@@ -109,6 +144,8 @@ export const RIVALS: RivalProfile[] = [
     archetype: 'power_attack',
     styleLabel: '力量進攻',
     description: '高點重砲手，強勢下壓與跳殺頻率極高，但體力消耗較快',
+    region: { code: 'NRD', name: '北嵐郡', colors: ['#2563eb', '#38bdf8', '#f8fafc'] },
+    recentForm: ['W', 'L', 'W', 'W', 'L'],
     stats: { power: 94, control: 78, footwork: 76, backhand: 72, stamina: 80 },
     smashBias: 0.78,
     dropBias: 0.24,
@@ -125,6 +162,8 @@ export const RIVALS: RivalProfile[] = [
     archetype: 'net_craft',
     styleLabel: '網前細膩',
     description: '搓球放網與推球變化豐富，積極搶佔網前逼迫挑高',
+    region: { code: 'SKR', name: '晴櫻灣', colors: ['#ec4899', '#fdf2f8', '#7c3aed'] },
+    recentForm: ['W', 'W', 'W', 'L', 'W'],
     stats: { power: 74, control: 92, footwork: 84, backhand: 86, stamina: 84 },
     smashBias: 0.32,
     dropBias: 0.56,
@@ -141,6 +180,8 @@ export const RIVALS: RivalProfile[] = [
     archetype: 'all_round',
     styleLabel: '全能均衡',
     description: '攻守轉換流暢、各項能力均衡無明顯短板的全能對手',
+    region: { code: 'GLD', name: '金穗城', colors: ['#f59e0b', '#fef3c7', '#1e293b'] },
+    recentForm: ['L', 'W', 'W', 'L', 'W'],
     stats: { power: 84, control: 84, footwork: 88, backhand: 82, stamina: 84 },
     smashBias: 0.52,
     dropBias: 0.38,
@@ -157,6 +198,8 @@ export const RIVALS: RivalProfile[] = [
     archetype: 'speed_blitz',
     styleLabel: '速度突擊',
     description: '站位前壓、平抽搶網與突擊點殺極快，節奏兇猛',
+    region: { code: 'VLT', name: '迅雷谷', colors: ['#ef4444', '#facc15', '#111827'] },
+    recentForm: ['W', 'W', 'L', 'L', 'W'],
     stats: { power: 82, control: 78, footwork: 92, backhand: 78, stamina: 80 },
     smashBias: 0.62,
     dropBias: 0.28,
@@ -173,6 +216,8 @@ export const RIVALS: RivalProfile[] = [
     archetype: 'counter_defense',
     styleLabel: '防守反擊',
     description: '後場防守穩如銅牆、體能充沛，靠擋網挑球反擊對手失誤',
+    region: { code: 'IRN', name: '鐵壁領', colors: ['#475569', '#94a3b8', '#0ea5e9'] },
+    recentForm: ['L', 'L', 'W', 'W', 'W'],
     stats: { power: 72, control: 86, footwork: 84, backhand: 88, stamina: 94 },
     smashBias: 0.22,
     dropBias: 0.34,

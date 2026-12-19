@@ -228,7 +228,7 @@ export class UIManager {
             <div id="stamina-fill" class="bar-fill" style="width:100%"></div>
           </div>
           <div style="margin-top:5px;display:flex;justify-content:space-between;font-size:11px;">
-            <span style="color:var(--text-muted);">落點縮圈＝最佳甜區</span>
+            <span id="stamina-mode-hint" style="color:var(--text-muted);">先選球種・自動揮拍</span>
             <span id="split-status" style="color:#38bdf8;font-weight:700;">啟動步就緒</span>
           </div>
         </div>
@@ -1578,6 +1578,12 @@ export class UIManager {
     this.staminaFillEl.style.width = `${pct}%`;
     this.staminaFillEl.classList.toggle('low', pct < 26);
 
+    const modeHintEl = this.root.querySelector('#stamina-mode-hint');
+    if (modeHintEl) {
+      modeHintEl.textContent = this.engine.usesPreselect() || this.engine.match.mode === 'tutorial'
+        ? '先選球種・自動揮拍'
+        : '落點縮圈＝最佳甜區';
+    }
     this.splitStatusEl.textContent = this.engine.isTouchAutoFootwork()
       ? '自動跑位中'
       : splitReady

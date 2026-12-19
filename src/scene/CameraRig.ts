@@ -235,9 +235,13 @@ export class CameraRig {
     this.setFov(portrait ? 84 : 74);
     this.setNear(0.05);
 
-    const eyeY = 1.58 + Math.max(0, jumpOffset);
-    const overheadPull = THREE.MathUtils.clamp((shuttlePos.z - (playerPos.z - 0.9)) * 0.65, 0, 0.75);
-    const desiredPos = new THREE.Vector3(playerPos.x, eyeY, playerPos.z + 0.14 + overheadPull);
+    const eyeY = 1.54 + Math.max(0, jumpOffset);
+    // Keep camera just ahead of the shoulder sleeve caps during serve/rallies; pull back only for high overheads
+    const overheadPull =
+      shuttlePos.y >= 1.85
+        ? THREE.MathUtils.clamp((shuttlePos.z - (playerPos.z - 0.7)) * 0.65, 0, 0.75)
+        : 0;
+    const desiredPos = new THREE.Vector3(playerPos.x, eyeY, playerPos.z - 0.14 + overheadPull);
 
     const restX = playerPos.x * 0.45 + shuttlePos.x * 0.25;
     const restY = 1.32;

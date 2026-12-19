@@ -432,6 +432,7 @@ body,
 .modal-backdrop {
   position: absolute;
   inset: 0;
+  z-index: 40;
   background: radial-gradient(circle at center, rgba(7, 16, 30, 0.48), rgba(4, 9, 18, 0.84));
   display: flex;
   align-items: center;

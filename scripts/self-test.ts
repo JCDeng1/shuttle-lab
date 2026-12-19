@@ -1362,4 +1362,38 @@ assert(
   readerClubRate >= 0.35 && readerClubRate <= 0.65,
   `Tactical reader vs club out of [35%, 65%]: ${(readerClubRate * 100).toFixed(1)}%`
 );
+
+// ---------------------------------------------------------------------------
+// TEST 16: First-Person Camera Shuttle Framing Across 4 Viewports
+// ---------------------------------------------------------------------------
+console.log('\n[Test 16] First-Person Camera Shuttle Framing (4 Viewports):');
+const fpViewports: Array<{ name: string; aspect: number }> = [
+  { name: '390x844', aspect: 390 / 844 },
+  { name: '844x390', aspect: 844 / 390 },
+  { name: '820x1180', aspect: 820 / 1180 },
+  { name: '1440x900', aspect: 1440 / 900 },
+];
+const fpShuttles: Array<{ label: string; pos: THREE.Vector3 }> = [
+  { label: 'serve', pos: new THREE.Vector3(0, 1.15, 2.75) },
+  { label: 'rally_low', pos: new THREE.Vector3(1.8, 1.5, -2.5) },
+  { label: 'high_clear', pos: new THREE.Vector3(0.5, 7.4, 2.2) },
+  { label: 'deep_overhead', pos: new THREE.Vector3(-1.6, 5.2, 4.1) },
+];
+const fpPlayerPos = new THREE.Vector3(0, 0, 3.6);
+for (const vp of fpViewports) {
+  const fpRig = new CameraRig(vp.aspect);
+  fpRig.preset = 'first_person';
+  fpRig.resize(vp.aspect);
+  for (const s of fpShuttles) {
+    for (let f = 0; f < 30; f++) {
+      fpRig.update(1 / 60, fpPlayerPos, s.pos, false, 0);
+    }
+    const ndc = s.pos.clone().project(fpRig.camera);
+    assert(
+      Math.abs(ndc.x) <= 0.95 && Math.abs(ndc.y) <= 0.95 && ndc.z >= -1 && ndc.z <= 1,
+      `First-person clipped shuttle at ${vp.name} ${s.label}: ndc=(${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)}, ${ndc.z.toFixed(2)})`
+    );
+  }
+}
+console.log('  - All 4 viewports x 4 shuttle heights kept shuttle inside NDC [-0.95, 0.95] (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

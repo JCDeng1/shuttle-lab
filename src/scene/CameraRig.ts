@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 
-export type CameraPreset = 'immersive' | 'pure_wide' | 'standard' | 'pro_close';
+export type CameraPreset = 'immersive' | 'first_person' | 'pure_wide' | 'standard' | 'pro_close';
 
 export const CAMERA_PRESET_LABELS: Record<CameraPreset, string> = {
   immersive: '沉浸背後',
+  first_person: '第一人稱',
   pure_wide: '寬廣轉播',
   standard: '標準背後',
   pro_close: '近距競技',
@@ -35,7 +36,7 @@ export class CameraRig {
   }
 
   public cyclePreset(): CameraPreset {
-    const order: CameraPreset[] = ['immersive', 'pure_wide', 'standard', 'pro_close'];
+    const order: CameraPreset[] = ['immersive', 'first_person', 'pure_wide', 'standard', 'pro_close'];
     const next = order[(order.indexOf(this.preset) + 1) % order.length];
     this.preset = next;
     return next;
@@ -64,9 +65,11 @@ export class CameraRig {
     dt: number,
     playerPos: THREE.Vector3,
     shuttlePos: THREE.Vector3,
-    isTitleDemo = false
+    isTitleDemo = false,
+    jumpOffset = 0
   ): void {
     if (this.hawkEyeActive) {
+      this.setNear(0.15);
       const sideSign = this.hawkEyeTarget.x >= 0 ? 1 : -1;
       const desiredPos = new THREE.Vector3(
         this.hawkEyeTarget.x + sideSign * 1.15,
@@ -82,6 +85,7 @@ export class CameraRig {
     }
 
     if (this.orbitMode) {
+      this.setNear(0.15);
       this.orbitTarget.lerp(new THREE.Vector3(playerPos.x, 1.05, playerPos.z), 1 - Math.exp(-10 * dt));
       const cosE = Math.cos(this.orbitElevation);
       const desiredPos = new THREE.Vector3(
@@ -95,6 +99,13 @@ export class CameraRig {
       this.camera.lookAt(this.currentLook);
       return;
     }
+
+    if (this.preset === 'first_person' && !isTitleDemo) {
+      this.updateFirstPerson(dt, playerPos, shuttlePos, jumpOffset);
+      return;
+    }
+
+    this.setNear(0.15);
 
     if (this.preset === 'immersive' && !isTitleDemo) {
       this.updateImmersive(dt, playerPos, shuttlePos);
@@ -213,15 +224,97 @@ export class CameraRig {
     this.camera.lookAt(this.currentLook);
   }
 
+  /** First-person eye view showing own hands/racket and keeping the shuttle framed at all heights. */
+  private updateFirstPerson(
+    dt: number,
+    playerPos: THREE.Vector3,
+    shuttlePos: THREE.Vector3,
+    jumpOffset: number
+  ): void {
+    const portrait = this.camera.aspect < 1;
+    this.setFov(portrait ? 84 : 74);
+    this.setNear(0.05);
+
+    const eyeY = 1.58 + Math.max(0, jumpOffset);
+    const overheadPull = THREE.MathUtils.clamp((shuttlePos.z - (playerPos.z - 0.9)) * 0.65, 0, 0.75);
+    const desiredPos = new THREE.Vector3(playerPos.x, eyeY, playerPos.z + 0.14 + overheadPull);
+
+    const restX = playerPos.x * 0.45 + shuttlePos.x * 0.25;
+    const restY = 1.32;
+    const restZ = -2.6;
+    const pitchRest = Math.atan2(restY - desiredPos.y, desiredPos.z - restZ);
+    const yawRest = Math.atan2(restX - desiredPos.x, desiredPos.z - restZ);
+
+    const dx = shuttlePos.x - desiredPos.x;
+    const dy = shuttlePos.y - desiredPos.y;
+    const dz = Math.max(0.45, desiredPos.z - shuttlePos.z);
+    const pitchShuttle = Math.atan2(dy, Math.hypot(dx, dz));
+    const yawShuttle = Math.atan2(dx, dz);
+
+    const halfV = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const halfH = Math.atan(Math.tan(halfV) * this.camera.aspect);
+
+    const highLift = THREE.MathUtils.smoothstep(shuttlePos.y, 1.9, 5.2);
+    let pitch = THREE.MathUtils.lerp(pitchRest, pitchShuttle, 0.35 + highLift * 0.55);
+    pitch = THREE.MathUtils.clamp(pitch, pitchShuttle - halfV * 0.62, pitchShuttle + halfV * 0.62);
+    pitch = THREE.MathUtils.clamp(pitch, -0.45, 1.36);
+
+    let yaw = THREE.MathUtils.lerp(yawRest, yawShuttle, 0.4 + highLift * 0.35);
+    yaw = THREE.MathUtils.clamp(yaw, yawShuttle - halfH * 0.62, yawShuttle + halfH * 0.62);
+
+    const D = 8;
+    const desiredLook = new THREE.Vector3(
+      desiredPos.x + Math.sin(yaw) * Math.cos(pitch) * D,
+      desiredPos.y + Math.sin(pitch) * D,
+      desiredPos.z - Math.cos(yaw) * Math.cos(pitch) * D
+    );
+
+    this.currentPos.lerp(desiredPos, 1 - Math.exp(-18 * dt));
+    this.currentLook.lerp(desiredLook, 1 - Math.exp(-15 * dt));
+
+    this.camera.position.copy(this.currentPos);
+    if (this.shakeIntensity > 0.002) {
+      this.camera.position.x += (Math.random() - 0.5) * this.shakeIntensity * 0.35;
+      this.camera.position.y += (Math.random() - 0.5) * this.shakeIntensity * 0.35;
+      this.shakeIntensity *= Math.exp(-16 * dt);
+    } else {
+      this.shakeIntensity = 0;
+    }
+
+    this.camera.lookAt(this.currentLook);
+    this.camera.updateMatrixWorld(true);
+
+    // Hard frustum guard: guarantee shuttle never exits frame even on sudden snaps/high clears
+    const ndc = shuttlePos.clone().project(this.camera);
+    if (ndc.z > 0.99 || ndc.z < -1 || Math.abs(ndc.x) > 0.88 || Math.abs(ndc.y) > 0.88) {
+      this.currentLook.lerp(shuttlePos, 0.85);
+      this.camera.lookAt(this.currentLook);
+      this.camera.updateMatrixWorld(true);
+    }
+  }
+
   private setFov(fov: number): void {
     if (Math.abs(this.camera.fov - fov) < 0.01) return;
     this.camera.fov = fov;
     this.camera.updateProjectionMatrix();
   }
 
+  private setNear(near: number): void {
+    if (Math.abs(this.camera.near - near) < 0.001) return;
+    this.camera.near = near;
+    this.camera.updateProjectionMatrix();
+  }
+
   public resize(aspect: number): void {
     this.camera.aspect = aspect;
-    this.camera.fov = aspect < 1 ? 58 : 48;
+    const portrait = aspect < 1;
+    if (this.preset === 'first_person') {
+      this.camera.fov = portrait ? 84 : 74;
+    } else if (this.preset === 'immersive') {
+      this.camera.fov = portrait ? 72 : 62;
+    } else {
+      this.camera.fov = portrait ? 58 : 48;
+    }
     this.camera.updateProjectionMatrix();
   }
 }

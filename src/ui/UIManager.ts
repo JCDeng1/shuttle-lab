@@ -56,6 +56,7 @@ export class UIManager {
   private camBtnEl!: HTMLButtonElement;
   private settingsModalEl!: HTMLElement;
   private settingCamBtnEl!: HTMLButtonElement;
+  private settingFpBtnEl!: HTMLButtonElement;
   private settingTouchBtnEl!: HTMLButtonElement;
   private settingJoystickBtnEl!: HTMLButtonElement;
   private settingAssistBtnEl!: HTMLButtonElement;
@@ -345,6 +346,10 @@ export class UIManager {
               <button id="setting-cam-btn" class="mini-btn">${camLabel}</button>
             </div>
             <div class="setting-row">
+              <span>👁 第一人稱視角</span>
+              <button id="setting-fp-btn" class="mini-btn">${this.engine.cameraRig.preset === 'first_person' ? '開啟' : '關閉'}</button>
+            </div>
+            <div class="setting-row">
               <span>📱 觸控介面顯示</span>
               <button id="setting-touch-btn" class="mini-btn">${touchActive ? '開啟' : '關閉'}</button>
             </div>
@@ -468,6 +473,7 @@ export class UIManager {
 
     this.camBtnEl = this.root.querySelector('#setting-cam-btn')!;
     this.settingCamBtnEl = this.root.querySelector('#setting-cam-btn')!;
+    this.settingFpBtnEl = this.root.querySelector('#setting-fp-btn')!;
     this.settingTouchBtnEl = this.root.querySelector('#setting-touch-btn')!;
     this.settingJoystickBtnEl = this.root.querySelector('#setting-joystick-btn')!;
     this.settingAssistBtnEl = this.root.querySelector('#setting-assist-btn')!;
@@ -778,6 +784,12 @@ export class UIManager {
       this.syncSettingsUI();
     });
 
+    this.settingFpBtnEl.addEventListener('click', () => {
+      const next = this.engine.cameraRig.preset === 'first_person' ? 'immersive' : 'first_person';
+      this.engine.setCameraPreset(next);
+      this.syncSettingsUI();
+    });
+
     this.settingTouchBtnEl.addEventListener('click', () => {
       this.engine.input.touchPreview = !this.engine.input.touchPreview;
       if (!this.engine.input.shouldShowTouchUI()) {
@@ -899,6 +911,9 @@ export class UIManager {
     const isTouch = this.engine.input.shouldShowTouchUI();
     const joyOn = Boolean(this.engine.careerData.settings.joystickMove);
     this.settingCamBtnEl.textContent = camLabel;
+    const fpOn = this.engine.cameraRig.preset === 'first_person';
+    this.settingFpBtnEl.textContent = fpOn ? '開啟' : '關閉';
+    this.settingFpBtnEl.classList.toggle('off', !fpOn);
     this.settingTouchBtnEl.textContent = isTouch ? '開啟' : '關閉';
     this.settingTouchBtnEl.classList.toggle('off', !isTouch);
     this.settingJoystickBtnEl.textContent = joyOn ? '開啟' : '關閉';
@@ -1498,6 +1513,9 @@ export class UIManager {
   public updateCameraLabel(label: string): void {
     this.camBtnEl.textContent = label;
     this.settingCamBtnEl.textContent = label;
+    const fpOn = this.engine.cameraRig.preset === 'first_person';
+    this.settingFpBtnEl.textContent = fpOn ? '開啟' : '關閉';
+    this.settingFpBtnEl.classList.toggle('off', !fpOn);
   }
 
   private showAnalyticsModal(): void {

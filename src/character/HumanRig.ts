@@ -94,6 +94,7 @@ export class HumanRig {
 
   // Ground contact shadow
   public readonly shadowMesh: THREE.Mesh;
+  private readonly fpHiddenMeshes: THREE.Object3D[] = [];
 
   constructor(palette: AthletePalette) {
     // 1. Soft radial contact shadow under feet (subtle grounding without competing with directional shadow)
@@ -257,6 +258,9 @@ export class HumanRig {
     this.footR.add(sneakerR);
     this.footL.add(sneakerL);
 
+    // Track body meshes hidden only in first-person mode (arms, racket, trail stay visible)
+    this.fpHiddenMeshes.push(torsoMesh, legRMesh, legLMesh, headModel, sneakerR, sneakerL, this.shadowMesh);
+
     this.racketPivot.position.set(0, -0.055, -0.012);
     this.wristR.add(this.racketPivot);
     const racketBuild = buildProBadmintonRacket(palette);
@@ -291,6 +295,12 @@ export class HumanRig {
     this.trailMesh = new THREE.Mesh(trailGeo, trailMat);
     this.trailMesh.frustumCulled = false;
     this.trailMesh.visible = false;
+  }
+
+  public setFirstPersonMode(enabled: boolean): void {
+    for (const obj of this.fpHiddenMeshes) {
+      obj.visible = !enabled;
+    }
   }
 
   public getRacketHeadWorldPos(): THREE.Vector3 {

@@ -4,7 +4,7 @@ import { ActionAnimName, AnticipationType } from '../character/BiomechPoses';
 import { HumanRig, PLAYER_THEME, AI_THEME } from '../character/HumanRig';
 import { CharacterAnimator } from '../character/CharacterAnimator';
 import { ArenaScene } from '../scene/ArenaScene';
-import { CameraRig, CAMERA_PRESET_LABELS } from '../scene/CameraRig';
+import { CameraPreset, CameraRig, CAMERA_PRESET_LABELS } from '../scene/CameraRig';
 import { SoundEngine } from '../audio/SoundEngine';
 import { ShuttlePhysics } from '../physics/ShuttlePhysics';
 import { InputController } from './InputController';
@@ -230,6 +230,13 @@ export class GameEngine {
     choice: { intent: 'attack' | 'clear' | 'finesse' | 'drive'; jumpSmash: boolean; aimX: number; aimZ: number };
   } | null = null;
   private sincePlayerHit = 1;
+
+  public setCameraPreset(preset: CameraPreset): void {
+    this.cameraRig.preset = preset;
+    this.careerData.settings.cameraPreset = preset;
+    this.saveManager.save(this.careerData);
+    this.callbacks.onCameraPresetChange?.(CAMERA_PRESET_LABELS[preset]);
+  }
 
   public usesPreselect(): boolean {
     return (
@@ -1391,6 +1398,7 @@ export class GameEngine {
     this.lastFrameTime = now;
 
     if (this.phase === 'PAUSED') {
+      this.playerRig.setFirstPersonMode(this.cameraRig.preset === 'first_person');
       this.arena.render(this.cameraRig.camera);
       return;
     }
@@ -1398,7 +1406,9 @@ export class GameEngine {
     if (this.hitStopTimer > 0) {
       this.hitStopTimer -= rawDt;
       this.arena.updateEffects(rawDt);
-      this.cameraRig.update(rawDt, this.playerPos, this.shuttle.pos, false);
+      const jumpOffset = Math.max(0, this.playerRig.pelvis.position.y - this.playerRig.hipOffsetY);
+      this.playerRig.setFirstPersonMode(this.cameraRig.preset === 'first_person');
+      this.cameraRig.update(rawDt, this.playerPos, this.shuttle.pos, false, jumpOffset);
       this.arena.render(this.cameraRig.camera);
       return;
     }
@@ -1561,7 +1571,17 @@ export class GameEngine {
       this.arena.setAimMarker(false, 0, 0);
     }
 
-    this.cameraRig.update(rawDt, this.playerPos, this.shuttle.pos, this.phase === 'MENU_DEMO');
+    const jumpOffset = Math.max(0, this.playerRig.pelvis.position.y - this.playerRig.hipOffsetY);
+    this.playerRig.setFirstPersonMode(
+      this.cameraRig.preset === 'first_person' && this.phase !== 'MENU_DEMO'
+    );
+    this.cameraRig.update(
+      rawDt,
+      this.playerPos,
+      this.shuttle.pos,
+      this.phase === 'MENU_DEMO',
+      jumpOffset
+    );
     this.arena.render(this.cameraRig.camera);
 
     // Throttled HUD updates (~20Hz)

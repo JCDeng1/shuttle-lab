@@ -34,6 +34,10 @@ export class ArenaScene {
   private hawkEyeRing!: THREE.Mesh;
   private hawkEyeBeam!: THREE.Mesh;
 
+  // Courtside props groups for visual end-swap on set breaks / Set 3 interval
+  private umpireGroup = new THREE.Group();
+  private caddyGroup = new THREE.Group();
+
   // Instanced stadium crowd state (gentle sway in updateEffects)
   private spectatorTorsoMesh: THREE.InstancedMesh | null = null;
   private spectatorHeadMesh: THREE.InstancedMesh | null = null;
@@ -432,7 +436,7 @@ export class ArenaScene {
     };
 
     // Realistic low-poly tournament Umpire High-Chair on -X sideline (facing +X net)
-    const umpireGroup = new THREE.Group();
+    const umpireGroup = this.umpireGroup;
     umpireGroup.position.set(-4.15, 0, 0);
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.55, roughness: 0.36 });
     const seatMat = new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.58 });
@@ -551,7 +555,8 @@ export class ArenaScene {
     const cTubeMesh = new THREE.Mesh(mergeGeometries(cTubeParts, false), tubeBodyMat);
     const cBottleMesh = new THREE.Mesh(mergeGeometries(cBottleParts, false), bottleMat);
     const cTowelMesh = new THREE.Mesh(mergeGeometries(cTowelParts, false), towelMat);
-    this.scene.add(cDarkMesh, cAccentMesh, cTubeMesh, cBottleMesh, cTowelMesh);
+    this.caddyGroup.add(cDarkMesh, cAccentMesh, cTubeMesh, cBottleMesh, cTowelMesh);
+    this.scene.add(this.caddyGroup);
 
     // Overhead stadium truss & glowing LED light bars
     const trussMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 });
@@ -1241,6 +1246,12 @@ export class ArenaScene {
       (this.hawkEyeRing.material as THREE.MeshBasicMaterial).color.setHex(color);
       (this.hawkEyeBeam.material as THREE.MeshBasicMaterial).color.setHex(color);
     }
+  }
+
+  public setEndsSwapped(swapped: boolean): void {
+    this.umpireGroup.position.x = swapped ? 4.15 : -4.15;
+    this.umpireGroup.rotation.y = swapped ? Math.PI : 0;
+    this.caddyGroup.scale.x = swapped ? -1 : 1;
   }
 
   public resize(width: number, height: number): void {

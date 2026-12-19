@@ -24,7 +24,7 @@ import {
 import { HitAuthorityArbiter } from '../network/SyncProtocol';
 import { CareerSaveData, SaveManager } from '../storage/SaveManager';
 import { HawkEyeSystem, HawkEyeVerdict } from './HawkEyeSystem';
-import { GameMode, MatchManager, TrainingDrill } from './MatchManager';
+import { GameMode, MatchManager, SetSummary, TrainingDrill } from './MatchManager';
 
 export type EnginePhase =
   | 'MENU_DEMO'
@@ -32,6 +32,7 @@ export type EnginePhase =
   | 'SERVING'
   | 'RALLY'
   | 'POINT_PAUSE'
+  | 'SET_BREAK'
   | 'HAWKEYE'
   | 'PAUSED'
   | 'MATCH_OVER';
@@ -90,6 +91,8 @@ export interface EngineCallbacks {
   onQuickCall?: (isIn: boolean) => void;
   onChallengeOffer?: (offer: { visible: boolean; remaining: number }) => void;
   onMatchIntro?: (data: MatchIntroData | null) => void;
+  onSetBreak?: (summary: SetSummary | null) => void;
+  onChangeEnds?: () => void;
   onCommentary?: (text: string) => void;
 }
 
@@ -501,10 +504,12 @@ export class GameEngine {
     this.swing = null;
     this.setOrbitInspection(false);
     this.arena.showHawkEyeMarker(false);
+    this.arena.setEndsSwapped(false);
     this.cameraRig.stopHawkEyeFocus();
     this.clearChallengeOffer();
     this.activeChallengeReplay = null;
     this.pendingPointData = null;
+    this.callbacks.onSetBreak?.(null);
 
     if (mode === 'training') {
       this.sound.setMatchBgmActive(true);
@@ -739,10 +744,12 @@ export class GameEngine {
     this.setOrbitInspection(false);
     this.playerAnim.stopShowcaseLoop();
     this.arena.showHawkEyeMarker(false);
+    this.arena.setEndsSwapped(false);
     this.cameraRig.stopHawkEyeFocus();
     this.clearChallengeOffer();
     this.activeChallengeReplay = null;
     this.pendingPointData = null;
+    this.callbacks.onSetBreak?.(null);
     this.callbacks.onMatchIntro?.(null);
     this.setupDemoRally();
   }
@@ -1378,10 +1385,24 @@ export class GameEngine {
         this.saveManager.save(this.careerData);
       }
       this.setPhase('MATCH_OVER');
+    } else if (result.setWon && result.completedSet) {
+      this.arena.setEndsSwapped(this.match.endsSwapped);
+      this.callbacks.onSetBreak?.(result.completedSet);
+      this.setPhase('SET_BREAK');
     } else {
+      if (result.changeEnds) {
+        this.arena.setEndsSwapped(this.match.endsSwapped);
+        this.callbacks.onChangeEnds?.();
+      }
       this.setPhase('POINT_PAUSE');
-      this.phaseTimer = 1.35;
+      this.phaseTimer = result.changeEnds ? 2.1 : 1.35;
     }
+  }
+
+  public continueFromSetBreak(): void {
+    if (this.phase !== 'SET_BREAK') return;
+    this.callbacks.onSetBreak?.(null);
+    this.beginServe();
   }
 
   private setPhase(p: EnginePhase): void {

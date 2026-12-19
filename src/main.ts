@@ -20,6 +20,8 @@ const engine = new GameEngine(canvas, {
   onQuickCall: (isIn) => ui?.showQuickCall(isIn),
   onChallengeOffer: (offer) => ui?.updateChallengeOffer(offer),
   onMatchIntro: (data) => ui?.showMatchIntro(data),
+  onSetBreak: (summary) => ui?.showSetBreak(summary),
+  onChangeEnds: () => ui?.showChangeEnds(),
   onCommentary: (text) => ui?.showCommentarySubtitle(text),
 });
 

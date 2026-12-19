@@ -2298,4 +2298,38 @@ console.log('\n[Test 26] Broadcast Scoreboard Game Point / Match Point Detection
   assert(mm.getPointStatus() === 'MATCH_POINT', '6-3 in 1-set quick7 must be MATCH_POINT');
 }
 console.log('  - Normal/deuce/cap/game-point/match-point states verified (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 27: Set History Summary & Deciding Set 11-Point Change Ends
+// ---------------------------------------------------------------------------
+console.log('\n[Test 27] Set History Summary & Set 3 11-Point Change Ends:');
+{
+  const mm = new MatchManager();
+  mm.startNewMatch('pro21');
+  // Set 1: player wins 21-0
+  for (let i = 0; i < 20; i++) {
+    mm.rallyHits = 4;
+    const r = mm.awardPoint('player', 'winner');
+    assert(!r.setWon && !r.changeEnds, `Unexpected break at Set 1 pt ${i + 1}`);
+  }
+  const set1Res = mm.awardPoint('player', 'winner');
+  assert(set1Res.setWon && !set1Res.matchWon && set1Res.changeEnds, 'Set 1 end must trigger set break & swap ends');
+  assert(mm.setHistory.length === 1 && mm.setHistory[0].playerScore === 21 && mm.setHistory[0].playerWinners === 21, 'Set 1 history summary wrong');
+
+  // Set 2: AI wins 21-0
+  for (let i = 0; i < 21; i++) {
+    mm.awardPoint('ai', 'winner');
+  }
+  assert(mm.playerSets === 1 && mm.aiSets === 1 && mm.setHistory.length === 2, 'Expected 1-1 entering Set 3');
+
+  // Set 3: reach 11 points -> changeEnds fires ONCE!
+  let swapCount = 0;
+  for (let i = 0; i < 15; i++) {
+    const r = mm.awardPoint('player', 'winner');
+    if (r.changeEnds) swapCount++;
+    if (i === 10) assert(r.changeEnds === true, 'Set 3 reaching 11 points must trigger Change ends');
+  }
+  assert(swapCount === 1, `Set 3 Change ends must trigger exactly once, got ${swapCount}`);
+}
+console.log('  - Set history recorded & Set 3 Change ends triggers once at 11 points (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

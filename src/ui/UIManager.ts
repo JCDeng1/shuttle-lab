@@ -16,7 +16,7 @@ import {
   TutorialUIState,
 } from '../game/GameEngine';
 import { ControlScheme, ShotIntent } from '../game/InputController';
-import { DRILL_LABELS_ZH, GameMode, TrainingDrill, analyzeMatchLosses } from '../game/MatchManager';
+import { DRILL_LABELS_ZH, GameMode, SetSummary, TrainingDrill, analyzeMatchLosses } from '../game/MatchManager';
 import { CAMERA_PRESET_LABELS } from '../scene/CameraRig';
 
 export class UIManager {
@@ -121,6 +121,9 @@ export class UIManager {
   private quickCallBadgeEl!: HTMLElement;
   private challengeBtnEl!: HTMLButtonElement;
   private matchIntroEl!: HTMLElement;
+  private setBreakModalEl!: HTMLElement;
+  private changeEndsBannerEl!: HTMLElement;
+  private changeEndsTimeout: number | null = null;
   private quickCallTimeout: number | null = null;
   private diagHeadlineEl!: HTMLElement;
   private diagAdviceEl!: HTMLElement;
@@ -493,6 +496,24 @@ export class UIManager {
         </div>
       </div>
 
+      <!-- Set Break Summary Modal -->
+      <div id="set-break-modal" class="modal-backdrop interactive hidden">
+        <div class="modal-card" style="max-width:420px;text-align:center;">
+          <div class="brand-eyebrow">INTERVAL & SET SUMMARY</div>
+          <h2 id="set-break-title" class="modal-title" style="font-size:24px;">第 1 局結束</h2>
+          <div id="set-break-score" class="set-break-score">21 - 16</div>
+          <div id="set-break-sets" class="set-break-sets">局數 1 : 0</div>
+          <div id="set-break-stats" class="set-break-stats"></div>
+          <button id="btn-next-set" class="primary-btn" style="margin-top:16px;">繼續下一局</button>
+        </div>
+      </div>
+
+      <!-- Change Ends Broadcast Banner (Set 3 @ 11 pts) -->
+      <div id="change-ends-banner" class="change-ends-banner hidden">
+        <div class="ce-en">CHANGE ENDS</div>
+        <div class="ce-zh">雙方換邊・下半場開始</div>
+      </div>
+
       <!-- Pause Modal -->
       <div id="pause-modal" class="modal-backdrop interactive hidden">
         <div class="modal-card" style="max-width:360px;text-align:center;">
@@ -626,6 +647,8 @@ export class UIManager {
     this.quickCallBadgeEl = this.root.querySelector('#quick-call-badge')!;
     this.challengeBtnEl = this.root.querySelector('#btn-challenge')!;
     this.matchIntroEl = this.root.querySelector('#match-intro-overlay')!;
+    this.setBreakModalEl = this.root.querySelector('#set-break-modal')!;
+    this.changeEndsBannerEl = this.root.querySelector('#change-ends-banner')!;
     this.diagHeadlineEl = this.root.querySelector('#diag-headline')!;
     this.diagAdviceEl = this.root.querySelector('#diag-advice')!;
     this.trainWeaknessBtnEl = this.root.querySelector('#btn-train-weakness')!;
@@ -1101,6 +1124,10 @@ export class UIManager {
 
     this.matchIntroEl.addEventListener('click', () => {
       this.engine.skipMatchIntro();
+    });
+
+    this.root.querySelector('#btn-next-set')!.addEventListener('click', () => {
+      this.engine.continueFromSetBreak();
     });
 
     // Training Lab controls
@@ -1896,6 +1923,32 @@ export class UIManager {
     this.matchIntroEl.classList.remove('hidden');
   }
 
+  public showSetBreak(summary: SetSummary | null): void {
+    if (!summary) {
+      this.setBreakModalEl.classList.add('hidden');
+      return;
+    }
+    this.root.querySelector('#set-break-title')!.textContent = `第 ${summary.setNumber} 局結束`;
+    this.root.querySelector('#set-break-score')!.textContent = `${summary.playerScore} - ${summary.aiScore}`;
+    this.root.querySelector('#set-break-sets')!.textContent =
+      `目前局數 ${this.engine.match.playerSets} : ${this.engine.match.aiSets}（換邊準備）`;
+    this.root.querySelector('#set-break-stats')!.innerHTML = `
+      <div class="sb-stat"><span>致勝球</span><b>${summary.playerWinners} : ${summary.aiWinners}</b></div>
+      <div class="sb-stat"><span>失誤</span><b>${summary.playerErrors} : ${summary.aiErrors}</b></div>
+      <div class="sb-stat"><span>最長回合</span><b>${summary.longestRally} 拍</b></div>
+      <div class="sb-stat"><span>最高球速</span><b>${summary.maxSpeedKmh} km/h</b></div>
+    `;
+    this.setBreakModalEl.classList.remove('hidden');
+  }
+
+  public showChangeEnds(): void {
+    this.changeEndsBannerEl.classList.remove('hidden');
+    if (this.changeEndsTimeout) window.clearTimeout(this.changeEndsTimeout);
+    this.changeEndsTimeout = window.setTimeout(() => {
+      this.changeEndsBannerEl.classList.add('hidden');
+    }, 2000);
+  }
+
   public updatePhase(phase: string): void {
     const showServeHint = phase === 'SERVING' && this.engine.match.server === 'player';
     this.servePromptEl.classList.toggle('faded', !showServeHint);
@@ -1903,6 +1956,9 @@ export class UIManager {
     this.hawkEyeSkipEl?.classList.toggle('hidden', phase !== 'HAWKEYE');
     if (phase !== 'MATCH_INTRO') {
       this.matchIntroEl.classList.add('hidden');
+    }
+    if (phase !== 'SET_BREAK') {
+      this.setBreakModalEl.classList.add('hidden');
     }
 
     if (phase === 'MATCH_OVER') {

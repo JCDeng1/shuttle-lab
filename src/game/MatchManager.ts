@@ -151,6 +151,18 @@ export interface LandingRecord {
   isIn: boolean;
 }
 
+export interface SetSummary {
+  setNumber: number;
+  playerScore: number;
+  aiScore: number;
+  playerWinners: number;
+  aiWinners: number;
+  playerErrors: number;
+  aiErrors: number;
+  longestRally: number;
+  maxSpeedKmh: number;
+}
+
 export interface MatchStats {
   maxSmashKmh: number;
   totalPlayerShots: number;
@@ -179,8 +191,23 @@ export class MatchManager {
   public matchWinner: 'player' | 'ai' | null = null;
   public playerChallengesLeft = 2;
   public aiChallengesLeft = 2;
+  public setHistory: SetSummary[] = [];
+  public endsSwapped = false;
+  public decidingSetEndsSwapped = false;
+  private currentSetStats = this.createEmptySetStats();
 
   public stats: MatchStats = this.createEmptyStats();
+
+  private createEmptySetStats() {
+    return {
+      playerWinners: 0,
+      aiWinners: 0,
+      playerErrors: 0,
+      aiErrors: 0,
+      longestRally: 0,
+      maxSpeedKmh: 0,
+    };
+  }
 
   private createEmptyStats(): MatchStats {
     return {
@@ -211,6 +238,10 @@ export class MatchManager {
     this.matchWinner = null;
     this.playerChallengesLeft = 2;
     this.aiChallengesLeft = 2;
+    this.setHistory = [];
+    this.endsSwapped = false;
+    this.decidingSetEndsSwapped = false;
+    this.currentSetStats = this.createEmptySetStats();
     this.stats = this.createEmptyStats();
   }
 
@@ -253,6 +284,9 @@ export class MatchManager {
     if (speedKmh > this.stats.maxSmashKmh) {
       this.stats.maxSmashKmh = speedKmh;
     }
+    if (speedKmh > this.currentSetStats.maxSpeedKmh) {
+      this.currentSetStats.maxSpeedKmh = speedKmh;
+    }
     this.stats.shotCounts[shotType] = (this.stats.shotCounts[shotType] ?? 0) + 1;
   }
 
@@ -263,9 +297,12 @@ export class MatchManager {
     landingZ?: number,
     lastHitter?: 'player' | 'ai',
     lossMeta?: { shotType?: ShotType; playerPosX?: number; playerPosZ?: number }
-  ): { setWon: boolean; matchWon: boolean } {
+  ): { setWon: boolean; matchWon: boolean; changeEnds: boolean; completedSet?: SetSummary } {
     if (this.rallyHits > this.stats.longestRally) {
       this.stats.longestRally = this.rallyHits;
+    }
+    if (this.rallyHits > this.currentSetStats.longestRally) {
+      this.currentSetStats.longestRally = this.rallyHits;
     }
 
     if (landingX !== undefined && landingZ !== undefined && lastHitter) {
@@ -279,8 +316,14 @@ export class MatchManager {
 
     if (winner === 'player' && reason === 'winner') {
       this.stats.winners++;
+      this.currentSetStats.playerWinners++;
+    } else if (winner === 'ai' && reason === 'winner') {
+      this.currentSetStats.aiWinners++;
     } else if (winner === 'ai' && (reason === 'out' || reason === 'net' || reason === 'serve_fault')) {
       this.stats.unforcedErrors++;
+      this.currentSetStats.playerErrors++;
+    } else if (winner === 'player' && (reason === 'out' || reason === 'net' || reason === 'serve_fault')) {
+      this.currentSetStats.aiErrors++;
     }
 
     if (winner === 'ai' && this.mode !== 'training' && this.mode !== 'tutorial') {
@@ -301,7 +344,7 @@ export class MatchManager {
       }
       this.server = 'ai';
       this.rallyHits = 0;
-      return { setWon: false, matchWon: false };
+      return { setWon: false, matchWon: false, changeEnds: false };
     }
 
     if (winner === 'player') this.playerScore++;
@@ -323,21 +366,46 @@ export class MatchManager {
       if (p > a) this.playerSets++;
       else this.aiSets++;
 
+      const completedSet: SetSummary = {
+        setNumber: this.setHistory.length + 1,
+        playerScore: p,
+        aiScore: a,
+        playerWinners: this.currentSetStats.playerWinners,
+        aiWinners: this.currentSetStats.aiWinners,
+        playerErrors: this.currentSetStats.playerErrors,
+        aiErrors: this.currentSetStats.aiErrors,
+        longestRally: this.currentSetStats.longestRally,
+        maxSpeedKmh: this.currentSetStats.maxSpeedKmh,
+      };
+      this.setHistory.push(completedSet);
+
       const setsToWin = this.mode === 'quick7' ? 1 : 2;
       if (this.playerSets >= setsToWin || this.aiSets >= setsToWin) {
         this.matchOver = true;
         this.matchWinner = this.playerSets > this.aiSets ? 'player' : 'ai';
-        return { setWon: true, matchWon: true };
+        return { setWon: true, matchWon: true, changeEnds: false, completedSet };
       }
 
-      // Reset for next set (including 2 Hawk-Eye challenges per player)
+      // Reset for next set (including 2 Hawk-Eye challenges per player & swap ends)
       this.playerScore = 0;
       this.aiScore = 0;
       this.playerChallengesLeft = 2;
       this.aiChallengesLeft = 2;
-      return { setWon: true, matchWon: false };
+      this.endsSwapped = !this.endsSwapped;
+      this.currentSetStats = this.createEmptySetStats();
+      return { setWon: true, matchWon: false, changeEnds: true, completedSet };
     }
 
-    return { setWon: false, matchWon: false };
+    // Deciding set interval swap (e.g. Set 3 reaching 11 points in a 21-point best-of-3 match)
+    const setsToWin = this.mode === 'quick7' ? 1 : 2;
+    const isDecidingSet = setsToWin === 2 && this.playerSets === 1 && this.aiSets === 1;
+    const swapPoint = Math.ceil(this.targetPoints / 2);
+    if (isDecidingSet && !this.decidingSetEndsSwapped && Math.max(p, a) === swapPoint) {
+      this.decidingSetEndsSwapped = true;
+      this.endsSwapped = !this.endsSwapped;
+      return { setWon: false, matchWon: false, changeEnds: true };
+    }
+
+    return { setWon: false, matchWon: false, changeEnds: false };
   }
 }

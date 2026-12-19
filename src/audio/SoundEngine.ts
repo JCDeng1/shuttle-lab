@@ -258,11 +258,20 @@ export class SoundEngine {
   }
 
   private mapShotSlot(shotType: ShotType): string {
-    if (shotType === 'SMASH' || shotType === 'JUMP_SMASH') return 'smash';
-    if (shotType === 'DROP' || shotType === 'SLICE_DROP' || shotType === 'NET_SHOT' || shotType === 'SERVE_LOW') {
+    if (shotType === 'SMASH' || shotType === 'STICK_SMASH' || shotType === 'NET_KILL' || shotType === 'JUMP_SMASH') {
+      return 'smash';
+    }
+    if (
+      shotType === 'DROP' ||
+      shotType === 'SLICE_DROP' ||
+      shotType === 'NET_SHOT' ||
+      shotType === 'NET_SPIN' ||
+      shotType === 'BLOCK_NET' ||
+      shotType === 'SERVE_LOW'
+    ) {
       return 'drop';
     }
-    if (shotType === 'DRIVE') return 'drive';
+    if (shotType === 'DRIVE' || shotType === 'NET_PUSH') return 'drive';
     return 'clear';
   }
 
@@ -309,8 +318,17 @@ export class SoundEngine {
     const isOpponent = opts.actor === 'ai';
     const worldX = opts.worldX ?? 0;
     const jitter = this.pitchJitter();
-    const isSmash = shotType === 'SMASH' || shotType === 'JUMP_SMASH';
-    const isSoft = shotType === 'NET_SHOT' || shotType === 'SERVE_LOW' || shotType === 'DROP';
+    const isSmash =
+      shotType === 'SMASH' ||
+      shotType === 'STICK_SMASH' ||
+      shotType === 'NET_KILL' ||
+      shotType === 'JUMP_SMASH';
+    const isSoft =
+      shotType === 'NET_SHOT' ||
+      shotType === 'NET_SPIN' ||
+      shotType === 'BLOCK_NET' ||
+      shotType === 'SERVE_LOW' ||
+      shotType === 'DROP';
     const actorScale = isOpponent ? 0.56 : 1.0;
 
     // 1. Prefer custom audio file variant if available

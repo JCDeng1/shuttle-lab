@@ -407,6 +407,13 @@ export class ShuttlePhysics {
         speedMax = Math.max(42, 96 * powerFactor);
         minNetClearance = 1.9 + clearanceBias;
         break;
+      case 'FLICK_CLEAR':
+        // Flat attacking flick clear to catch an opponent leaning forward
+        elevDeg = 28;
+        speedMin = 12;
+        speedMax = Math.max(46, 84 * powerFactor);
+        minNetClearance = Math.max(0.25, 0.85 + clearanceBias);
+        break;
       case 'LIFT':
         // High forecourt lift: 44 deg gives ~7.8m apex and plenty of recovery time
         elevDeg = 44;
@@ -426,6 +433,20 @@ export class ShuttlePhysics {
         speedMax = Math.max(58, 90 * powerFactor);
         minNetClearance = Math.max(0.03, 0.09 + clearanceBias);
         break;
+      case 'STICK_SMASH':
+        // Crisp wrist snap downward press (faster recovery, steeper mid-court placement)
+        elevDeg = THREE.MathUtils.radToDeg(Math.atan2(0.38 - origin.y, horizDist)) + 2.6;
+        speedMin = 22;
+        speedMax = Math.max(52, 78 * powerFactor);
+        minNetClearance = Math.max(0.03, 0.08 + clearanceBias);
+        break;
+      case 'NET_KILL':
+        // Steep forecourt downward tap-kill (~140-165 km/h crisp wrist snap)
+        elevDeg = THREE.MathUtils.radToDeg(Math.atan2(0.22 - origin.y, Math.max(0.8, horizDist))) + 1.4;
+        speedMin = 12;
+        speedMax = Math.max(34, 46 * powerFactor);
+        minNetClearance = Math.max(0.02, 0.04 + clearanceBias);
+        break;
       case 'JUMP_SMASH':
         elevDeg = THREE.MathUtils.radToDeg(Math.atan2(0.35 - origin.y, horizDist)) + 2.4;
         speedMin = 50;
@@ -441,6 +462,20 @@ export class ShuttlePhysics {
         speedMax = Math.max(42, 76 * powerFactor);
         minNetClearance = Math.max(0.04, 0.14 + clearanceBias);
         break;
+      case 'NET_PUSH':
+        // Flat fast push past the net player toward mid/back corners
+        elevDeg = 12;
+        speedMin = 10;
+        speedMax = Math.max(38, 66 * powerFactor);
+        minNetClearance = Math.max(0.04, 0.10 + clearanceBias);
+        break;
+      case 'BLOCK_NET':
+        // Soft smash-absorbing block dropping just over the tape
+        elevDeg = 28;
+        speedMin = 6;
+        speedMax = 30;
+        minNetClearance = Math.max(0.03, 0.06 + clearanceBias);
+        break;
       case 'DROP':
       case 'SLICE_DROP':
         elevDeg = origin.y > 2.1 ? 6 : 16;
@@ -453,6 +488,13 @@ export class ShuttlePhysics {
         speedMin = 4;
         speedMax = 28;
         minNetClearance = Math.max(0.03, 0.07 + clearanceBias);
+        break;
+      case 'NET_SPIN':
+        // Steep high-tumble hairpin spinning net shot
+        elevDeg = 52;
+        speedMin = 4;
+        speedMax = 24;
+        minNetClearance = Math.max(0.02, 0.04 + clearanceBias);
         break;
       case 'SERVE_LOW':
         elevDeg = 20;
@@ -574,7 +616,7 @@ export class ShuttlePhysics {
     // Speed-first ballistic solver for SMASH / JUMP_SMASH:
     // Preserves full smash velocity whenever steepest net-clearing trajectory lands safely in-bounds;
     // only reduces speed from deep rear-court so the shuttle stays inside the opponent baseline.
-    if (shotType === 'SMASH' || shotType === 'JUMP_SMASH') {
+    if (shotType === 'SMASH' || shotType === 'STICK_SMASH' || shotType === 'NET_KILL' || shotType === 'JUMP_SMASH') {
       const inBoundsTarget =
         Math.abs(targetZ) <= COURT.HALF_LENGTH - 0.1 &&
         Math.abs(targetX) <= COURT.SINGLES_HALF_WIDTH - 0.04;
@@ -623,7 +665,7 @@ export class ShuttlePhysics {
         solvedSpeed = loSpd;
         solvedElevRad = THREE.MathUtils.degToRad(findMinClearElevDeg(solvedSpeed, -28, 26));
       }
-    } else if (shotType === 'DRIVE') {
+    } else if (shotType === 'DRIVE' || shotType === 'NET_PUSH') {
       // Precision 2D (elev, speed) solver for fast flat drives
       const minElevAtMax = findMinClearElevDeg(speedMax, -22, 26);
       const atMax = simShot(speedMax, THREE.MathUtils.degToRad(minElevAtMax));

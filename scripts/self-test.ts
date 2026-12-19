@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
-import { COURT, ShotType } from '../src/constants/court';
+import { COURT, SHOT_LABELS_ZH, ShotType } from '../src/constants/court';
 import { ShuttlePhysics } from '../src/physics/ShuttlePhysics';
 import { ShotSystem } from '../src/game/ShotSystem';
 import { AIDifficulty, BadmintonAI, DIFFICULTY_LABELS_ZH } from '../src/game/BadmintonAI';
@@ -492,7 +492,10 @@ for (const h of [1.85, 2.35]) {
     `Jump smash teleported height from ${h} to ${js.contactPoint.y}!`
   );
   if (h < 2.0) {
-    assert(js.shotType === 'SMASH', `Low shuttle (${h}m) should execute standing SMASH, got ${js.shotType}`);
+    assert(
+      js.shotType === 'SMASH' || js.shotType === 'STICK_SMASH',
+      `Low shuttle (${h}m) should execute standing SMASH/STICK_SMASH (not JUMP_SMASH), got ${js.shotType}`
+    );
   } else {
     assert(js.shotType === 'JUMP_SMASH', `High shuttle (${h}m) should execute JUMP_SMASH, got ${js.shotType}`);
   }
@@ -1290,4 +1293,58 @@ console.log(
 );
 assert(pContact.mean <= 0.20, `Player swingToContact mean distance ${pContact.mean.toFixed(3)}m > 0.20m`);
 assert(aContact.mean <= 0.20, `AI swingToContact mean distance ${aContact.mean.toFixed(3)}m > 0.20m`);
+
+// ---------------------------------------------------------------------------
+// TEST 14: 4 Buttons -> 14 Context-Aware Badminton Shot Types
+// ---------------------------------------------------------------------------
+console.log('\n[Test 14] 4-Button Context-Aware Shot Expansion (14 Shot Types):');
+const shotCases: Array<{
+  expected: ShotType;
+  intent: ShotIntent;
+  jump?: boolean;
+  actorPos: [number, number, number];
+  shuttlePos: [number, number, number];
+  shuttleVel: [number, number, number];
+  aimX: number;
+  aimZ: number;
+}> = [
+  { expected: 'SMASH', intent: 'attack', actorPos: [0, 0, 3.8], shuttlePos: [0.3, 2.35, 3.7], shuttleVel: [0, -1, 5], aimX: 0, aimZ: -0.2 },
+  { expected: 'STICK_SMASH', intent: 'attack', actorPos: [0, 0, 4.2], shuttlePos: [0.3, 1.92, 4.1], shuttleVel: [0, -1, 5], aimX: 0, aimZ: 0.4 },
+  { expected: 'JUMP_SMASH', intent: 'attack', jump: true, actorPos: [0, 0, 3.8], shuttlePos: [0.3, 2.42, 3.7], shuttleVel: [0, -1, 5], aimX: 0, aimZ: 0 },
+  { expected: 'NET_KILL', intent: 'attack', actorPos: [0, 0, 1.6], shuttlePos: [0.3, 1.75, 1.4], shuttleVel: [0, -1, 3], aimX: 0, aimZ: 0 },
+  { expected: 'CLEAR', intent: 'clear', actorPos: [0, 0, 4.6], shuttlePos: [0.3, 2.25, 4.5], shuttleVel: [0, -1, 5], aimX: 0, aimZ: 0 },
+  { expected: 'LIFT', intent: 'clear', actorPos: [0, 0, 1.8], shuttlePos: [0.2, 1.05, 1.6], shuttleVel: [0, -1, 4], aimX: 0, aimZ: 0 },
+  { expected: 'FLICK_CLEAR', intent: 'clear', actorPos: [0, 0, 1.8], shuttlePos: [0.2, 1.35, 1.6], shuttleVel: [0, -1, 4], aimX: 0, aimZ: -0.5 },
+  { expected: 'DROP', intent: 'finesse', actorPos: [0, 0, 4.4], shuttlePos: [0.3, 2.25, 4.3], shuttleVel: [0, -1, 5], aimX: 0.1, aimZ: 0 },
+  { expected: 'SLICE_DROP', intent: 'finesse', actorPos: [0, 0, 4.4], shuttlePos: [0.3, 2.25, 4.3], shuttleVel: [0, -1, 5], aimX: 0.6, aimZ: 0 },
+  { expected: 'NET_SPIN', intent: 'finesse', actorPos: [0, 0, 1.6], shuttlePos: [0.3, 1.20, 1.4], shuttleVel: [0, -1, 3], aimX: 0.45, aimZ: 0.5 },
+  { expected: 'NET_SHOT', intent: 'finesse', actorPos: [0, 0, 1.6], shuttlePos: [0.2, 1.20, 1.4], shuttleVel: [0, -1, 3], aimX: 0.05, aimZ: 0 },
+  { expected: 'DRIVE', intent: 'drive', actorPos: [0, 0, 3.2], shuttlePos: [0.3, 1.45, 3.1], shuttleVel: [0, -1, 8], aimX: 0, aimZ: 0 },
+  { expected: 'NET_PUSH', intent: 'drive', actorPos: [0, 0, 1.8], shuttlePos: [0.3, 1.35, 1.6], shuttleVel: [0, -1, 6], aimX: 0.2, aimZ: 0 },
+  { expected: 'BLOCK_NET', intent: 'drive', actorPos: [0, 0, 3.1], shuttlePos: [0.2, 1.25, 3.0], shuttleVel: [0, -6.5, 21], aimX: 0, aimZ: 0 },
+];
+
+for (const sc of shotCases) {
+  const res = ShotSystem.resolveShot({
+    actor: 'player',
+    actorPos: new THREE.Vector3(...sc.actorPos),
+    shuttlePos: new THREE.Vector3(...sc.shuttlePos),
+    shuttleVel: new THREE.Vector3(...sc.shuttleVel),
+    intent: sc.intent,
+    jumpSmashRequested: Boolean(sc.jump),
+    aimTargetX: sc.aimX,
+    aimTargetZ: sc.aimZ,
+    stamina: 95,
+    stats: DEFAULT_PLAYER_STATS,
+    physics: testPhys,
+  });
+  assert(res.shotType === sc.expected, `Expected ${sc.expected} for intent=${sc.intent}, got ${res.shotType}`);
+  assert(Boolean(SHOT_LABELS_ZH[res.shotType]), `Missing Chinese label for ${res.shotType}`);
+  const f = flyShot(res.contactPoint, res.velocity, res.shotType, 'player');
+  assert(
+    !f.hitNet && f.endZ < 0 && Math.abs(f.endZ) <= COURT.HALF_LENGTH + 0.15 && Math.abs(f.endX) <= COURT.SINGLES_HALF_WIDTH + 0.15,
+    `${sc.expected} landed badly: (${f.endX.toFixed(2)}, ${f.endZ.toFixed(2)}) hitNet=${f.hitNet} speed=${res.speedKmh}`
+  );
+  console.log(`  - ${sc.expected.padEnd(12)} (${SHOT_LABELS_ZH[sc.expected]}): ${String(res.speedKmh).padStart(3)} km/h -> z=${f.endZ.toFixed(2)}m`);
+}
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

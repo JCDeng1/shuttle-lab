@@ -155,6 +155,8 @@ export class ShotSystem {
       reachDist,
       powerFactor,
       caps,
+      incomingSpeed,
+      shuttleVelY: shuttleVel.y,
     });
     powerFactor = plan.powerFactor;
 
@@ -172,10 +174,15 @@ export class ShotSystem {
     // Launch strictly from true shuttle contact point (no vertical teleport on Jump Smash!)
     const contactPoint = shuttlePos.clone();
 
+    const isSmashFamily =
+      plan.shotType === 'SMASH' ||
+      plan.shotType === 'STICK_SMASH' ||
+      plan.shotType === 'NET_KILL' ||
+      plan.shotType === 'JUMP_SMASH';
     let pitchErrorDeg = 0;
     if (timingGrade === 'GOOD') {
       pitchErrorDeg =
-        plan.shotType === 'SMASH' || plan.shotType === 'JUMP_SMASH'
+        isSmashFamily
           ? (Math.random() - 0.56) * (plan.isRearSmash ? 1.8 : 1.1)
           : plan.isTightNetShot
             ? (Math.random() - 0.52) * 0.7
@@ -198,12 +205,9 @@ export class ShotSystem {
       pitchErrorDeg += (Math.random() - 0.62) * 1.8 * fatigueScale;
     }
 
-    const smashAimScale =
-      plan.shotType === 'SMASH' || plan.shotType === 'JUMP_SMASH'
-        ? 0.93 + plan.depthBias * 0.09
-        : 1.0;
+    const smashAimScale = isSmashFamily ? 0.93 + plan.depthBias * 0.09 : 1.0;
     const rearSmashDecay =
-      (plan.shotType === 'SMASH' || plan.shotType === 'JUMP_SMASH') && plan.distToNet > 4.4
+      isSmashFamily && plan.distToNet > 4.4
         ? 1.0 - Math.min(1, (plan.distToNet - 4.4) / 2.3) * 0.14
         : 1.0;
 
@@ -225,7 +229,7 @@ export class ShotSystem {
       clearanceBias,
       pitchErrorDeg,
       hitter: actor,
-      tumble: plan.shotType === 'NET_SHOT' ? 0.85 : 0,
+      tumble: plan.shotType === 'NET_SPIN' ? 1.0 : plan.shotType === 'NET_SHOT' ? 0.65 : 0,
     });
 
     const speedKmh = Math.round(velocity.length() * 3.6);
@@ -293,6 +297,8 @@ export class ShotSystem {
         reachDist: 0.4,
         powerFactor: basePower,
         caps,
+        incomingSpeed: 0,
+        shuttleVelY: 0,
       });
 
       const targetX = THREE.MathUtils.clamp(
@@ -303,7 +309,12 @@ export class ShotSystem {
       const targetZ =
         plan.oppHalfSign * THREE.MathUtils.clamp(plan.baseDepthAdjusted, 0.42, COURT.HALF_LENGTH + 0.55);
 
-      if (plan.shotType === 'SMASH' || plan.shotType === 'JUMP_SMASH') {
+      if (
+        plan.shotType === 'SMASH' ||
+        plan.shotType === 'STICK_SMASH' ||
+        plan.shotType === 'NET_KILL' ||
+        plan.shotType === 'JUMP_SMASH'
+      ) {
         const smashAimScale = 0.93 + plan.depthBias * 0.09;
         const rearSmashDecay =
           plan.distToNet > 4.4 ? 1.0 - Math.min(1, (plan.distToNet - 4.4) / 2.3) * 0.14 : 1.0;
@@ -350,6 +361,8 @@ export class ShotSystem {
     reachDist: number;
     powerFactor: number;
     caps: ReturnType<typeof computeDerivedCaps>;
+    incomingSpeed: number;
+    shuttleVelY: number;
   }): {
     shotType: ShotType;
     animName: ActionAnimName;
@@ -378,6 +391,8 @@ export class ShotSystem {
       timingGrade,
       reachDist,
       caps,
+      incomingSpeed,
+      shuttleVelY,
     } = args;
     let powerFactor = args.powerFactor;
     const towardNetZ = actor === 'player' ? -1 : 1;
@@ -385,12 +400,13 @@ export class ShotSystem {
     const distToNet = Math.abs(actorPos.z);
     const shuttleHeight = shuttlePos.y;
 
-    // 2. Context-aware stroke selection based on court zone, height, and forehand/backhand side
+    // 2. Context-aware stroke selection (4 buttons -> 13+ authentic badminton shot types)
     const isForecourt = distToNet < 2.65;
     const isRearcourt = distToNet > 4.25;
     const isOverhead = shuttleHeight >= 1.80;
     const isBackhandSide = localX < -0.22;
     const isDeepBackhand = localX < -0.54;
+    const isDefendingSmash = incomingSpeed > 13.5 && (shuttleVelY < -3.2 || incomingSpeed > 18.5);
 
     if (isDeepBackhand && isOverhead) {
       powerFactor = Math.min(powerFactor, caps.backhandPowerCap);
@@ -403,7 +419,10 @@ export class ShotSystem {
       shotType = 'SAVE';
       animName = 'DIVING_SAVE';
     } else if (intent === 'attack') {
-      if (isOverhead) {
+      if (Math.abs(shuttlePos.z) < 1.65 && distToNet < 1.85 && shuttleHeight >= 1.72 && reachDist <= 1.10) {
+        shotType = 'NET_KILL';
+        animName = isBackhandSide ? 'DRIVE_BH' : 'NET_LUNGE_FH';
+      } else if (isOverhead) {
         if (isDeepBackhand) {
           shotType = 'DROP';
           animName = 'BACKHAND_OVERHEAD';
@@ -416,16 +435,17 @@ export class ShotSystem {
         ) {
           shotType = 'JUMP_SMASH';
           animName = 'JUMP_SMASH';
-        } else if (isBackhandSide) {
-          shotType = 'SMASH';
-          animName = 'AROUND_THE_HEAD';
+        } else if (
+          aimTargetZ > 0.35 ||
+          (isBackhandSide && !isDeepBackhand) ||
+          (shuttleHeight < 2.02 && distToNet > 3.2)
+        ) {
+          shotType = 'STICK_SMASH';
+          animName = isBackhandSide ? 'AROUND_THE_HEAD' : 'OVERHEAD_DROP';
         } else {
           shotType = 'SMASH';
           animName = 'OVERHEAD_CLEAR';
         }
-      } else if (isForecourt && shuttleHeight >= 1.22) {
-        shotType = 'DRIVE';
-        animName = isBackhandSide ? 'DRIVE_BH' : 'DRIVE_FH';
       } else if (shuttleHeight >= 1.05) {
         shotType = 'DRIVE';
         animName = isBackhandSide ? 'DRIVE_BH' : 'DRIVE_FH';
@@ -434,7 +454,10 @@ export class ShotSystem {
         animName = 'UNDERARM_LIFT';
       }
     } else if (intent === 'clear') {
-      if (isOverhead) {
+      if (isForecourt && shuttleHeight >= 0.95 && shuttleHeight < 1.78 && aimTargetZ < -0.15) {
+        shotType = 'FLICK_CLEAR';
+        animName = isBackhandSide ? 'DRIVE_BH' : 'DRIVE_FH';
+      } else if (isOverhead) {
         shotType = 'CLEAR';
         if (isDeepBackhand) {
           animName = 'BACKHAND_OVERHEAD';
@@ -457,12 +480,21 @@ export class ShotSystem {
         } else {
           animName = 'OVERHEAD_DROP';
         }
+      } else if (isForecourt && (Math.abs(aimTargetX) > 0.28 || aimTargetZ > 0.35)) {
+        shotType = 'NET_SPIN';
+        animName = isBackhandSide ? 'NET_LUNGE_BH' : 'NET_LUNGE_FH';
       } else {
         shotType = 'NET_SHOT';
         animName = isBackhandSide ? 'NET_LUNGE_BH' : 'NET_LUNGE_FH';
       }
     } else {
-      if (isOverhead && isRearcourt) {
+      if (isDefendingSmash) {
+        shotType = 'BLOCK_NET';
+        animName = isBackhandSide ? 'NET_LUNGE_BH' : 'NET_LUNGE_FH';
+      } else if (isForecourt) {
+        shotType = 'NET_PUSH';
+        animName = isBackhandSide ? 'DRIVE_BH' : 'DRIVE_FH';
+      } else if (isOverhead && isRearcourt) {
         shotType = 'SLICE_DROP';
         animName = isBackhandSide ? 'AROUND_THE_HEAD' : 'OVERHEAD_DROP';
       } else {
@@ -487,9 +519,28 @@ export class ShotSystem {
             : 2.85;
     const staminaScatterMul = stamina < 38 ? 1 + ((38 - Math.max(0, stamina)) / 38) * 1.45 : 1.0;
     const bhScatterMul = isDeepBackhand ? 1.40 : isBackhandSide ? 1.12 : 1.0;
-    const isRearSmash = (shotType === 'SMASH' || shotType === 'JUMP_SMASH') && distToNet > 4.7;
+    const isRearSmash =
+      (shotType === 'SMASH' || shotType === 'STICK_SMASH' || shotType === 'JUMP_SMASH') && distToNet > 4.7;
     const rearSmashScatterMul = isRearSmash ? 1.35 : 1.0;
-    const scatter = caps.dispersionBase * gradeScatterMul * staminaScatterMul * bhScatterMul * rearSmashScatterMul;
+    const shotScatterMul =
+      shotType === 'NET_KILL'
+        ? 1.02
+        : shotType === 'STICK_SMASH'
+          ? 0.88
+          : shotType === 'FLICK_CLEAR' || shotType === 'NET_SPIN'
+            ? 1.18
+            : shotType === 'BLOCK_NET'
+              ? 0.90
+              : shotType === 'NET_SHOT'
+                ? 0.85
+                : 1.0;
+    const scatter =
+      caps.dispersionBase *
+      gradeScatterMul *
+      staminaScatterMul *
+      bhScatterMul *
+      rearSmashScatterMul *
+      shotScatterMul;
     const targetXNoNoise = clampedAimX * maxAimX;
 
     let baseDepth = 4.6;
@@ -498,18 +549,34 @@ export class ShotSystem {
       case 'LIFT':
         baseDepth = 6.08 + depthBias * 0.40;
         break;
-      case 'SMASH':
-        baseDepth = 5.15 + depthBias * 0.90;
+      case 'FLICK_CLEAR':
+        baseDepth = 6.18 + depthBias * 0.35;
         break;
+      case 'SMASH':
       case 'JUMP_SMASH':
         baseDepth = 5.15 + depthBias * 0.90;
+        break;
+      case 'STICK_SMASH':
+        baseDepth = 4.05 + depthBias * 0.70;
+        break;
+      case 'NET_KILL':
+        baseDepth = 2.85 + depthBias * 0.70;
         break;
       case 'DROP':
       case 'SLICE_DROP':
         baseDepth = 1.62 + depthBias * 0.40;
         break;
       case 'NET_SHOT':
-        baseDepth = 0.90 + depthBias * 0.24;
+        baseDepth = 0.96 + depthBias * 0.22;
+        break;
+      case 'NET_SPIN':
+        baseDepth = 0.72 + depthBias * 0.18;
+        break;
+      case 'BLOCK_NET':
+        baseDepth = 1.25 + depthBias * 0.35;
+        break;
+      case 'NET_PUSH':
+        baseDepth = 5.05 + depthBias * 0.65;
         break;
       case 'DRIVE':
         baseDepth = 4.65 + depthBias * 0.80;
@@ -544,21 +611,33 @@ export class ShotSystem {
     }
 
     let baseDepthAdjusted = baseDepth;
-    if (shotType === 'CLEAR' || shotType === 'LIFT' || shotType === 'SAVE') {
+    if (shotType === 'CLEAR' || shotType === 'LIFT' || shotType === 'FLICK_CLEAR' || shotType === 'SAVE') {
       baseDepthAdjusted = Math.max(2.55, baseDepth - depthPenalty);
-    } else if (shotType === 'SMASH' || shotType === 'JUMP_SMASH' || shotType === 'DRIVE') {
-      baseDepthAdjusted = Math.max(2.40, baseDepth - depthPenalty * 0.35);
+    } else if (
+      shotType === 'SMASH' ||
+      shotType === 'STICK_SMASH' ||
+      shotType === 'NET_KILL' ||
+      shotType === 'JUMP_SMASH' ||
+      shotType === 'DRIVE' ||
+      shotType === 'NET_PUSH'
+    ) {
+      baseDepthAdjusted = Math.max(2.20, baseDepth - depthPenalty * 0.35);
     } else {
       baseDepthAdjusted = baseDepth + depthPenalty * 0.20;
     }
 
     const isTightNetShot =
       shotType === 'SMASH' ||
+      shotType === 'STICK_SMASH' ||
+      shotType === 'NET_KILL' ||
       shotType === 'JUMP_SMASH' ||
       shotType === 'DRIVE' ||
+      shotType === 'NET_PUSH' ||
+      shotType === 'BLOCK_NET' ||
       shotType === 'DROP' ||
       shotType === 'SLICE_DROP' ||
-      shotType === 'NET_SHOT';
+      shotType === 'NET_SHOT' ||
+      shotType === 'NET_SPIN';
 
     return {
       shotType,

@@ -673,7 +673,11 @@ export class GameEngine {
     this.match.isFirstShotOfRally = false;
   }
 
-  private executeServe(server: 'player' | 'ai', serveType: 'SERVE_LOW' | 'SERVE_HIGH'): void {
+  private executeServe(
+    server: 'player' | 'ai',
+    serveType: 'SERVE_LOW' | 'SERVE_HIGH',
+    isFlick = false
+  ): void {
     const serverPos = server === 'player' ? this.playerPos : this.aiPos;
     const resolved = ShotSystem.resolveServe({
       server,
@@ -682,12 +686,33 @@ export class GameEngine {
       serveType,
       physics: this.shuttle,
     });
+    if (isFlick) {
+      resolved.shotType = 'FLICK_CLEAR';
+      resolved.velocity = this.shuttle.solveLaunchVelocity({
+        shotType: 'FLICK_CLEAR',
+        origin: resolved.contactPoint,
+        targetX: resolved.targetX,
+        targetZ: resolved.targetZ,
+        powerFactor: 1.0,
+        hitter: server,
+      });
+      resolved.speedKmh = Math.round(resolved.velocity.length() * 3.6);
+    }
 
     this.shuttle.launch(resolved.contactPoint, resolved.velocity, server, resolved.shotType);
     this.shotCounter++;
     const anim = server === 'player' ? this.playerAnim : this.aiAnim;
     anim.playAction(resolved.animName, undefined, resolved.contactPoint);
     this.sound.playRacketHit(resolved.shotType, 0.85, true, { actor: server, worldX: resolved.contactPoint.x });
+    if (isFlick && this.phase !== 'MENU_DEMO') {
+      this.callbacks.onTelemetry?.({
+        hitter: server,
+        shotType: 'FLICK_CLEAR',
+        label: SHOT_LABELS_ZH.FLICK_CLEAR,
+        speedKmh: resolved.speedKmh,
+        timingGrade: 'PERFECT',
+      });
+    }
 
     this.match.rallyHits = 1;
     this.match.isFirstShotOfRally = true;
@@ -707,7 +732,7 @@ export class GameEngine {
       resolved.velocity,
       actor,
       resolved.shotType,
-      resolved.shotType === 'NET_SHOT' ? 0.8 : 0
+      resolved.shotType === 'NET_SPIN' ? 1.0 : resolved.shotType === 'NET_SHOT' ? 0.65 : 0
     );
     this.shotCounter++;
 
@@ -720,7 +745,11 @@ export class GameEngine {
       anim.playAction(resolved.animName, undefined, resolved.contactPoint, entryNorm);
     }
 
-    const isSmash = resolved.shotType === 'SMASH' || resolved.shotType === 'JUMP_SMASH';
+    const isSmash =
+      resolved.shotType === 'SMASH' ||
+      resolved.shotType === 'STICK_SMASH' ||
+      resolved.shotType === 'NET_KILL' ||
+      resolved.shotType === 'JUMP_SMASH';
     if (this.phase !== 'MENU_DEMO') {
       const hapticsOn = this.careerData.settings.hapticsEnabled ?? true;
       this.sound.playRacketHit(resolved.shotType, resolved.powerFactor, resolved.timingGrade === 'PERFECT', {
@@ -775,9 +804,11 @@ export class GameEngine {
           ? 12.0
           : resolved.shotType === 'SMASH'
             ? 5.2
-            : resolved.shotType === 'SAVE'
-              ? 5.4
-              : 3.6;
+            : resolved.shotType === 'STICK_SMASH' || resolved.shotType === 'NET_KILL'
+              ? 4.0
+              : resolved.shotType === 'SAVE'
+                ? 5.4
+                : 3.6;
       const drain = baseCost * caps.staminaDrainScale;
       this.playerStamina = Math.max(0, this.playerStamina - drain);
       this.ai.recordPlayerPattern(resolved.shotType, resolved.targetX, resolved.targetZ);
@@ -790,9 +821,11 @@ export class GameEngine {
           ? 12.0
           : resolved.shotType === 'SMASH'
             ? 5.2
-            : resolved.shotType === 'SAVE'
-              ? 5.4
-              : 3.6;
+            : resolved.shotType === 'STICK_SMASH' || resolved.shotType === 'NET_KILL'
+              ? 4.0
+              : resolved.shotType === 'SAVE'
+                ? 5.4
+                : 3.6;
       this.aiStamina = Math.max(0, this.aiStamina - baseCost * aiCaps.staminaDrainScale);
     }
 
@@ -1401,8 +1434,9 @@ export class GameEngine {
       if (this.match.server === 'player') {
         const ev = this.input.consumeQueuedShot(350);
         if (ev) {
+          const isFlickServe = ev.intent === 'clear' && this.input.aimTargetZ < -0.45;
           const serveType = ev.intent === 'clear' ? 'SERVE_HIGH' : 'SERVE_LOW';
-          this.executeServe('player', serveType);
+          this.executeServe('player', serveType, isFlickServe);
         }
       } else {
         this.phaseTimer -= rawDt;

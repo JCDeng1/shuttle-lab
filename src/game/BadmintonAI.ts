@@ -85,9 +85,9 @@ export class BadmintonAI {
       const prev = this.playerHistory[this.playerHistory.length - 2];
       const sameZone = Math.hypot(last.targetX - prev.targetX, last.targetZ - prev.targetZ) < 1.35;
       const sameType = last.shotType === prev.shotType;
-      const repeatedSmash =
-        (last.shotType === 'SMASH' || last.shotType === 'JUMP_SMASH') &&
-        (prev.shotType === 'SMASH' || prev.shotType === 'JUMP_SMASH');
+      const isSmashShot = (st: ShotType) =>
+        st === 'SMASH' || st === 'STICK_SMASH' || st === 'NET_KILL' || st === 'JUMP_SMASH';
+      const repeatedSmash = isSmashShot(last.shotType) && isSmashShot(prev.shotType);
       if (repeatedSmash) {
         reactionDelay *= 0.45;
       } else if (sameZone || sameType) {
@@ -148,7 +148,15 @@ export class BadmintonAI {
     const shuttleHeadingToMe = side === 'ai' ? shuttle.vel.z < -0.5 : shuttle.vel.z > 0.5;
     const playerSpammingSmash =
       this.playerHistory.length >= 2 &&
-      this.playerHistory.slice(-2).every((h) => h.shotType === 'SMASH' || h.shotType === 'JUMP_SMASH');
+      this.playerHistory
+        .slice(-2)
+        .every(
+          (h) =>
+            h.shotType === 'SMASH' ||
+            h.shotType === 'STICK_SMASH' ||
+            h.shotType === 'NET_KILL' ||
+            h.shotType === 'JUMP_SMASH'
+        );
 
     if (shuttle.active && shuttleHeadingToMe) {
       if (this.reactionTimer > 0) {
@@ -217,10 +225,18 @@ export class BadmintonAI {
 
     const playerSpammingClear =
       this.playerHistory.length >= 2 &&
-      this.playerHistory.slice(-2).every((h) => h.shotType === 'CLEAR' || h.shotType === 'LIFT');
+      this.playerHistory.slice(-2).every((h) => h.shotType === 'CLEAR' || h.shotType === 'FLICK_CLEAR' || h.shotType === 'LIFT');
     const playerSpammingSmash =
       this.playerHistory.length >= 2 &&
-      this.playerHistory.slice(-2).every((h) => h.shotType === 'SMASH' || h.shotType === 'JUMP_SMASH');
+      this.playerHistory
+        .slice(-2)
+        .every(
+          (h) =>
+            h.shotType === 'SMASH' ||
+            h.shotType === 'STICK_SMASH' ||
+            h.shotType === 'NET_KILL' ||
+            h.shotType === 'JUMP_SMASH'
+        );
 
     if (isHigh) {
       const r = Math.random();

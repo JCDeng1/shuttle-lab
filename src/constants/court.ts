@@ -75,26 +75,38 @@ export function isInsideServiceBox(
 
 export type ShotType =
   | 'CLEAR'
+  | 'FLICK_CLEAR'
   | 'SMASH'
+  | 'STICK_SMASH'
   | 'JUMP_SMASH'
+  | 'NET_KILL'
   | 'DROP'
   | 'SLICE_DROP'
   | 'NET_SHOT'
+  | 'NET_SPIN'
   | 'LIFT'
   | 'DRIVE'
+  | 'NET_PUSH'
+  | 'BLOCK_NET'
   | 'SERVE_LOW'
   | 'SERVE_HIGH'
   | 'SAVE';
 
 export const SHOT_LABELS_ZH: Record<ShotType, string> = {
   CLEAR: '高遠球',
-  SMASH: '殺球',
+  FLICK_CLEAR: '偷後場',
+  SMASH: '重殺',
+  STICK_SMASH: '點殺',
   JUMP_SMASH: '跳殺',
+  NET_KILL: '網前撲球',
   DROP: '吊球',
   SLICE_DROP: '劈吊',
-  NET_SHOT: '網前搓放',
-  LIFT: '防守挑球',
+  NET_SHOT: '放網',
+  NET_SPIN: '搓球',
+  LIFT: '挑球',
   DRIVE: '平抽球',
+  NET_PUSH: '推球',
+  BLOCK_NET: '擋網',
   SERVE_LOW: '發短球',
   SERVE_HIGH: '發高遠球',
   SAVE: '被動救球',

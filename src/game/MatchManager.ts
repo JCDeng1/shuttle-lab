@@ -199,10 +199,16 @@ export interface MatchStats {
   lostPoints: LostPointRecord[];
 }
 
+export interface MatchFormatOptions {
+  pointsPerSet?: 7 | 11 | 15 | 21;
+  bestOf?: 1 | 3;
+}
+
 export class MatchManager {
   public mode: GameMode = 'pro21';
   public drill: TrainingDrill = 'mixed';
   public targetPoints = 21;
+  public bestOf: 1 | 3 = 3;
 
   public playerScore = 0;
   public aiScore = 0;
@@ -289,10 +295,11 @@ export class MatchManager {
     m.divingSaves++;
   }
 
-  public startNewMatch(mode: GameMode, drill: TrainingDrill = 'mixed'): void {
+  public startNewMatch(mode: GameMode, drill: TrainingDrill = 'mixed', opts?: MatchFormatOptions): void {
     this.mode = mode;
     this.drill = drill;
-    this.targetPoints = mode === 'quick7' ? 7 : 21;
+    this.targetPoints = opts?.pointsPerSet ?? (mode === 'quick7' ? 7 : 21);
+    this.bestOf = opts?.bestOf ?? (mode === 'quick7' ? 1 : 3);
     this.playerScore = 0;
     this.aiScore = 0;
     this.playerSets = 0;
@@ -335,7 +342,7 @@ export class MatchManager {
     if (this.mode === 'training' || this.mode === 'tutorial' || this.matchOver) {
       return null;
     }
-    const setsToWin = this.mode === 'quick7' ? 1 : 2;
+    const setsToWin = this.bestOf === 3 ? 2 : 1;
     const cap = this.targetPoints === 21 ? 30 : this.targetPoints === 15 ? 21 : this.targetPoints === 11 ? 15 : 11;
     const p = this.playerScore;
     const a = this.aiScore;
@@ -444,8 +451,8 @@ export class MatchManager {
     this.server = winner;
     this.rallyHits = 0;
 
-    // Standard 21-point or 7-point win condition (win by 2, cap at 30 / 11)
-    const cap = this.targetPoints === 21 ? 30 : 11;
+    // Standard 7/11/15/21-point win condition (win by 2, capped)
+    const cap = this.targetPoints === 21 ? 30 : this.targetPoints === 15 ? 21 : this.targetPoints === 11 ? 15 : 11;
     const p = this.playerScore;
     const a = this.aiScore;
     const lead = Math.abs(p - a);
@@ -470,7 +477,7 @@ export class MatchManager {
       };
       this.setHistory.push(completedSet);
 
-      const setsToWin = this.mode === 'quick7' ? 1 : 2;
+      const setsToWin = this.bestOf === 3 ? 2 : 1;
       if (this.playerSets >= setsToWin || this.aiSets >= setsToWin) {
         this.matchOver = true;
         this.matchWinner = this.playerSets > this.aiSets ? 'player' : 'ai';
@@ -488,7 +495,7 @@ export class MatchManager {
     }
 
     // Deciding set interval swap (e.g. Set 3 reaching 11 points in a 21-point best-of-3 match)
-    const setsToWin = this.mode === 'quick7' ? 1 : 2;
+    const setsToWin = this.bestOf === 3 ? 2 : 1;
     const isDecidingSet = setsToWin === 2 && this.playerSets === 1 && this.aiSets === 1;
     const swapPoint = Math.ceil(this.targetPoints / 2);
     if (isDecidingSet && !this.decidingSetEndsSwapped && Math.max(p, a) === swapPoint) {

@@ -18,6 +18,7 @@ import {
 } from '../src/game/AthleteProfile';
 import { HawkEyeSystem } from '../src/game/HawkEyeSystem';
 import { ShotIntent } from '../src/game/InputController';
+import { ARENA_THEMES, ArenaThemeId } from '../src/scene/ArenaScene';
 import { CameraPreset, CameraRig } from '../src/scene/CameraRig';
 import { AUDIO_ASSET_SPEC, SoundEngine } from '../src/audio/SoundEngine';
 import {
@@ -2449,4 +2450,84 @@ console.log('\n[Test 30] Entrance, Celebration (<=0.8s) & Dejected Animations:')
   assert(ACTION_CLIP_MAP.DIVING_SAVE.duration === 1.16, 'Existing DIVING_SAVE duration must not change');
 }
 console.log('  - All 4 emotion clips <=0.80s & finite; existing stroke clips untouched (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 31: Match Format (11/15/21, bo1/bo3), 3 Original Arenas & Save Defaults
+// ---------------------------------------------------------------------------
+console.log('\n[Test 31] Configurable Match Format & 3 Original Arena Themes:');
+{
+  const themeIds = Object.keys(ARENA_THEMES) as ArenaThemeId[];
+  assert(themeIds.length === 3, `Expected 3 original arena themes, got ${themeIds.length}`);
+  const banned = ['bwf', 'yonex', 'victor', 'li-ning', 'olympic', 'all england', 'pure badminton'];
+  for (const id of themeIds) {
+    const t = ARENA_THEMES[id];
+    const text = `${t.nameZh} ${t.tournamentName} ${t.venueLabel}`.toLowerCase();
+    for (const bad of banned) {
+      assert(!text.includes(bad), `Arena ${id} contains non-original term: ${bad}`);
+    }
+  }
+
+  // Test 11-point bo1
+  const m11 = new MatchManager();
+  m11.startNewMatch('pro21', 'mixed', { pointsPerSet: 11, bestOf: 1 });
+  for (let i = 0; i < 10; i++) m11.awardPoint('player', 'winner');
+  assert(m11.getPointStatus() === 'MATCH_POINT', '10-0 in 11pt bo1 must be MATCH_POINT');
+  const end11 = m11.awardPoint('player', 'winner');
+  assert(end11.matchWon && m11.matchWinner === 'player', '11-0 must end 11pt bo1 match');
+
+  // Test 15-point bo3 Set 3 Change ends at 8 points
+  const m15 = new MatchManager();
+  m15.startNewMatch('pro21', 'mixed', { pointsPerSet: 15, bestOf: 3 });
+  for (let i = 0; i < 15; i++) m15.awardPoint('player', 'winner');
+  for (let i = 0; i < 15; i++) m15.awardPoint('ai', 'winner');
+  assert(m15.playerSets === 1 && m15.aiSets === 1, 'Expected 1-1 entering Set 3 of 15pt bo3');
+  let swappedAt8 = false;
+  for (let i = 0; i < 8; i++) {
+    const r = m15.awardPoint('player', 'winner');
+    if (i === 7) swappedAt8 = r.changeEnds;
+  }
+  assert(swappedAt8, '15pt bo3 Set 3 must trigger Change ends at 8 points');
+
+  // Legacy save defaults for arenaTheme/matchPoints/matchBestOf
+  const smPrev = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const oldPayload = {
+    version: 3 as const,
+    playerName: '舊存檔',
+    stats: { ...DEFAULT_PLAYER_STATS },
+    trainingPoints: 0,
+    fatigue: 0,
+    wins: 0,
+    losses: 0,
+    selectedRivalId: 'chen_yuxiang',
+    rivalWins: {},
+    settings: {
+      cameraPreset: 'immersive' as CameraPreset,
+      controlScheme: 'mouse_wasd' as const,
+      assistFootwork: true,
+      showLandingAid: true,
+      touchPreview: false,
+    },
+    savedAtIso: new Date().toISOString(),
+  };
+  let h = 0x811c9dc5;
+  const js = JSON.stringify(oldPayload);
+  for (let i = 0; i < js.length; i++) { h ^= js.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  mem.set('shuttlelab_v3_save_0', JSON.stringify({ checksum: h >>> 0, payload: oldPayload }));
+  (globalThis as unknown as { localStorage: Partial<Storage> }).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  };
+  try {
+    const loaded = new SaveManager().load();
+    assert(loaded.settings.arenaTheme === 'shuttle_lab_arena', 'Default arenaTheme mismatch');
+    assert(loaded.settings.matchPoints === 21, 'Default matchPoints mismatch');
+    assert(loaded.settings.matchBestOf === 3, 'Default matchBestOf mismatch');
+  } finally {
+    if (smPrev) (globalThis as { localStorage?: Storage }).localStorage = smPrev;
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
+}
+console.log('  - 11/15/21-pt & bo1/bo3 rules, 3 original arenas & legacy save defaults verified (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

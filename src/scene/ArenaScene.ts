@@ -3,6 +3,84 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COURT, netHeightAt } from '../constants/court';
 
+export type ArenaThemeId = 'shuttle_lab_arena' | 'azure_sky_dome' | 'amber_classic_hall';
+
+export interface ArenaThemeSpec {
+  id: ArenaThemeId;
+  nameZh: string;
+  tournamentName: string;
+  venueLabel: string;
+  courtColor: string;
+  surroundColor: string;
+  bgColor: number;
+  wallLower: number;
+  wallUpper: number;
+  skylight: number;
+  accentColor: number;
+  accentCss: string;
+  keyColor: number;
+  spotColor: number;
+  hemiSky: number;
+  hemiGround: number;
+}
+
+export const ARENA_THEMES: Record<ArenaThemeId, ArenaThemeSpec> = {
+  shuttle_lab_arena: {
+    id: 'shuttle_lab_arena',
+    nameZh: '羽球實驗室主館',
+    tournamentName: 'Shuttle Lab Open',
+    venueLabel: 'Shuttle Lab Arena · Court 1',
+    courtColor: '#1b7a58',
+    surroundColor: '#152d47',
+    bgColor: 0x101826,
+    wallLower: 0x162233,
+    wallUpper: 0x1c2b40,
+    skylight: 0x425772,
+    accentColor: 0x10b981,
+    accentCss: '#10b981',
+    keyColor: 0xfffdf5,
+    spotColor: 0xfffef8,
+    hemiSky: 0xdbeafe,
+    hemiGround: 0x1e293b,
+  },
+  azure_sky_dome: {
+    id: 'azure_sky_dome',
+    nameZh: '蔚藍穹頂體育館',
+    tournamentName: 'Azure Dome Classic',
+    venueLabel: 'Azure Sky Dome · Center Court',
+    courtColor: '#1e5e8f',
+    surroundColor: '#142742',
+    bgColor: 0x0d192c,
+    wallLower: 0x122640,
+    wallUpper: 0x193456,
+    skylight: 0x4d7cb0,
+    accentColor: 0x38bdf8,
+    accentCss: '#38bdf8',
+    keyColor: 0xf0f9ff,
+    spotColor: 0xe0f2fe,
+    hemiSky: 0xbae6fd,
+    hemiGround: 0x0f172a,
+  },
+  amber_classic_hall: {
+    id: 'amber_classic_hall',
+    nameZh: '琥珀木質經典館',
+    tournamentName: 'Amber Hall Cup',
+    venueLabel: 'Amber Classic Hall · Show Court',
+    courtColor: '#256b50',
+    surroundColor: '#3a2618',
+    bgColor: 0x1c140e,
+    wallLower: 0x2a1d14,
+    wallUpper: 0x38271b,
+    skylight: 0x7c6042,
+    accentColor: 0xf59e0b,
+    accentCss: '#f59e0b',
+    keyColor: 0xfff1d6,
+    spotColor: 0xffe8bd,
+    hemiSky: 0xfde68a,
+    hemiGround: 0x291a10,
+  },
+};
+
 export class ArenaScene {
   public readonly scene = new THREE.Scene();
   public readonly renderer: THREE.WebGLRenderer;
@@ -37,6 +115,21 @@ export class ArenaScene {
   // Courtside props groups for visual end-swap on set breaks / Set 3 interval
   private umpireGroup = new THREE.Group();
   private caddyGroup = new THREE.Group();
+
+  // Dynamic arena theme references (switched live with zero extra draw calls)
+  public currentTheme: ArenaThemeId = 'shuttle_lab_arena';
+  private hemiLight!: THREE.HemisphereLight;
+  private keyLight!: THREE.DirectionalLight;
+  private fillLight!: THREE.DirectionalLight;
+  private spot1!: THREE.SpotLight;
+  private spot2!: THREE.SpotLight;
+  private courtMatMaterial!: THREE.MeshStandardMaterial;
+  private wallLowerMat!: THREE.MeshStandardMaterial;
+  private wallUpperMat!: THREE.MeshStandardMaterial;
+  private skylightMat!: THREE.MeshBasicMaterial;
+  private caddyAccentMat!: THREE.MeshStandardMaterial;
+  private sbCanvas!: HTMLCanvasElement;
+  private sbTexture!: THREE.CanvasTexture;
 
   // Instanced stadium crowd state (gentle sway in updateEffects)
   private spectatorTorsoMesh: THREE.InstancedMesh | null = null;
@@ -94,10 +187,12 @@ export class ArenaScene {
   private buildLighting(): void {
     // Lower ambient fill keeps stands & arena walls subdued so eye locks onto court
     const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.50);
+    this.hemiLight = hemi;
     this.scene.add(hemi);
 
     // Overhead court key directional light: balanced intensity so white jerseys never blow out
     const keyLight = new THREE.DirectionalLight(0xfffdf5, 1.38);
+    this.keyLight = keyLight;
     keyLight.position.set(5.2, 14.5, 6.2);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(2048, 2048);
@@ -111,16 +206,19 @@ export class ArenaScene {
     this.scene.add(keyLight);
 
     const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.46);
+    this.fillLight = fillLight;
     fillLight.position.set(-7.5, 10.5, -6.5);
     this.scene.add(fillLight);
 
     // Tightly focused overhead court pool spotlights (bright playing surface, rapid falloff toward stands)
     const spot1 = new THREE.SpotLight(0xfffef8, 34, 22, Math.PI * 0.21, 0.58, 1.35);
+    this.spot1 = spot1;
     spot1.position.set(0, 11.8, 3.0);
     spot1.target.position.set(0, 0, 2.7);
     this.scene.add(spot1, spot1.target);
 
     const spot2 = new THREE.SpotLight(0xfffef8, 34, 22, Math.PI * 0.21, 0.58, 1.35);
+    this.spot2 = spot2;
     spot2.position.set(0, 11.8, -3.0);
     spot2.target.position.set(0, 0, -2.7);
     this.scene.add(spot2, spot2.target);
@@ -194,6 +292,7 @@ export class ArenaScene {
       roughness: 0.46,
       metalness: 0.04,
     });
+    this.courtMatMaterial = matMat;
     const courtMat = new THREE.Mesh(matGeo, matMat);
     courtMat.rotation.x = -Math.PI / 2;
     courtMat.position.y = 0;
@@ -201,14 +300,19 @@ export class ArenaScene {
     this.scene.add(courtMat);
   }
 
-  private createCourtTexture(matW: number, matL: number): THREE.CanvasTexture {
+  private createCourtTexture(
+    matW: number,
+    matL: number,
+    courtColor = '#1b7a58',
+    surroundColor = '#152d47'
+  ): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 1024;
     canvas.height = 1848;
     const ctx = canvas.getContext('2d')!;
 
     // Deep slate-blue mat surround
-    ctx.fillStyle = '#152d47';
+    ctx.fillStyle = surroundColor;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const pxPerMeterX = canvas.width / matW;
@@ -219,12 +323,12 @@ export class ArenaScene {
     const toPxX = (x: number) => cx + x * pxPerMeterX;
     const toPxZ = (z: number) => cz + z * pxPerMeterZ;
 
-    // Inner Emerald Green PVC surface
+    // Inner PVC surface
     const padX = toPxX(-COURT.DOUBLES_HALF_WIDTH) - 8;
     const padZ = toPxZ(-COURT.HALF_LENGTH) - 8;
     const innerW = COURT.DOUBLES_WIDTH * pxPerMeterX + 16;
     const innerL = COURT.LENGTH * pxPerMeterZ + 16;
-    ctx.fillStyle = '#1b7a58';
+    ctx.fillStyle = courtColor;
     ctx.fillRect(padX, padZ, innerW, innerL);
 
     // Subtle PVC rubber micro-grain noise
@@ -502,6 +606,7 @@ export class ArenaScene {
     // Low-poly Courtside Caddy Stations, Bottles, Towels & Shuttle Tubes on +X sideline
     const caddyFrameMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.68 });
     const caddyAccentMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.48 });
+    this.caddyAccentMat = caddyAccentMat;
     const tubeBodyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.44 });
     const bottleMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.32, metalness: 0.1 });
     const towelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.9 });
@@ -578,6 +683,9 @@ export class ArenaScene {
     const wallLowerMat = new THREE.MeshStandardMaterial({ color: 0x162233, roughness: 0.84 });
     const wallUpperMat = new THREE.MeshStandardMaterial({ color: 0x1c2b40, roughness: 0.86 });
     const skylightMat = new THREE.MeshBasicMaterial({ color: 0x425772 });
+    this.wallLowerMat = wallLowerMat;
+    this.wallUpperMat = wallUpperMat;
+    this.skylightMat = skylightMat;
 
     // Back & side architectural arena walls (clean & bright like Pure Badminton)
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(34, 10, 0.4), wallLowerMat);
@@ -592,21 +700,11 @@ export class ArenaScene {
     const sbCanvas = document.createElement('canvas');
     sbCanvas.width = 512;
     sbCanvas.height = 128;
-    const sbCtx = sbCanvas.getContext('2d')!;
-    sbCtx.fillStyle = '#0f1d32';
-    sbCtx.fillRect(0, 0, 512, 128);
-    sbCtx.strokeStyle = '#10b981';
-    sbCtx.lineWidth = 4;
-    sbCtx.strokeRect(4, 4, 504, 120);
-    sbCtx.fillStyle = '#f8fafc';
-    sbCtx.font = '800 34px system-ui, sans-serif';
-    sbCtx.textAlign = 'center';
-    sbCtx.fillText('SHUTTLE LAB OPEN', 256, 56);
-    sbCtx.fillStyle = '#38bdf8';
-    sbCtx.font = '700 22px system-ui, sans-serif';
-    sbCtx.fillText('SHUTTLE LAB ARENA · COURT 1', 256, 94);
+    this.sbCanvas = sbCanvas;
     const sbTex = new THREE.CanvasTexture(sbCanvas);
     sbTex.colorSpace = THREE.SRGBColorSpace;
+    this.sbTexture = sbTex;
+    this.paintScoreboardBanner(ARENA_THEMES.shuttle_lab_arena);
     const sbSign = new THREE.Mesh(
       new THREE.PlaneGeometry(6.8, 1.7),
       new THREE.MeshBasicMaterial({ map: sbTex })
@@ -1246,6 +1344,48 @@ export class ArenaScene {
       (this.hawkEyeRing.material as THREE.MeshBasicMaterial).color.setHex(color);
       (this.hawkEyeBeam.material as THREE.MeshBasicMaterial).color.setHex(color);
     }
+  }
+
+  private paintScoreboardBanner(spec: ArenaThemeSpec): void {
+    const sbCtx = this.sbCanvas.getContext('2d')!;
+    sbCtx.fillStyle = '#0f1d32';
+    sbCtx.fillRect(0, 0, 512, 128);
+    sbCtx.strokeStyle = spec.accentCss;
+    sbCtx.lineWidth = 4;
+    sbCtx.strokeRect(4, 4, 504, 120);
+    sbCtx.fillStyle = '#f8fafc';
+    sbCtx.font = '800 32px system-ui, sans-serif';
+    sbCtx.textAlign = 'center';
+    sbCtx.fillText(spec.tournamentName.toUpperCase(), 256, 56);
+    sbCtx.fillStyle = spec.accentCss;
+    sbCtx.font = '700 20px system-ui, sans-serif';
+    sbCtx.fillText(spec.venueLabel.toUpperCase(), 256, 94);
+    this.sbTexture.needsUpdate = true;
+  }
+
+  public setArenaTheme(id: ArenaThemeId): void {
+    const spec = ARENA_THEMES[id] ?? ARENA_THEMES.shuttle_lab_arena;
+    this.currentTheme = spec.id;
+    (this.scene.background as THREE.Color).setHex(spec.bgColor);
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.setHex(spec.bgColor);
+    }
+    this.hemiLight.color.setHex(spec.hemiSky);
+    this.hemiLight.groundColor.setHex(spec.hemiGround);
+    this.keyLight.color.setHex(spec.keyColor);
+    this.fillLight.color.setHex(spec.hemiSky);
+    this.spot1.color.setHex(spec.spotColor);
+    this.spot2.color.setHex(spec.spotColor);
+    this.wallLowerMat.color.setHex(spec.wallLower);
+    this.wallUpperMat.color.setHex(spec.wallUpper);
+    this.skylightMat.color.setHex(spec.skylight);
+    this.caddyAccentMat.color.setHex(spec.accentColor);
+    this.paintScoreboardBanner(spec);
+
+    const oldMap = this.courtMatMaterial.map;
+    this.courtMatMaterial.map = this.createCourtTexture(9.2, 16.6, spec.courtColor, spec.surroundColor);
+    this.courtMatMaterial.needsUpdate = true;
+    oldMap?.dispose();
   }
 
   public setEndsSwapped(swapped: boolean): void {

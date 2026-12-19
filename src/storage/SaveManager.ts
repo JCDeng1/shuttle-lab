@@ -1,5 +1,6 @@
 import { AthleteStats, DEFAULT_PLAYER_STATS, normalizeRivalId } from '../game/AthleteProfile';
 import { ControlScheme } from '../game/InputController';
+import { ArenaThemeId } from '../scene/ArenaScene';
 import { CameraPreset } from '../scene/CameraRig';
 
 export interface SaveSettings {
@@ -20,6 +21,9 @@ export interface SaveSettings {
   commentaryEnabled?: boolean;
   commentaryVolume?: number;
   commentarySubtitles?: boolean;
+  arenaTheme?: ArenaThemeId;
+  matchPoints?: 7 | 11 | 15 | 21;
+  matchBestOf?: 1 | 3;
 }
 
 export interface CareerSaveData {
@@ -100,6 +104,9 @@ export function createDefaultSave(): CareerSaveData {
       commentaryEnabled: true,
       commentaryVolume: 0.85,
       commentarySubtitles: false,
+      arenaTheme: 'shuttle_lab_arena',
+      matchPoints: 21,
+      matchBestOf: 3,
     },
     savedAtIso: new Date().toISOString(),
     tutorialCompleted: false,
@@ -180,6 +187,9 @@ export class SaveManager {
         commentaryEnabled: newest.settings?.commentaryEnabled ?? true,
         commentaryVolume: typeof newest.settings?.commentaryVolume === 'number' ? newest.settings.commentaryVolume : 0.85,
         commentarySubtitles: newest.settings?.commentarySubtitles ?? false,
+        arenaTheme: newest.settings?.arenaTheme ?? 'shuttle_lab_arena',
+        matchPoints: newest.settings?.matchPoints ?? 21,
+        matchBestOf: newest.settings?.matchBestOf ?? 3,
       };
       if (typeof newest.tutorialCompleted !== 'boolean') {
         newest.tutorialCompleted = (newest.wins + newest.losses) > 0;

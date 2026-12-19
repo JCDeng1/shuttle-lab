@@ -17,6 +17,7 @@ import {
 } from '../game/GameEngine';
 import { ControlScheme, ShotIntent } from '../game/InputController';
 import { DRILL_LABELS_ZH, GameMode, SetSummary, TrainingDrill, analyzeMatchLosses } from '../game/MatchManager';
+import { ARENA_THEMES, ArenaThemeId } from '../scene/ArenaScene';
 import { CAMERA_PRESET_LABELS } from '../scene/CameraRig';
 
 export class UIManager {
@@ -24,7 +25,10 @@ export class UIManager {
   private engine: GameEngine;
 
   // Selections in start menu
-  private selectedMode: GameMode = 'quick7';
+  private selectedMode: GameMode = 'pro21';
+  private selectedPoints: 7 | 11 | 15 | 21 = 21;
+  private selectedBestOf: 1 | 3 = 3;
+  private selectedArena: ArenaThemeId = 'shuttle_lab_arena';
   private selectedDiff: AIDifficulty = 'club';
   private selectedDrill: TrainingDrill = 'mixed';
   private selectedScheme: ControlScheme;
@@ -138,6 +142,9 @@ export class UIManager {
     this.root = root;
     this.engine = engine;
     this.selectedDiff = engine.careerData.defaultDifficulty ?? 'amateur';
+    this.selectedPoints = engine.careerData.settings.matchPoints ?? 21;
+    this.selectedBestOf = engine.careerData.settings.matchBestOf ?? 3;
+    this.selectedArena = engine.careerData.settings.arenaTheme ?? 'shuttle_lab_arena';
     this.selectedScheme = engine.careerData.settings.controlScheme;
     this.selectedAssist = engine.careerData.settings.assistFootwork;
     this.renderShell();
@@ -340,14 +347,36 @@ export class UIManager {
               左指小地圖選落點、右指選球種即可自動跑位；電腦支援滑鼠瞄準＋鍵盤移動。
             </p>
 
-            <!-- Tab 1: Match & Controls -->
+            <!-- Tab 1: Match Setup & Controls -->
             <div id="tab-play-panel">
               <div class="option-group">
                 <span class="option-label">選擇模式</span>
-                <div class="segmented" id="mode-seg">
-                  <button class="seg-btn selected" data-mode="quick7">7 分快速局</button>
-                  <button class="seg-btn" data-mode="pro21">21 分正規賽</button>
-                  <button class="seg-btn" data-mode="training">動作實驗室</button>
+                <div class="segmented" id="mode-seg" style="grid-template-columns:1fr 1fr;">
+                  <button class="seg-btn selected" data-mode="pro21">🏸 對戰比賽</button>
+                  <button class="seg-btn" data-mode="training">🔬 動作實驗室</button>
+                </div>
+              </div>
+
+              <div class="option-group" id="format-group">
+                <span class="option-label">賽制設定（每局分數／局數）</span>
+                <div class="segmented" id="points-seg" style="grid-template-columns:repeat(3,1fr);">
+                  <button class="seg-btn ${this.selectedPoints === 11 ? 'selected' : ''}" data-points="11">11 分</button>
+                  <button class="seg-btn ${this.selectedPoints === 15 ? 'selected' : ''}" data-points="15">15 分</button>
+                  <button class="seg-btn ${this.selectedPoints === 21 ? 'selected' : ''}" data-points="21">21 分</button>
+                </div>
+                <div class="segmented" id="bestof-seg" style="grid-template-columns:1fr 1fr;margin-top:6px;">
+                  <button class="seg-btn ${this.selectedBestOf === 1 ? 'selected' : ''}" data-bestof="1">一局決勝</button>
+                  <button class="seg-btn ${this.selectedBestOf === 3 ? 'selected' : ''}" data-bestof="3">三戰兩勝</button>
+                </div>
+              </div>
+
+              <div class="option-group" id="arena-group">
+                <span class="option-label">比賽場館（即時切換燈光與地墊配色）</span>
+                <div class="segmented" id="arena-seg" style="grid-template-columns:repeat(3,1fr);">
+                  ${(Object.values(ARENA_THEMES)).map(
+                    (t) =>
+                      `<button class="seg-btn ${this.selectedArena === t.id ? 'selected' : ''}" data-arena="${t.id}">${t.nameZh}</button>`
+                  ).join('')}
                 </div>
               </div>
 
@@ -816,7 +845,9 @@ export class UIManager {
 
     // Mode segmented
     const modeBtns = this.root.querySelectorAll('#mode-seg .seg-btn');
+    const formatGroup = this.root.querySelector('#format-group')!;
     const diffGroup = this.root.querySelector('#diff-group')!;
+    const rivalStyleGroup = this.root.querySelector('#rival-style-group')!;
     const drillGroup = this.root.querySelector('#drill-group')!;
     modeBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -824,8 +855,44 @@ export class UIManager {
         btn.classList.add('selected');
         this.selectedMode = (btn as HTMLElement).dataset.mode as GameMode;
         const isTraining = this.selectedMode === 'training';
+        formatGroup.classList.toggle('hidden', isTraining);
         diffGroup.classList.toggle('hidden', isTraining);
+        rivalStyleGroup.classList.toggle('hidden', isTraining);
         drillGroup.classList.toggle('hidden', !isTraining);
+      });
+    });
+
+    // Match points & best-of segmented
+    const ptBtns = this.root.querySelectorAll('#points-seg .seg-btn');
+    ptBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ptBtns.forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        this.selectedPoints = Number((btn as HTMLElement).dataset.points) as 11 | 15 | 21;
+        this.engine.careerData.settings.matchPoints = this.selectedPoints;
+        this.engine.saveManager.save(this.engine.careerData);
+      });
+    });
+
+    const boBtns = this.root.querySelectorAll('#bestof-seg .seg-btn');
+    boBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        boBtns.forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        this.selectedBestOf = Number((btn as HTMLElement).dataset.bestof) as 1 | 3;
+        this.engine.careerData.settings.matchBestOf = this.selectedBestOf;
+        this.engine.saveManager.save(this.engine.careerData);
+      });
+    });
+
+    // Original Arena Theme live switcher
+    const arenaBtns = this.root.querySelectorAll('#arena-seg .seg-btn');
+    arenaBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        arenaBtns.forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        this.selectedArena = (btn as HTMLElement).dataset.arena as ArenaThemeId;
+        this.engine.setArenaTheme(this.selectedArena);
       });
     });
 
@@ -893,7 +960,12 @@ export class UIManager {
       this.engine.input.scheme = this.selectedScheme;
       this.engine.assistFootwork = this.selectedAssist;
       this.renderControlsLegend();
-      this.engine.startGame(this.selectedMode, this.selectedDiff, this.selectedDrill);
+      this.engine.startGame(
+        this.selectedMode,
+        this.selectedDiff,
+        this.selectedDrill,
+        { pointsPerSet: this.selectedPoints, bestOf: this.selectedBestOf }
+      );
       this.syncHUDVisibility(true);
     });
 
@@ -912,7 +984,12 @@ export class UIManager {
 
     this.root.querySelector('#btn-rematch')!.addEventListener('click', () => {
       this.analyticsModalEl.classList.add('hidden');
-      this.engine.startGame(this.selectedMode, this.selectedDiff, this.selectedDrill);
+      this.engine.startGame(
+        this.selectedMode,
+        this.selectedDiff,
+        this.selectedDrill,
+        { pointsPerSet: this.selectedPoints, bestOf: this.selectedBestOf }
+      );
       this.syncHUDVisibility(true);
     });
 
@@ -1653,9 +1730,7 @@ export class UIManager {
           ? '動作實驗室'
           : m.mode === 'tutorial'
             ? '新手教學'
-            : m.mode === 'quick7'
-              ? '7 分快速賽'
-              : '21 分正規賽';
+            : `${m.targetPoints} 分・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`;
       this.playerLabelEl.textContent = this.engine.careerData.playerName;
       this.rivalLabelEl.textContent = `${this.engine.ai.rival.name} (${this.engine.ai.rival.styleLabel})`;
       const labDrill = this.root.querySelector('#lab-drill') as HTMLSelectElement;
@@ -1672,9 +1747,7 @@ export class UIManager {
         ? '動作實驗室'
         : m.mode === 'tutorial'
           ? '新手教學'
-          : m.mode === 'quick7'
-            ? '7 分快速賽'
-            : '21 分正規賽';
+          : `${m.targetPoints} 分・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`;
     this.labToolbarEl.classList.toggle('hidden', m.mode !== 'training' || this.scoreboardEl.classList.contains('hidden'));
     this.pRegionBarEl.style.background = `linear-gradient(180deg, ${PLAYER_REGION.colors[0]} 0 50%, ${PLAYER_REGION.colors[1]} 50% 100%)`;
     const rCol = this.engine.ai.rival.region.colors;

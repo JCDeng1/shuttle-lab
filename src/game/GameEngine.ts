@@ -3,7 +3,7 @@ import { COURT, SHOT_LABELS_ZH, ShotType } from '../constants/court';
 import { ActionAnimName, AnticipationType } from '../character/BiomechPoses';
 import { HumanRig, PLAYER_THEME, AI_THEME } from '../character/HumanRig';
 import { CharacterAnimator } from '../character/CharacterAnimator';
-import { ArenaScene } from '../scene/ArenaScene';
+import { ARENA_THEMES, ArenaScene, ArenaThemeId } from '../scene/ArenaScene';
 import { CameraPreset, CameraRig, CAMERA_PRESET_LABELS } from '../scene/CameraRig';
 import { SoundEngine } from '../audio/SoundEngine';
 import { CommentaryEngine } from '../audio/CommentaryEngine';
@@ -24,7 +24,7 @@ import {
 import { HitAuthorityArbiter } from '../network/SyncProtocol';
 import { CareerSaveData, SaveManager, computeMatchRewards } from '../storage/SaveManager';
 import { HawkEyeSystem, HawkEyeVerdict } from './HawkEyeSystem';
-import { GameMode, MatchManager, SetSummary, TrainingDrill } from './MatchManager';
+import { GameMode, MatchFormatOptions, MatchManager, SetSummary, TrainingDrill } from './MatchManager';
 
 export type EnginePhase =
   | 'MENU_DEMO'
@@ -186,6 +186,7 @@ export class GameEngine {
     this.callbacks = callbacks;
     this.arena = new ArenaScene(canvas);
     this.careerData = this.saveManager.load();
+    this.arena.setArenaTheme(this.careerData.settings.arenaTheme ?? 'shuttle_lab_arena');
     this.cameraRig = new CameraRig(window.innerWidth / Math.max(1, window.innerHeight));
     this.cameraRig.preset = this.careerData.settings.cameraPreset;
     this.input = new InputController(canvas);
@@ -487,7 +488,18 @@ export class GameEngine {
     this.input.orbitModeActive = enabled;
   }
 
-  public startGame(mode: GameMode, difficulty: AIDifficulty, drill: TrainingDrill = 'mixed'): void {
+  public setArenaTheme(id: ArenaThemeId): void {
+    this.arena.setArenaTheme(id);
+    this.careerData.settings.arenaTheme = id;
+    this.saveManager.save(this.careerData);
+  }
+
+  public startGame(
+    mode: GameMode,
+    difficulty: AIDifficulty,
+    drill: TrainingDrill = 'mixed',
+    format?: MatchFormatOptions
+  ): void {
     this.sound.unlock();
     this.sound.resetMatchAudio();
     this.commentary.cancel();
@@ -499,7 +511,7 @@ export class GameEngine {
     this.tutorialFrozen = false;
     this.callbacks.onTutorialUpdate?.(null);
     this.ai.difficulty = difficulty;
-    this.match.startNewMatch(mode, drill);
+    this.match.startNewMatch(mode, drill, format);
     this.timeScale = 1.0;
     this.preselected = null;
     this.swing = null;
@@ -541,10 +553,11 @@ export class GameEngine {
     const cd = this.careerData;
     const rival = this.ai.rival;
     const rWins = cd.rivalWins[rival.id] ?? 0;
+    const themeSpec = ARENA_THEMES[this.arena.currentTheme] ?? ARENA_THEMES.shuttle_lab_arena;
     this.callbacks.onMatchIntro?.({
-      tournamentName: 'Shuttle Lab Open',
-      arenaName: 'Shuttle Lab Arena · Court 1',
-      formatLabel: this.match.mode === 'quick7' ? '7 分快速賽・一局決勝' : '21 分正規賽・三戰兩勝',
+      tournamentName: themeSpec.tournamentName,
+      arenaName: themeSpec.venueLabel,
+      formatLabel: `${this.match.targetPoints} 分制・${this.match.bestOf === 3 ? '三戰兩勝' : '一局決勝'}`,
       player: {
         name: cd.playerName,
         region: PLAYER_REGION,
@@ -1319,7 +1332,7 @@ export class GameEngine {
         (this.shuttle.lastShotType === 'SMASH' ||
           this.shuttle.lastShotType === 'JUMP_SMASH' ||
           this.shuttle.lastShotType === 'NET_KILL');
-      const setsToWin = this.match.mode === 'quick7' ? 1 : 2;
+      const setsToWin = this.match.bestOf === 3 ? 2 : 1;
       const pLead = this.match.playerScore >= this.match.targetPoints - 1 && this.match.playerScore > this.match.aiScore;
       const aLead = this.match.aiScore >= this.match.targetPoints - 1 && this.match.aiScore > this.match.playerScore;
       const isGamePoint = !result.matchWon && (pLead || aLead);
@@ -1399,7 +1412,7 @@ export class GameEngine {
           this.careerData.losses += 1;
           this.careerData.trainingPoints += 1;
         }
-        const bestOf = this.match.mode === 'quick7' ? 1 : 3;
+        const bestOf = this.match.bestOf;
         const rewards = computeMatchRewards(
           won,
           this.ai.difficulty,

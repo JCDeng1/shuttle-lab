@@ -7,6 +7,23 @@
     "hit_drop": ["drop_1.mp3", "drop_2.mp3", "drop_3.mp3", "drop_4.mp3"],
     "swing_whoosh": ["swing_1.mp3", "swing_2.mp3", "swing_3.mp3", "swing_4.mp3"],
     "floor": ["floor_1.mp3", "floor_2.mp3", "floor_3.mp3"],
-    "footstep": ["shoe_1.mp3", "shoe_2.mp3", "shoe_3.mp3", "shoe_4.mp3"]
+    "footstep": ["shoe_1.mp3", "shoe_2.mp3", "shoe_3.mp3", "shoe_4.mp3"],
+    "crowd_cheer": [
+      "crowd_cheer_1.mp3",
+      "crowd_cheer_2.mp3",
+      "crowd_cheer_3.mp3",
+      "crowd_cheer_4.mp3",
+      "crowd_cheer_5.mp3",
+      "crowd_cheer_6.mp3",
+      "crowd_cheer_7.mp3"
+    ],
+    "crowd_ohh": [
+      "crowd_ohh_1.mp3",
+      "crowd_ohh_2.mp3",
+      "crowd_ohh_3.mp3",
+      "crowd_ohh_4.mp3",
+      "crowd_ohh_5.mp3",
+      "crowd_ohh_6.mp3"
+    ]
   }
 }

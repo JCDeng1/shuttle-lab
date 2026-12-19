@@ -1123,7 +1123,7 @@ export class GameEngine {
         isGamePoint &&
         ((pLead && this.match.playerSets >= setsToWin - 1) ||
           (aLead && this.match.aiSets >= setsToWin - 1));
-      this.sound.playPointReaction(winner);
+      this.sound.playPointReaction(winner, isSmashWinner || rallyHitsCount >= 10);
       this.sound.playPlayerShout(winner, isSmashWinner);
       this.sound.playUmpireCall(
         this.match.playerScore,

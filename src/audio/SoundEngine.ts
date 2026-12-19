@@ -32,8 +32,8 @@ export const AUDIO_ASSET_SPEC: ReadonlyArray<AudioAssetSpecItem> = [
   { slot: 'hit_net', filenames: ['hit_net_1.ogg', 'hit_net_2.ogg'], durationSec: '0.04–0.09s', format: 'OGG/MP3 48kHz mono', description: '可選：獨立網前輕觸音（無檔時沿用 drop）' },
   { slot: 'footstep', filenames: ['shoe_1.mp3', 'shoe_2.mp3', 'shoe_3.mp3', 'shoe_4.mp3'], durationSec: '0.10–0.22s', format: 'MP3 48kHz mono', description: '球鞋急停摩擦聲（Shuttle Lab 合成）' },
   { slot: 'crowd_ambience', filenames: ['crowd_ambience.ogg'], durationSec: '8–15s (無縫循環)', format: 'OGG/MP3 48kHz stereo', description: '場館底噪環境音' },
-  { slot: 'crowd_cheer', filenames: ['crowd_cheer_1.ogg', 'crowd_cheer_2.ogg'], durationSec: '1.2–2.2s', format: 'OGG/MP3 48kHz stereo', description: '我方得分觀眾歡呼' },
-  { slot: 'crowd_ohh', filenames: ['crowd_ohh_1.ogg'], durationSec: '0.8–1.5s', format: 'OGG/MP3 48kHz stereo', description: '失分觀眾惋惜聲' },
+  { slot: 'crowd_cheer', filenames: ['crowd_cheer_1.mp3', 'crowd_cheer_2.mp3', 'crowd_cheer_3.mp3', 'crowd_cheer_4.mp3', 'crowd_cheer_5.mp3', 'crowd_cheer_6.mp3', 'crowd_cheer_7.mp3'], durationSec: '1.2–2.2s', format: 'MP3 48kHz mono/stereo', description: '我方得分觀眾歡呼（CC0 錄音）' },
+  { slot: 'crowd_ohh', filenames: ['crowd_ohh_1.mp3', 'crowd_ohh_2.mp3', 'crowd_ohh_3.mp3', 'crowd_ohh_4.mp3', 'crowd_ohh_5.mp3', 'crowd_ohh_6.mp3'], durationSec: '0.8–1.5s', format: 'MP3 48kHz mono/stereo', description: '失分觀眾惋惜聲（CC0 錄音）' },
   { slot: 'ui_click', filenames: ['ui_click.ogg'], durationSec: '0.05–0.10s', format: 'OGG/MP3 48kHz mono', description: '介面點擊回饋音' },
   { slot: 'umpire_point', filenames: ['umpire_point_1.ogg', 'umpire_point_2.ogg'], durationSec: '0.8–1.8s', format: 'OGG/MP3 48kHz mono', description: '裁判報分提示／語音（一般分）' },
   { slot: 'umpire_gamepoint', filenames: ['umpire_gamepoint.ogg'], durationSec: '1.2–2.2s', format: 'OGG/MP3 48kHz mono', description: '裁判報分（局點／賽點）' },
@@ -922,47 +922,30 @@ export class SoundEngine {
     });
   }
 
-  public playPointReaction(winner: 'player' | 'ai'): void {
-    if (this.muted || !this.ctx || !this.noiseBuffer || !this.crowdBus) return;
+  public playPointReaction(winner: 'player' | 'ai', isBigPoint = false): void {
+    if (this.muted || !this.ctx || !this.crowdBus) return;
     if (this.ctx.state === 'suspended') return;
-    const now = this.ctx.currentTime;
-
     const slot = winner === 'player' ? 'crowd_cheer' : 'crowd_ohh';
     const sample = this.pickVariant(slot);
-    if (sample) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = sample;
-      src.playbackRate.value = this.pitchJitter();
-      src.connect(this.crowdBus);
-      this.trackNodes(src, []);
-      src.start(now);
-      return;
-    }
+    if (!sample) return; // No synthetic noise sweep ("咻") fallback
 
+    const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
-    src.buffer = this.hallHumBuffer ?? this.noiseBuffer;
+    src.buffer = sample;
+    src.playbackRate.value = 0.97 + Math.random() * 0.06; // +/- 3%
 
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(winner === 'player' ? 420 : 280, now);
-    filter.frequency.linearRampToValueAtTime(winner === 'player' ? 560 : 220, now + 0.45);
-    filter.Q.setValueAtTime(0.8, now);
-
+    const baseVol = winner === 'player' ? (isBigPoint ? 0.62 : 0.42) : 0.38;
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(winner === 'player' ? 0.11 : 0.065, now + 0.1);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (winner === 'player' ? 0.85 : 0.55));
+    gain.gain.setValueAtTime(baseVol * (0.94 + Math.random() * 0.12), now);
 
-    src.connect(filter);
-    filter.connect(gain);
+    src.connect(gain);
     gain.connect(this.crowdBus);
-    this.trackNodes(src, [filter, gain]);
+    this.trackNodes(src, [gain]);
     src.start(now);
-    src.stop(now + 0.9);
   }
 
   public playPointCheer(): void {
-    this.playPointReaction('player');
+    this.playPointReaction('player', false);
   }
 
   public playUIClick(): void {
@@ -1044,48 +1027,20 @@ export class SoundEngine {
     });
   }
 
-  /** Athletic score shout placeholder using formant-filtered sweep + breath noise. */
-  public playPlayerShout(winner: 'player' | 'ai', isSmashWinner = false): void {
-    if (this.muted || !this.ctx || !this.shoutBus || !this.noiseBuffer || this.ctx.state === 'suspended') return;
-    const now = this.ctx.currentTime;
+  /** Plays optional recorded score shout only (sawtooth synth fallback removed; replaced by CommentaryEngine). */
+  public playPlayerShout(winner: 'player' | 'ai', _isSmashWinner = false): void {
+    if (this.muted || !this.ctx || !this.shoutBus || this.ctx.state === 'suspended') return;
     const slot = winner === 'player' ? 'shout_player' : 'shout_opponent';
     const sample = this.pickVariant(slot);
-    if (sample) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = sample;
-      src.playbackRate.value = this.pitchJitter();
-      const routed = this.connectRouted(src, this.shoutBus, winner === 'player' ? 0 : 0.15, winner === 'ai');
-      this.trackNodes(src, routed);
-      src.start(now);
-      return;
-    }
+    if (!sample) return;
 
-    const baseF = winner === 'player' ? (isSmashWinner ? 245 : 215) : 172;
-    const dur = isSmashWinner ? 0.34 : 0.24;
-    const osc = this.ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(baseF * this.pitchJitter(), now + 0.03);
-    osc.frequency.exponentialRampToValueAtTime(baseF * (winner === 'player' ? 1.42 : 1.18), now + 0.03 + dur * 0.45);
-    osc.frequency.exponentialRampToValueAtTime(baseF * 0.92, now + 0.03 + dur);
-
-    const formant = this.ctx.createBiquadFilter();
-    formant.type = 'bandpass';
-    formant.frequency.setValueAtTime(winner === 'player' ? 980 : 760, now + 0.03);
-    formant.frequency.linearRampToValueAtTime(winner === 'player' ? 1320 : 920, now + 0.03 + dur * 0.5);
-    formant.Q.setValueAtTime(2.6, now + 0.03);
-
-    const g = this.ctx.createGain();
-    const peak = (winner === 'player' ? 0.11 : 0.065) * (isSmashWinner ? 1.25 : 1.0);
-    g.gain.setValueAtTime(0.001, now + 0.03);
-    g.gain.linearRampToValueAtTime(peak, now + 0.075);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.03 + dur);
-
-    osc.connect(formant);
-    formant.connect(g);
-    const routed = this.connectRouted(g, this.shoutBus, winner === 'player' ? 0 : 0.25, winner === 'ai');
-    this.trackNodes(osc, [formant, g, ...routed]);
-    osc.start(now + 0.03);
-    osc.stop(now + 0.06 + dur);
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = sample;
+    src.playbackRate.value = this.pitchJitter();
+    const routed = this.connectRouted(src, this.shoutBus, winner === 'player' ? 0 : 0.15, winner === 'ai');
+    this.trackNodes(src, routed);
+    src.start(now);
   }
 
   public setMatchBgmActive(active: boolean): void {

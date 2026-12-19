@@ -1810,6 +1810,8 @@ const expectedSlots: Record<string, number> = {
   swing_whoosh: 4,
   floor: 3,
   footstep: 4,
+  crowd_cheer: 7,
+  crowd_ohh: 6,
 };
 let manifestTotalFiles = 0;
 let manifestTotalBytes = 0;
@@ -1823,7 +1825,7 @@ for (const [slot, expectedCount] of Object.entries(expectedSlots)) {
     manifestTotalFiles++;
   }
 }
-assert(manifestTotalFiles === 27, `Expected 27 registered CC0/synth MP3 files, got ${manifestTotalFiles}`);
+assert(manifestTotalFiles === 40, `Expected 40 registered CC0/synth MP3 files, got ${manifestTotalFiles}`);
 assert(manifestTotalBytes <= 1572864, `Total manifest audio bytes (${manifestTotalBytes}) exceeds 1.5 MB cap`);
 
 const sndSource = fs.readFileSync(path.resolve(process.cwd(), 'src/audio/SoundEngine.ts'), 'utf8');
@@ -1955,5 +1957,17 @@ const jsApex = sampleClip('JUMP_SMASH', 0.50, clonePose(READY_POSE));
 assert(sjApex.pelvisOffset.y >= 0.34, `SMASH_JUMP apex must be airborne >= 0.34m, got ${sjApex.pelvisOffset.y.toFixed(2)}m`);
 assert(jsApex.pelvisOffset.y >= 0.54, `JUMP_SMASH apex must be airborne >= 0.54m, got ${jsApex.pelvisOffset.y.toFixed(2)}m`);
 
-console.log(`  - ${manifestTotalFiles} files (${(manifestTotalBytes / 1024).toFixed(1)} KB), dry bus, constant-pitch floor thud, no shoe chirp, SMASH_JUMP apex=${sjApex.pelvisOffset.y.toFixed(2)}m & 13 commentary events (PASSED)`);
+// Crowd credits & removal of synthetic score whoosh ("咻") and sawtooth shout
+const creditsTxt = fs.readFileSync(creditsPath, 'utf8');
+for (const creditToken of ['mglennsound', 'ElevatorFan2020', 'ShangusBurger', '324897']) {
+  assert(creditsTxt.includes(creditToken), `CREDITS.txt missing crowd credit: ${creditToken}`);
+}
+assert(!sndSource.includes("osc.type = 'sawtooth'"), 'Synthetic sawtooth shout must be removed from SoundEngine.ts');
+mockAudio.scheduled.length = 0;
+leakEngine.playPointReaction('player', true);
+leakEngine.playPointReaction('ai', false);
+leakEngine.playPlayerShout('player', true);
+assert(mockAudio.scheduled.length === 0, `Expected 0 synthetic score/shout nodes when samples absent, got ${mockAudio.scheduled.length}`);
+
+console.log(`  - ${manifestTotalFiles} files (${(manifestTotalBytes / 1024).toFixed(1)} KB), dry bus, constant-pitch floor thud, no shoe chirp, no synth whoosh/shout, SMASH_JUMP apex=${sjApex.pelvisOffset.y.toFixed(2)}m & 13 commentary events (PASSED)`);
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

@@ -119,6 +119,59 @@ export class CharacterAnimator {
     this.anticipationWeight = THREE.MathUtils.clamp(weight, 0, 0.92);
   }
 
+  private contactIK: { target: THREE.Vector3; time: number; clock: number } | null = null;
+
+  /** Swing whose strings meet `contact` exactly `lead` seconds from now (arm IK closes the gap). */
+  public swingToContact(name: ActionAnimName, lead: number, contact: THREE.Vector3): void {
+    const duration = ACTION_CLIP_MAP[name].duration;
+    const start = THREE.MathUtils.clamp(0.5 - lead / duration, 0.02, 0.44);
+    this.playAction(name, duration, contact, start);
+    this.contactIK = { target: contact.clone(), time: Math.max(0.03, lead), clock: 0 };
+  }
+
+  public isSwingingToContact(): boolean {
+    return this.contactIK !== null;
+  }
+
+  private applyContactIK(dt: number): void {
+    const ik = this.contactIK;
+    if (!ik) return;
+    ik.clock += dt;
+    const rel = ik.clock - ik.time;
+    if (rel > 0.18) {
+      this.contactIK = null;
+      return;
+    }
+    const w =
+      rel < 0
+        ? THREE.MathUtils.smoothstep(ik.clock, Math.max(0, ik.time - 0.15), ik.time)
+        : 1 - THREE.MathUtils.smoothstep(rel, 0.02, 0.18);
+    if (w < 0.01) return;
+
+    const joints = [this.rig.wristR, this.rig.forearmR, this.rig.upperArmR, this.rig.chest];
+    const limits = [0.5, 1.6, 2.4, 0.18];
+    const base = joints.map((j) => j.quaternion.clone());
+    const jp = new THREE.Vector3();
+    const pq = new THREE.Quaternion();
+    const delta = new THREE.Quaternion();
+    for (let iter = 0; iter < 6; iter++) {
+      joints.forEach((joint, i) => {
+        this.rig.root.updateMatrixWorld(true);
+        joint.getWorldPosition(jp);
+        const from = this.rig.getRacketHeadWorldPos().sub(jp);
+        const to = ik.target.clone().sub(jp);
+        if (from.lengthSq() < 1e-5 || to.lengthSq() < 1e-5) return;
+        delta.setFromUnitVectors(from.normalize(), to.normalize());
+        joint.parent!.getWorldQuaternion(pq);
+        // local' = parent^-1 * delta * parent * local
+        const local = pq.clone().invert().multiply(delta).multiply(pq).multiply(joint.quaternion);
+        const ang = base[i].angleTo(local);
+        joint.quaternion.copy(ang > limits[i] ? base[i].clone().slerp(local, limits[i] / ang) : local);
+      });
+    }
+    joints.forEach((j, i) => j.quaternion.copy(base[i].clone().slerp(j.quaternion, w)));
+  }
+
   public isPlayingAction(): boolean {
     return this.activeAction !== null;
   }
@@ -221,6 +274,7 @@ export class CharacterAnimator {
     interpolatePoses(this.currentPose, this.targetPose, alpha, this.currentPose);
 
     this.applyPoseToRig(this.currentPose, dt);
+    this.applyContactIK(dt);
   }
 
   private applyPoseToRig(pose: BiomechPose, dt: number): void {

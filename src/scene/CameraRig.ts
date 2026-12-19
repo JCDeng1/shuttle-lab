@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 
-export type CameraPreset = 'pure_wide' | 'standard' | 'pro_close';
+export type CameraPreset = 'immersive' | 'pure_wide' | 'standard' | 'pro_close';
 
 export const CAMERA_PRESET_LABELS: Record<CameraPreset, string> = {
+  immersive: '沉浸背後',
   pure_wide: '寬廣轉播',
   standard: '標準背後',
   pro_close: '近距競技',
@@ -34,7 +35,7 @@ export class CameraRig {
   }
 
   public cyclePreset(): CameraPreset {
-    const order: CameraPreset[] = ['pure_wide', 'standard', 'pro_close'];
+    const order: CameraPreset[] = ['immersive', 'pure_wide', 'standard', 'pro_close'];
     const next = order[(order.indexOf(this.preset) + 1) % order.length];
     this.preset = next;
     return next;
@@ -94,6 +95,12 @@ export class CameraRig {
       this.camera.lookAt(this.currentLook);
       return;
     }
+
+    if (this.preset === 'immersive' && !isTitleDemo) {
+      this.updateImmersive(dt, playerPos, shuttlePos);
+      return;
+    }
+    this.setFov(this.camera.aspect < 1 ? 58 : 48);
 
     // Dynamic vertical + pullback tracking so BOTH own rear baseline (z=+6.70) AND high clears stay framed!
     const highLift = Math.max(0, shuttlePos.y - 3.2);
@@ -164,6 +171,52 @@ export class CameraRig {
     }
 
     this.camera.lookAt(this.currentLook);
+  }
+
+  /** Shoulder-height chase camera: stays with the athlete and tilts up with the shuttle. */
+  private updateImmersive(dt: number, playerPos: THREE.Vector3, shuttlePos: THREE.Vector3): void {
+    const portrait = this.camera.aspect < 1;
+    const back = portrait ? 3.9 : 3.3;
+    const side = portrait ? 0.35 : 0.75;
+    const desiredPos = new THREE.Vector3(playerPos.x * 0.92 + side, portrait ? 2.3 : 2.05, playerPos.z + back);
+
+    // Rest view: across the net at the opponent. High shuttle: tilt up towards it.
+    const rest = new THREE.Vector3(playerPos.x * 0.45 + shuttlePos.x * 0.12, 1.35, -2.2);
+    const lift = THREE.MathUtils.smoothstep(shuttlePos.y, 2.6, 6.2);
+    const pitchRest = Math.atan2(rest.y - desiredPos.y, desiredPos.z - rest.z);
+    const dz = Math.max(0.9, desiredPos.z - shuttlePos.z);
+    const pitchShuttle = Math.atan2(shuttlePos.y - desiredPos.y, dz);
+    const halfV = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    // Keep the shuttle in the upper part of the frame, never past it
+    const pitchNeeded = pitchShuttle - halfV * 0.66;
+    const pitch = Math.min(0.95, Math.max(pitchRest + lift * 0.1, pitchNeeded));
+    const yaw = Math.atan2(rest.x - desiredPos.x, desiredPos.z - rest.z) * (1 - lift * 0.5)
+      + Math.atan2(shuttlePos.x - desiredPos.x, Math.max(2.2, dz)) * lift * 0.5;
+    const D = 8;
+    const desiredLook = new THREE.Vector3(
+      desiredPos.x + Math.sin(yaw) * Math.cos(pitch) * D,
+      desiredPos.y + Math.sin(pitch) * D,
+      desiredPos.z - Math.cos(yaw) * Math.cos(pitch) * D
+    );
+
+    this.currentPos.lerp(desiredPos, 1 - Math.exp(-9 * dt));
+    this.currentLook.lerp(desiredLook, 1 - Math.exp(-11 * dt));
+    this.setFov(portrait ? 72 : 62);
+    this.camera.position.copy(this.currentPos);
+    if (this.shakeIntensity > 0.002) {
+      this.camera.position.x += (Math.random() - 0.5) * this.shakeIntensity * 0.6;
+      this.camera.position.y += (Math.random() - 0.5) * this.shakeIntensity * 0.6;
+      this.shakeIntensity *= Math.exp(-16 * dt);
+    } else {
+      this.shakeIntensity = 0;
+    }
+    this.camera.lookAt(this.currentLook);
+  }
+
+  private setFov(fov: number): void {
+    if (Math.abs(this.camera.fov - fov) < 0.01) return;
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
   }
 
   public resize(aspect: number): void {

@@ -53,7 +53,7 @@ export function createDefaultSave(): CareerSaveData {
     selectedRivalId: 'chen_yuxiang',
     rivalWins: {},
     settings: {
-      cameraPreset: 'pure_wide',
+      cameraPreset: 'immersive',
       controlScheme: 'mouse_wasd',
       assistFootwork: true,
       showLandingAid: true,
@@ -121,7 +121,7 @@ export class SaveManager {
       }
       newest.rivalWins = migratedWins;
       newest.settings = {
-        cameraPreset: newest.settings?.cameraPreset ?? 'pure_wide',
+        cameraPreset: newest.settings?.cameraPreset ?? 'immersive',
         controlScheme: newest.settings?.controlScheme ?? 'mouse_wasd',
         assistFootwork: newest.settings?.assistFootwork ?? true,
         showLandingAid: newest.settings?.showLandingAid ?? true,

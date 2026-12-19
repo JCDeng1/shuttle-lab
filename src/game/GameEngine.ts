@@ -220,6 +220,75 @@ export class GameEngine {
     this.cameraRig.resize(w / h);
   };
 
+  /** Shot chosen in advance; the athlete plays it at the best reachable moment. */
+  public preselected: { intent: 'attack' | 'clear' | 'finesse' | 'drive'; jump: boolean } | null = null;
+  private swing: { t: number; point: THREE.Vector3 } | null = null;
+  private sincePlayerHit = 1;
+
+  public usesPreselect(): boolean {
+    return (
+      this.match.mode !== 'tutorial' &&
+      !this.isShowcaseDrill() &&
+      (this.isTouchAutoFootwork() || (!this.input.shouldShowTouchUI() && this.assistFootwork))
+    );
+  }
+
+  private isAutoMoving(): boolean {
+    if (this.isTouchAutoFootwork()) return true;
+    return this.usesPreselect() && this.input.moveX === 0 && this.input.moveZ === 0;
+  }
+
+  private updatePreselectedShot(dt: number): void {
+    this.sincePlayerHit += dt;
+    const ev = this.input.consumeQueuedShot(700);
+    if (ev && this.sincePlayerHit > 0.25) this.preselected = { intent: ev.intent, jump: ev.jumpSmashRequested };
+    const charge = this.input.getChargeState();
+    if (charge && this.sincePlayerHit > 0.25) this.preselected = { intent: 'attack', jump: charge.heldMs >= 130 };
+
+    if (!this.shuttle.active || this.shuttle.vel.z <= 0.1 || this.shuttle.lastHitter !== 'ai') {
+      this.swing = null;
+      return;
+    }
+    const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
+    const pre = this.preselected;
+
+    const resolve = (pos: THREE.Vector3) =>
+      ShotSystem.resolveShot({
+        actor: 'player',
+        actorPos: this.playerPos,
+        shuttlePos: pos,
+        shuttleVel: this.shuttle.vel,
+        intent: pre!.intent,
+        jumpSmashRequested: pre!.jump,
+        aimTargetX: this.input.aimTargetX,
+        aimTargetZ: this.input.aimTargetZ,
+        stamina: this.playerStamina,
+        stats: this.careerData.stats,
+        fatigue: this.careerData.fatigue,
+        physics: this.shuttle,
+      });
+
+    if (this.swing) {
+      this.swing.t -= dt;
+      if (this.swing.t > dt * 0.5 || !pre) return;
+      this.swing = null;
+      const d = Math.hypot(this.shuttle.pos.x - this.playerPos.x, this.shuttle.pos.z - this.playerPos.z);
+      if (d <= caps.reachRadius && this.shuttle.pos.y >= 0.18 && this.shuttle.pos.z > 0.25) {
+        this.applyShot('player', resolve(this.shuttle.pos));
+        this.preselected = null;
+        this.sincePlayerHit = 0;
+      }
+      return;
+    }
+    if (!pre) return;
+    const speed = caps.maxSpeed * computeStaminaSpeedFactor(this.playerStamina);
+    const plan = InterceptPlanner.planIntercept('player', this.playerPos, speed, this.shuttle.predictTrajectory());
+    const lead = plan.zone === 'overhead' ? 0.26 : 0.2;
+    if (plan.timeToImpact > lead) return;
+    this.swing = { t: plan.timeToImpact, point: plan.point.clone() };
+    this.playerAnim.swingToContact(resolve(plan.point).animName, plan.timeToImpact, plan.point);
+  }
+
   public isTouchAutoFootwork(): boolean {
     return (
       this.input.shouldShowTouchUI() &&
@@ -501,6 +570,8 @@ export class GameEngine {
     this.match.rallyHits = 0;
     this.match.isFirstShotOfRally = true;
     this.lastAutoSplitShotId = -1;
+    this.preselected = null;
+    this.swing = null;
     this.sound.setRallyTension(0);
     this.setPhase('SERVING');
     this.phaseTimer = this.match.server === 'ai' ? 0.9 : 999;
@@ -637,7 +708,7 @@ export class GameEngine {
     // Start from early kinetic coil (0.20, or 0.14 for jump smash) rather than skipping straight to contact!
     // If player already pre-wound into the swing (between 0.20 and 0.48), keep natural momentum smoothly.
     const alreadyWinding = anim.getCurrentAction() === resolved.animName && anim.getActionNormTime() >= 0.18 && anim.getActionNormTime() <= 0.48;
-    if (!alreadyWinding) {
+    if (!alreadyWinding && !anim.isSwingingToContact()) {
       const entryNorm = resolved.shotType === 'JUMP_SMASH' ? 0.14 : 0.22;
       anim.playAction(resolved.animName, undefined, resolved.contactPoint, entryNorm);
     }
@@ -871,7 +942,7 @@ export class GameEngine {
     const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
     const staminaFactor = computeStaminaSpeedFactor(this.playerStamina);
 
-    if (this.isTouchAutoFootwork()) {
+    if (this.isAutoMoving()) {
       // Touch Auto-Footwork: auto split-step + full-speed intercept within physical speed/accel/stamina caps
       if (
         this.shuttle.active &&
@@ -899,8 +970,12 @@ export class GameEngine {
       if (incoming) {
         const pred = this.shuttle.predictTrajectory();
         const plan = InterceptPlanner.planIntercept('player', this.playerPos, maxSpeed, pred);
-        targetX = plan.point.x;
-        targetZ = plan.point.z;
+        const hit = this.swing ? this.swing.point : plan.point;
+        // Stand so the shuttle is in front of the racket shoulder, not inside the body
+        const overhead = hit.y >= 1.7;
+        const bh = !overhead && hit.x < this.playerPos.x - 0.25;
+        targetX = hit.x + (bh ? 0.42 : -0.3);
+        targetZ = hit.z + (overhead ? 0.22 : 0.6);
       }
 
       const dx = targetX - this.playerPos.x;
@@ -1105,7 +1180,11 @@ export class GameEngine {
     return InterceptPlanner.planIntercept('player', this.playerPos, caps.maxSpeed, p).timeToImpact;
   }
 
-  private tryPlayerShot(): void {
+  private tryPlayerShot(dt = 1 / 60): void {
+    if (this.usesPreselect()) {
+      this.updatePreselectedShot(dt);
+      return;
+    }
     this.updatePlayerCharge();
 
     if (this.isTouchAutoFootwork()) {
@@ -1338,7 +1417,7 @@ export class GameEngine {
         this.syncIncomingOptimalPlan(simDt);
         if (this.touchSwingCooldown > 0) this.touchSwingCooldown = Math.max(0, this.touchSwingCooldown - simDt);
         this.updatePlayerMovement(simDt);
-        this.tryPlayerShot();
+        this.tryPlayerShot(simDt);
 
         if (this.match.mode === 'training') {
           if (!this.shuttle.active) {

@@ -208,6 +208,7 @@ export class UIManager {
       </div>
 
       <!-- Bottom-Left Stamina & Split-Step Card (Timing Ring is now diegetic on court!) -->
+      <div id="chosen-shot" class="chosen-shot hidden"></div>
       <div id="player-status" class="player-status hidden">
         <div class="status-card">
           <div class="bar-label">
@@ -1445,6 +1446,14 @@ export class UIManager {
   public updateStaminaAndTiming(stamina: number, splitReady: boolean, _timingPct: number | null): void {
     const pct = Math.round(stamina);
     this.staminaPctEl.textContent = `${pct}%`;
+    const pre = this.engine.preselected;
+    this.root.querySelectorAll<HTMLElement>('.touch-shot-btn').forEach((b) =>
+      b.classList.toggle('chosen', !!pre && b.dataset.intent === pre.intent)
+    );
+    const tag = this.root.querySelector('#chosen-shot') as HTMLElement;
+    const names = { attack: pre?.jump ? '跳殺' : '殺球', clear: '高遠', finesse: '劈吊', drive: '平抽' };
+    tag.classList.toggle('hidden', !pre);
+    if (pre) tag.textContent = `已選　${names[pre.intent]}`;
     this.staminaFillEl.style.width = `${pct}%`;
     this.staminaFillEl.classList.toggle('low', pct < 26);
 

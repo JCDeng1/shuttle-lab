@@ -1332,3 +1332,8 @@ body,
     width: min(356px, calc(100vw - 24px));
   }
 }
+
+.touch-shot-btn.chosen { outline: 4px solid #fde047; outline-offset: 3px; }
+.chosen-shot { position: absolute; left: 50%; bottom: max(18px, calc(env(safe-area-inset-bottom) + 10px)); transform: translateX(-50%);
+  padding: 7px 16px; border-radius: 10px; background: rgba(8,16,30,.82); color: #fde047; font-weight: 800; font-size: 15px; pointer-events: none; }
+.hidden.chosen-shot { display: none; }

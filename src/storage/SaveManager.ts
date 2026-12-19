@@ -17,6 +17,7 @@ import { TournamentState } from '../game/TournamentSystem';
 import { TrainingRecords, createDefaultTrainingRecords } from '../game/TrainingSystem';
 import { ArenaThemeId } from '../scene/ArenaScene';
 import { CameraPreset } from '../scene/CameraRig';
+import { GraphicsQualitySetting } from '../scene/QualityManager';
 
 export interface SaveSettings {
   cameraPreset: CameraPreset;
@@ -40,6 +41,7 @@ export interface SaveSettings {
   matchPoints?: 7 | 11 | 15 | 21;
   matchBestOf?: 1 | 3;
   onlineServerUrl?: string;
+  graphicsQuality?: GraphicsQualitySetting;
 }
 
 export const CURRENT_SAVE_VERSION = 4;
@@ -131,6 +133,7 @@ export function createDefaultSave(): CareerSaveData {
       matchPoints: 21,
       matchBestOf: 3,
       onlineServerUrl: 'ws://localhost:8787',
+      graphicsQuality: 'auto',
     },
     savedAtIso: new Date().toISOString(),
     tutorialCompleted: false,
@@ -217,6 +220,12 @@ export function migrateSaveData(raw: unknown): CareerSaveData | null {
       typeof newest.settings?.onlineServerUrl === 'string' && newest.settings.onlineServerUrl.trim()
         ? newest.settings.onlineServerUrl.trim()
         : 'ws://localhost:8787',
+    graphicsQuality:
+      newest.settings?.graphicsQuality === 'low' ||
+      newest.settings?.graphicsQuality === 'medium' ||
+      newest.settings?.graphicsQuality === 'high'
+        ? newest.settings.graphicsQuality
+        : 'auto',
   };
   if (typeof candidate.tutorialCompleted !== 'boolean') {
     newest.tutorialCompleted = (newest.wins + newest.losses) > 0;

@@ -53,6 +53,7 @@ import {
 } from '../network/OnlineProtocol';
 import { ARENA_THEMES, ArenaThemeId } from '../scene/ArenaScene';
 import { CAMERA_PRESET_LABELS } from '../scene/CameraRig';
+import { GraphicsQualitySetting, QUALITY_PRESETS } from '../scene/QualityManager';
 
 export class UIManager {
   private root: HTMLElement;
@@ -523,6 +524,18 @@ export class UIManager {
             <div class="setting-row">
               <span>🦶 輔助步法（鍵鼠 / 搖桿）</span>
               <button id="setting-assist-btn" class="mini-btn">${this.selectedAssist ? '開啟' : '關閉'}</button>
+            </div>
+            <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span>🎨 畫質設定</span>
+                <small id="val-quality-tier" style="color:#38bdf8;font-weight:700;">目前：${QUALITY_PRESETS[this.engine.getEffectiveQualityTier()].labelZh}</small>
+              </div>
+              <div class="segmented" id="setting-quality-seg" style="grid-template-columns:repeat(4,1fr);">
+                <button type="button" class="seg-btn" data-q="auto">自動</button>
+                <button type="button" class="seg-btn" data-q="low">低</button>
+                <button type="button" class="seg-btn" data-q="medium">中</button>
+                <button type="button" class="seg-btn" data-q="high">高</button>
+              </div>
             </div>
             <div class="setting-row">
               <span>📳 震動與鏡頭震動</span>
@@ -2058,6 +2071,14 @@ export class UIManager {
       this.syncSettingsUI();
     });
 
+    this.root.querySelectorAll('#setting-quality-seg .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const q = (btn as HTMLElement).dataset.q as GraphicsQualitySetting;
+        this.engine.setGraphicsQuality(q);
+        this.syncSettingsUI();
+      });
+    });
+
     this.root.querySelector('#btn-save-online-url')?.addEventListener('click', () => {
       const inp = this.root.querySelector('#setting-online-url') as HTMLInputElement;
       const status = this.root.querySelector('#online-url-status')!;
@@ -2218,6 +2239,14 @@ export class UIManager {
     this.settingCommentaryValEl.textContent = `${comv}%`;
     const urlInp = this.root.querySelector('#setting-online-url') as HTMLInputElement | null;
     if (urlInp) urlInp.value = this.engine.online.serverUrl;
+    const qSet = this.engine.careerData.settings.graphicsQuality ?? 'auto';
+    this.root.querySelectorAll('#setting-quality-seg .seg-btn').forEach((btn) => {
+      btn.classList.toggle('selected', (btn as HTMLElement).dataset.q === qSet);
+    });
+    const qTierEl = this.root.querySelector('#val-quality-tier');
+    if (qTierEl) {
+      qTierEl.textContent = `目前：${QUALITY_PRESETS[this.engine.getEffectiveQualityTier()].labelZh}`;
+    }
     const commSubOn = Boolean(this.engine.careerData.settings.commentarySubtitles);
     this.settingCommentarySubBtnEl.textContent = commSubOn ? '開啟' : '關閉';
     this.settingCommentarySubBtnEl.classList.toggle('off', !commSubOn);

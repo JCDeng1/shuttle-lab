@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COURT, netHeightAt } from '../constants/court';
+import { EffectiveQualityTier, QUALITY_PRESETS } from './QualityManager';
 
 export type ArenaThemeId = 'shuttle_lab_arena' | 'azure_sky_dome' | 'amber_classic_hall';
 
@@ -148,6 +149,10 @@ export class ArenaScene {
     freq: number;
   }> = [];
   private spectatorTime = 0;
+  private totalSpectatorCount = 0;
+  private activeSpectatorCount = 0;
+  private spectatorSwayEnabled = true;
+  private currentPixelRatioCap = 2.0;
   private readonly specDummy = new THREE.Object3D();
 
   constructor(canvas: HTMLCanvasElement) {
@@ -868,6 +873,8 @@ export class ArenaScene {
 
       this.spectatorTorsoMesh = torsoInst;
       this.spectatorHeadMesh = headInst;
+      this.totalSpectatorCount = specList.length;
+      this.activeSpectatorCount = specList.length;
       this.scene.add(torsoInst, headInst);
     }
   }
@@ -1168,10 +1175,16 @@ export class ArenaScene {
   }
 
   public updateEffects(dt: number): void {
-    if (this.spectatorTorsoMesh && this.spectatorHeadMesh && this.spectatorData.length > 0) {
+    if (
+      this.spectatorSwayEnabled &&
+      this.spectatorTorsoMesh &&
+      this.spectatorHeadMesh &&
+      this.activeSpectatorCount > 0
+    ) {
       this.spectatorTime += dt;
       const d = this.specDummy;
-      for (let i = 0; i < this.spectatorData.length; i++) {
+      const count = Math.min(this.activeSpectatorCount, this.spectatorData.length);
+      for (let i = 0; i < count; i++) {
         const sp = this.spectatorData[i];
         const wave = Math.sin(this.spectatorTime * sp.freq + sp.phase);
         const bob = Math.abs(wave) * 0.014;
@@ -1454,7 +1467,26 @@ export class ArenaScene {
     this.caddyGroup.scale.x = swapped ? -1 : 1;
   }
 
+  public applyQualityTier(tier: EffectiveQualityTier): void {
+    const spec = QUALITY_PRESETS[tier];
+    this.currentPixelRatioCap = spec.pixelRatioCap;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, spec.pixelRatioCap));
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.renderer.shadowMap.enabled = spec.shadowsEnabled;
+    if (this.keyLight) {
+      this.keyLight.castShadow = spec.shadowsEnabled;
+    }
+    this.spectatorSwayEnabled = spec.spectatorSway;
+    const count = Math.max(1, Math.round(this.totalSpectatorCount * spec.spectatorRatio));
+    this.activeSpectatorCount = this.totalSpectatorCount > 0 ? Math.min(this.totalSpectatorCount, count) : 0;
+    if (this.spectatorTorsoMesh && this.spectatorHeadMesh) {
+      this.spectatorTorsoMesh.count = this.activeSpectatorCount;
+      this.spectatorHeadMesh.count = this.activeSpectatorCount;
+    }
+  }
+
   public resize(width: number, height: number): void {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.currentPixelRatioCap));
     this.renderer.setSize(width, height);
   }
 

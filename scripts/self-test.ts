@@ -66,6 +66,7 @@ import {
   getFeederIntervalSec,
   updateTrainingRecords,
 } from '../src/game/TrainingSystem';
+import { AutoQualityGovernor, QUALITY_PRESETS } from '../src/scene/QualityManager';
 import { ShotIntent } from '../src/game/InputController';
 import { ARENA_THEMES, ArenaThemeId } from '../src/scene/ArenaScene';
 import { CameraPreset, CameraRig } from '../src/scene/CameraRig';
@@ -3052,4 +3053,41 @@ console.log('\n[Test 42] Career First-Entry Guide Seen Flag & Migration:');
   }
 }
 console.log('  - careerGuideSeen default false & persistence verified (PASSED)');
+
+// TEST 43: Auto-Quality Governor & Low / Medium / High Presets
+console.log('\n[Test 43] Performance Auto-Quality Governor & Graphics Presets:');
+{
+  assert(
+    QUALITY_PRESETS.low.shadowsEnabled === false &&
+      QUALITY_PRESETS.low.pixelRatioCap < QUALITY_PRESETS.medium.pixelRatioCap &&
+      QUALITY_PRESETS.medium.pixelRatioCap < QUALITY_PRESETS.high.pixelRatioCap &&
+      QUALITY_PRESETS.low.spectatorRatio < QUALITY_PRESETS.high.spectatorRatio,
+    'Quality presets must scale shadows, DPR cap and crowd density monotonically'
+  );
+
+  const gov = new AutoQualityGovernor('auto');
+  assert(gov.effectiveTier === 'medium', 'Auto mode starts at medium');
+  // Warm up past 3s cooldown at 35fps (dt=0.0285s), then sustain low FPS for downgrade
+  let downgraded: string | null = null;
+  for (let i = 0; i < 240; i++) {
+    const ch = gov.sample(1 / 35);
+    if (ch) downgraded = ch;
+  }
+  assert(downgraded === 'low' && gov.effectiveTier === 'low', `Expected downgrade to low, got ${downgraded} / ${gov.effectiveTier}`);
+
+  // Immediately sustain 60fps: cooldown (6s) prevents thrashing at first, then upgrades to medium
+  let upgraded: string | null = null;
+  for (let i = 0; i < 900; i++) {
+    const ch = gov.sample(1 / 60);
+    if (ch) upgraded = ch;
+  }
+  assert(upgraded === 'medium' || upgraded === 'high', `Expected upgrade at sustained 60fps, got ${upgraded}`);
+
+  // Manual lock never auto-changes
+  gov.setSetting('high');
+  for (let i = 0; i < 300; i++) {
+    assert(gov.sample(1 / 25) === null, 'Manual quality setting must never auto-change');
+  }
+}
+console.log('  - Presets, auto downgrade/upgrade, cooldown & manual lock verified (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

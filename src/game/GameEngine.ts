@@ -5,6 +5,11 @@ import { HumanRig, PLAYER_THEME, AI_THEME } from '../character/HumanRig';
 import { CharacterAnimator } from '../character/CharacterAnimator';
 import { ARENA_THEMES, ArenaScene, ArenaThemeId } from '../scene/ArenaScene';
 import { CameraPreset, CameraRig, CAMERA_PRESET_LABELS } from '../scene/CameraRig';
+import {
+  AutoQualityGovernor,
+  EffectiveQualityTier,
+  GraphicsQualitySetting,
+} from '../scene/QualityManager';
 import { SoundEngine } from '../audio/SoundEngine';
 import { CommentaryEngine } from '../audio/CommentaryEngine';
 import { ShuttlePhysics } from '../physics/ShuttlePhysics';
@@ -156,6 +161,7 @@ export class GameEngine {
   public readonly ai = new BadmintonAI();
   public readonly saveManager = new SaveManager();
   public readonly arbiter = new HitAuthorityArbiter();
+  public readonly qualityGovernor = new AutoQualityGovernor('auto');
   public readonly online = new OnlineClient();
   public readonly remoteInterp = new RemoteInterpolator();
   public onlineActive = false;
@@ -259,6 +265,10 @@ export class GameEngine {
     this.arena = new ArenaScene(canvas);
     this.careerData = this.saveManager.load();
     this.arena.setArenaTheme(this.careerData.settings.arenaTheme ?? 'shuttle_lab_arena');
+    const initialTier = this.qualityGovernor.setSetting(
+      this.careerData.settings.graphicsQuality ?? 'auto'
+    );
+    this.arena.applyQualityTier(initialTier);
     this.cameraRig = new CameraRig(window.innerWidth / Math.max(1, window.innerHeight));
     this.cameraRig.preset = this.careerData.settings.cameraPreset;
     this.input = new InputController(canvas);
@@ -649,6 +659,18 @@ export class GameEngine {
     this.arena.setArenaTheme(id);
     this.careerData.settings.arenaTheme = id;
     this.saveManager.save(this.careerData);
+  }
+
+  public setGraphicsQuality(setting: GraphicsQualitySetting): EffectiveQualityTier {
+    const tier = this.qualityGovernor.setSetting(setting);
+    this.arena.applyQualityTier(tier);
+    this.careerData.settings.graphicsQuality = setting;
+    this.saveManager.save(this.careerData);
+    return tier;
+  }
+
+  public getEffectiveQualityTier(): EffectiveQualityTier {
+    return this.qualityGovernor.effectiveTier;
   }
 
   public startGame(
@@ -2587,6 +2609,10 @@ export class GameEngine {
     const now = performance.now();
     const rawDt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
     this.lastFrameTime = now;
+    const nextTier = this.qualityGovernor.sample(rawDt);
+    if (nextTier) {
+      this.arena.applyQualityTier(nextTier);
+    }
 
     if (this.phase === 'PAUSED') {
       this.arena.render(this.cameraRig.camera);

@@ -26,6 +26,7 @@ const engine = new GameEngine(canvas, {
   onOnlineLatency: (selfRtt, oppRtt) => ui?.updateOnlineLatency(selfRtt, oppRtt),
   onOnlineBanner: (text) => ui?.showOnlineBanner(text),
   onTrainingHudUpdate: (state) => ui?.updateTrainingHud(state),
+  onDoublesCallout: (state) => ui?.updateDoublesCallout(state),
 });
 
 ui = new UIManager(hudRoot, engine);

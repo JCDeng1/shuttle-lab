@@ -2808,3 +2808,115 @@ body,
     left: 6px;
   }
 }
+
+/* Round 15: Doubles Callout Pill & Yield-to-Partner Toggle */
+.doubles-hud-bar {
+  position: absolute;
+  bottom: max(188px, calc(env(safe-area-inset-bottom) + 180px));
+  left: max(16px, calc(env(safe-area-inset-left) + 10px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  z-index: 22;
+  pointer-events: none;
+}
+
+.doubles-owner-pill {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #e0f2fe;
+  background: rgba(12, 74, 110, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.58);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+  white-space: nowrap;
+}
+
+.doubles-owner-pill.owner-partner {
+  color: #d1fae5;
+  background: rgba(6, 78, 59, 0.88);
+  border-color: rgba(52, 211, 153, 0.62);
+}
+
+.doubles-owner-pill.midline-alert {
+  color: #fef3c7;
+  background: rgba(146, 64, 14, 0.94);
+  border-color: #fbbf24;
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.5);
+  animation: midlinePulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes midlinePulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
+}
+
+.yield-partner-btn {
+  pointer-events: auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.42);
+  touch-action: manipulation;
+}
+
+.yield-partner-btn.active {
+  background: linear-gradient(135deg, #059669, #10b981);
+  border-color: rgba(209, 250, 229, 0.8);
+  color: #fff;
+}
+
+#hud-root.left-hand-mirror .doubles-hud-bar {
+  left: auto;
+  right: max(16px, calc(env(safe-area-inset-right) + 10px));
+  align-items: flex-end;
+}
+
+@media (max-height: 500px) {
+  .doubles-hud-bar {
+    bottom: auto;
+    top: max(12px, calc(env(safe-area-inset-top) + 6px));
+    left: 50%;
+    transform: translateX(-50%);
+    flex-direction: row;
+    align-items: center;
+  }
+  #hud-root.left-hand-mirror .doubles-hud-bar {
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    align-items: center;
+  }
+}
+
+@media (min-width: 900px) {
+  .doubles-hud-bar {
+    bottom: 122px;
+    left: 18px;
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.doubles-court-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.22);
+  color: #7dd3fc;
+}

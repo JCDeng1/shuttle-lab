@@ -137,6 +137,14 @@ export interface TutorialUIState {
   highlightTarget?: 'minimap' | 'clear' | 'any_shot' | 'smash';
 }
 
+export interface DoublesCalloutState {
+  active: boolean;
+  owner: 'player' | 'partner';
+  midline: boolean;
+  yielded: boolean;
+  formation: 'attack' | 'defense';
+}
+
 export interface EngineCallbacks {
   onScoreChange?: () => void;
   onTelemetry?: (ev: TelemetryEvent) => void;
@@ -155,6 +163,7 @@ export interface EngineCallbacks {
   onOnlineLatency?: (selfRttMs: number, opponentRttMs: number) => void;
   onOnlineBanner?: (text: string | null) => void;
   onTrainingHudUpdate?: (state: TrainingHudState | null) => void;
+  onDoublesCallout?: (state: DoublesCalloutState | null) => void;
 }
 
 export class GameEngine {
@@ -219,6 +228,7 @@ export class GameEngine {
   public doublesAiFormation: DoublesFormation = 'defense_side_by_side';
   private doublesAssignedShotId = -1;
   private doublesAiAssignedShotId = -1;
+  private lastDoublesCalloutKey = '';
 
   // Demo player controller for attract mode
   private demoPlayerAI = new BadmintonAI();
@@ -1345,6 +1355,8 @@ export class GameEngine {
     this.doublesShotOwner = null;
     this.doublesAiOwner = null;
     this.doublesMidlineAlert = false;
+    this.lastDoublesCalloutKey = '';
+    this.emitDoublesCallout();
     this.doublesAssignedShotId = -1;
     this.doublesAiAssignedShotId = -1;
     this.partnerVel.set(0, 0, 0);
@@ -2749,6 +2761,78 @@ export class GameEngine {
     pos.z = THREE.MathUtils.clamp(pos.z + vel.z * dt, minZ, maxZ);
   }
 
+  public toggleYieldToPartner(): boolean {
+    if (this.match.discipline !== 'doubles') return false;
+    this.yieldToPartner = !this.yieldToPartner;
+    if (this.shuttle.active && this.shuttle.vel.z > 0.2) {
+      const pred = this.shuttle.predictTrajectory();
+      const plan = assignDoublesShotOwner({
+        team: 'player',
+        interceptX: pred.landingX,
+        interceptZ: Math.max(0.8, pred.landingZ),
+        primaryPos: this.playerPos,
+        partnerPos: this.partnerPos,
+        formation: this.doublesPlayerFormation,
+        yieldToPartner: this.yieldToPartner,
+      });
+      this.doublesShotOwner = plan.owner === 'primary' ? 'player' : 'partner';
+      this.doublesMidlineAlert = plan.midlineContested;
+      this.doublesAssignedShotId = this.shotCounter;
+    } else if (this.yieldToPartner) {
+      this.doublesShotOwner = 'partner';
+    } else {
+      this.doublesShotOwner = 'player';
+    }
+    this.emitDoublesCallout(true);
+    return this.yieldToPartner;
+  }
+
+  public getYieldToPartner(): boolean {
+    return this.yieldToPartner;
+  }
+
+  public getDoublesPositions(): {
+    player: { x: number; z: number };
+    partner: { x: number; z: number };
+    ai1: { x: number; z: number };
+    ai2: { x: number; z: number };
+  } {
+    return {
+      player: { x: this.playerPos.x, z: this.playerPos.z },
+      partner: { x: this.partnerPos.x, z: this.partnerPos.z },
+      ai1: { x: this.aiPos.x, z: this.aiPos.z },
+      ai2: { x: this.aiPartnerPos.x, z: this.aiPartnerPos.z },
+    };
+  }
+
+  private emitDoublesCallout(force = false): void {
+    const isActiveDoubles =
+      this.match.discipline === 'doubles' &&
+      this.match.mode !== 'tutorial' &&
+      this.match.mode !== 'training' &&
+      this.phase !== 'MENU_DEMO';
+    if (!isActiveDoubles) {
+      if (this.lastDoublesCalloutKey !== '' || force) {
+        this.lastDoublesCalloutKey = '';
+        this.callbacks.onDoublesCallout?.(null);
+      }
+      return;
+    }
+    const owner: 'player' | 'partner' = this.doublesShotOwner ?? 'player';
+    const formation: 'attack' | 'defense' =
+      this.doublesPlayerFormation === 'attack_front_back' ? 'attack' : 'defense';
+    const key = `${owner}|${this.doublesMidlineAlert ? 1 : 0}|${this.yieldToPartner ? 1 : 0}|${formation}`;
+    if (!force && key === this.lastDoublesCalloutKey) return;
+    this.lastDoublesCalloutKey = key;
+    this.callbacks.onDoublesCallout?.({
+      active: true,
+      owner,
+      midline: this.doublesMidlineAlert,
+      yielded: this.yieldToPartner,
+      formation,
+    });
+  }
+
   private updateDoublesTeams(dt: number): void {
     const lastHitterTeam = this.shuttle.lastHitter;
     this.doublesPlayerFormation = determineFormation('player', lastHitterTeam, this.shuttle.lastShotType);
@@ -2840,6 +2924,8 @@ export class GameEngine {
       const homeA2 = computePartnerHomeTarget('ai', this.doublesAiFormation, this.aiPos);
       this.moveDoublesToTarget(this.aiPartnerPos, this.aiPartnerVel, homeA2.x, homeA2.z, dt, 4.2, -6.4, -0.75);
     }
+
+    this.emitDoublesCallout();
   }
 
   private loop = (): void => {

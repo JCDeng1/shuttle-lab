@@ -27,6 +27,7 @@ import { computeWorldRankings } from '../game/WorldRankings';
 import { AIDifficulty } from '../game/BadmintonAI';
 import { HawkEyeVerdict } from '../game/HawkEyeSystem';
 import {
+  DoublesCalloutState,
   GameEngine,
   MatchIntroData,
   PointBannerEvent,
@@ -162,6 +163,9 @@ export class UIManager {
   private hawkEyeSkipEl!: HTMLElement;
   private touchJoystickEl!: HTMLElement;
   private touchSplitBtnEl!: HTMLElement;
+  private doublesHudBarEl!: HTMLElement;
+  private doublesOwnerPillEl!: HTMLElement;
+  private yieldPartnerBtnEl!: HTMLButtonElement;
   private tutorialOverlayEl!: HTMLElement;
   private tutorialBadgeEl!: HTMLElement;
   private tutorialMsgEl!: HTMLElement;
@@ -353,6 +357,12 @@ export class UIManager {
           </div>
           <div class="intro-skip-hint">點一下畫面跳過開場介紹</div>
         </div>
+      </div>
+
+      <!-- Doubles Shot Ownership Callout & Yield-to-Partner Toggle -->
+      <div id="doubles-hud-bar" class="doubles-hud-bar hidden">
+        <div id="doubles-owner-pill" class="doubles-owner-pill">👤 你接</div>
+        <button id="btn-yield-partner" class="yield-partner-btn interactive" type="button">🤝 讓隊友接</button>
       </div>
 
       <!-- Bottom-Left Stamina & Split-Step Card (Timing Ring is now diegetic on court!) -->
@@ -820,6 +830,9 @@ export class UIManager {
     this.orbitBtnEl = this.root.querySelector('#btn-orbit')!;
     this.slowMoSelectEl = this.root.querySelector('#lab-slowmo')!;
     this.touchMinimapEl = this.root.querySelector('#touch-minimap')!;
+    this.doublesHudBarEl = this.root.querySelector('#doubles-hud-bar')!;
+    this.doublesOwnerPillEl = this.root.querySelector('#doubles-owner-pill')!;
+    this.yieldPartnerBtnEl = this.root.querySelector('#btn-yield-partner') as HTMLButtonElement;
     this.minimapCanvasEl = this.root.querySelector('#minimap-canvas')!;
     this.minimapLegendEl = this.root.querySelector('#minimap-legend')!;
     this.hawkEyeSkipEl = this.root.querySelector('#hawkeye-skip-overlay')!;
@@ -1930,6 +1943,9 @@ export class UIManager {
       this.lineCallCardEl.classList.add('hidden');
       this.quickCallBadgeEl.classList.add('hidden');
       this.challengeBtnEl.classList.add('hidden');
+      this.doublesHudBarEl.classList.add('hidden');
+    } else if (this.engine.match.discipline !== 'doubles' || this.engine.match.mode === 'tutorial' || this.engine.match.mode === 'training') {
+      this.doublesHudBarEl.classList.add('hidden');
     }
     this.syncTouchLayout(playing);
     });
@@ -1958,10 +1974,20 @@ export class UIManager {
     this.hawkEyeSkipEl.addEventListener('click', () => {
       this.engine.skipHawkEye();
     });
+    this.yieldPartnerBtnEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.engine.toggleYieldToPartner();
+    });
     window.addEventListener('keydown', (e) => {
       if (this.engine.phase === 'HAWKEYE' && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) {
         e.preventDefault();
         this.engine.skipHawkEye();
+        return;
+      }
+      if (e.code === 'KeyQ' && this.engine.match.discipline === 'doubles' && this.engine.phase === 'RALLY') {
+        e.preventDefault();
+        this.engine.toggleYieldToPartner();
       }
     });
 
@@ -2730,6 +2756,9 @@ export class UIManager {
       this.lineCallCardEl.classList.add('hidden');
       this.quickCallBadgeEl.classList.add('hidden');
       this.challengeBtnEl.classList.add('hidden');
+      this.doublesHudBarEl.classList.add('hidden');
+    } else if (this.engine.match.discipline !== 'doubles' || this.engine.match.mode === 'tutorial' || this.engine.match.mode === 'training') {
+      this.doublesHudBarEl.classList.add('hidden');
     }
     this.syncTouchLayout(playing);
 
@@ -2757,6 +2786,25 @@ export class UIManager {
       this.slowMoSelectEl.value = '1';
       this.orbitBtnEl.classList.remove('active');
     }
+  }
+
+  public updateDoublesCallout(state: DoublesCalloutState | null): void {
+    if (!this.doublesHudBarEl) return;
+    if (!state || !state.active) {
+      this.doublesHudBarEl.classList.add('hidden');
+      return;
+    }
+    this.doublesHudBarEl.classList.remove('hidden');
+    const isPartner = state.owner === 'partner';
+    const baseLabel = isPartner ? '🤝 隊友接' : '👤 你接';
+    const formTag = state.formation === 'attack' ? '前後' : '左右';
+    this.doublesOwnerPillEl.textContent = state.midline
+      ? `中線球 · ${baseLabel}`
+      : `${baseLabel} · ${formTag}`;
+    this.doublesOwnerPillEl.classList.toggle('owner-partner', isPartner);
+    this.doublesOwnerPillEl.classList.toggle('midline-alert', state.midline);
+    this.yieldPartnerBtnEl.textContent = state.yielded ? '🙋 我來接' : '🤝 讓隊友接';
+    this.yieldPartnerBtnEl.classList.toggle('active', state.yielded);
   }
 
   public updateScoreboard(): void {

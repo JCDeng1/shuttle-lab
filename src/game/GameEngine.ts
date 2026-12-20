@@ -3424,14 +3424,32 @@ export class GameEngine {
               this.fireTrainingFeed();
             }
           } else if (this.shuttle.lastHitter === 'player' && this.shuttle.pos.z < -0.5) {
-            this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai', this.aiStamina, this.aiSwing?.point);
+            this.ai.updateMovement(
+            simDt,
+            this.aiPos,
+            this.aiVel,
+            this.shuttle,
+            'ai',
+            this.aiStamina,
+            this.aiSwing?.point,
+            this.match.rallyHits
+          );
             this.updateAISwingToContact(simDt);
           } else {
             this.aiSwing = null;
             this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai', this.aiStamina);
           }
         } else {
-          this.ai.updateMovement(simDt, this.aiPos, this.aiVel, this.shuttle, 'ai', this.aiStamina, this.aiSwing?.point);
+          this.ai.updateMovement(
+            simDt,
+            this.aiPos,
+            this.aiVel,
+            this.shuttle,
+            'ai',
+            this.aiStamina,
+            this.aiSwing?.point,
+            this.match.rallyHits
+          );
           if (this.ai.consumeSplitStep() && !this.aiAnim.isPlayingAction()) {
             this.aiAnim.playAction('SPLIT_STEP', 0.2);
           }
@@ -3769,6 +3787,8 @@ export class GameEngine {
           stamina: this.aiStamina,
           choice: pending.choice,
           actor: 'ai',
+          rallyHits: this.match.rallyHits,
+          clutchState: this.match.getPointStatus() ?? 'NORMAL',
         });
         this.applyShot('ai', aiShot);
       }
@@ -3811,6 +3831,8 @@ export class GameEngine {
       opponentPos: this.playerPos,
       shuttlePos: plan.point,
       stamina: this.aiStamina,
+      rallyHits: this.match.rallyHits,
+      clutchState: this.match.getPointStatus() ?? 'NORMAL',
     });
     const preview = ShotSystem.resolveShot({
       actor: 'ai',

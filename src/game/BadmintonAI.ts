@@ -1,13 +1,35 @@
 import * as THREE from 'three';
 import { ShotType } from '../constants/court';
 import { ShuttlePhysics } from '../physics/ShuttlePhysics';
-import { AthleteStats, RIVALS, RivalProfile, computeDerivedCaps, computeStaminaSpeedFactor } from './AthleteProfile';
+import { AthleteStats, AIPlaystyleId, RIVALS, RivalProfile, computeDerivedCaps, computeStaminaSpeedFactor } from './AthleteProfile';
 import { ShotIntent } from './InputController';
 import { InterceptPlan, InterceptPlanner } from './InterceptPlanner';
 import { PlayerScout } from './PlayerScout';
 import { ResolvedShot, ShotSystem } from './ShotSystem';
 
 export type AIDifficulty = 'amateur' | 'club' | 'pro';
+export type ClutchPersonality = 'conservative' | 'aggressive' | 'balanced';
+export type ClutchPressureState = 'NORMAL' | 'GAME_POINT' | 'MATCH_POINT';
+
+export function getClutchPersonality(archetype: AIPlaystyleId): ClutchPersonality {
+  if (archetype === 'power_attack' || archetype === 'speed_blitz') return 'aggressive';
+  if (archetype === 'control_rally' || archetype === 'counter_defense' || archetype === 'net_craft') {
+    return 'conservative';
+  }
+  return 'balanced';
+}
+
+export function computeLongRallyFatigue(
+  rallyHits: number,
+  stamina: number
+): { recoveryScale: number; extraErrorChance: number } {
+  let recoveryScale =
+    rallyHits >= 8 ? THREE.MathUtils.clamp(1 - (rallyHits - 8) * 0.024, 0.68, 1.0) : 1.0;
+  if (rallyHits >= 6 && stamina < 45) recoveryScale *= 0.92;
+  const extraErrorChance =
+    rallyHits >= 10 ? Math.min(0.055, (rallyHits - 9) * 0.0045) : 0;
+  return { recoveryScale, extraErrorChance };
+}
 
 export const DIFFICULTY_LABELS_ZH: Record<AIDifficulty, string> = {
   amateur: '業餘新手',
@@ -168,10 +190,12 @@ export class BadmintonAI {
     shuttle: ShuttlePhysics,
     side: 'ai' | 'player' = 'ai',
     stamina = 100,
-    lockedHitPoint?: THREE.Vector3
+    lockedHitPoint?: THREE.Vector3,
+    rallyHits = 0
   ): void {
     const caps = computeDerivedCaps(this.getEffectiveStats(), 0);
     const staminaFactor = computeStaminaSpeedFactor(stamina);
+    const rallyFatigue = computeLongRallyFatigue(rallyHits, stamina);
     const effectiveMaxSpeed = caps.maxSpeed * staminaFactor;
     const sideSign = side === 'ai' ? -1 : 1;
     const shuttleHeadingToMe = side === 'ai' ? shuttle.vel.z < -0.5 : shuttle.vel.z > 0.5;
@@ -226,8 +250,14 @@ export class BadmintonAI {
     let desiredVx = 0;
     let desiredVz = 0;
     if (dist > 0.08) {
-      const k = shuttle.active && shuttleHeadingToMe ? 5.2 : this.rival.recoveryUrgency;
-      const speedCap = Math.min(effectiveMaxSpeed, dist * k);
+      const returningToBase = !(shuttle.active && shuttleHeadingToMe);
+      const k = returningToBase
+        ? this.rival.recoveryUrgency * rallyFatigue.recoveryScale
+        : 5.2;
+      const moveMaxSpeed = returningToBase
+        ? effectiveMaxSpeed * rallyFatigue.recoveryScale
+        : effectiveMaxSpeed;
+      const speedCap = Math.min(moveMaxSpeed, dist * k);
       desiredVx = (toTargetX / dist) * speedCap;
       desiredVz = (toTargetZ / dist) * speedCap;
     }
@@ -245,9 +275,18 @@ export class BadmintonAI {
     opponentPos: THREE.Vector3;
     shuttlePos: THREE.Vector3;
     stamina: number;
+    rallyHits?: number;
+    clutchState?: ClutchPressureState;
   }): { intent: ShotIntent; jumpSmash: boolean; aimX: number; aimZ: number } {
-    const { aiPos, opponentPos, shuttlePos, stamina } = params;
+    const {
+      aiPos,
+      opponentPos,
+      shuttlePos,
+      stamina,
+      clutchState = 'NORMAL',
+    } = params;
     const mod = DIFFICULTY_MODS[this.difficulty];
+    const clutchMode = clutchState === 'NORMAL' ? null : getClutchPersonality(this.rival.archetype);
     const distNet = Math.abs(aiPos.z);
     const isHigh = shuttlePos.y >= 1.80;
     const oppFarBack = Math.abs(opponentPos.z) > 4.4;
@@ -364,6 +403,27 @@ export class BadmintonAI {
       else if (intent === 'clear') aimX = (this.scout.getPlayerWeakSide() === 'right' ? 0.86 : -0.86) * mod.cornerPrecision;
       else aimX = targetSignX * 0.84 * mod.cornerPrecision;
     }
+    // Clutch Game Point / Match Point personality shift
+    if (clutchMode === 'conservative') {
+      if (intent === 'attack' && Math.random() < 0.42) {
+        intent = 'clear';
+        jumpSmash = false;
+      } else if (jumpSmash && Math.random() < 0.5) {
+        jumpSmash = false;
+      }
+      aimX *= 0.90;
+    } else if (clutchMode === 'aggressive') {
+      if (isHigh && intent !== 'attack' && Math.random() < 0.42) {
+        intent = 'attack';
+        jumpSmash = shuttlePos.y >= 2.02 && stamina > 25 && Math.random() < 0.58;
+      } else if (isHigh && intent === 'attack' && shuttlePos.y >= 2.02 && stamina > 25 && Math.random() < 0.25) {
+        jumpSmash = true;
+      }
+      aimX = THREE.MathUtils.clamp(aimX * 1.04, -0.96, 0.96);
+    } else if (clutchMode === 'balanced' && clutchState === 'MATCH_POINT' && isHigh && intent === 'clear' && Math.random() < 0.22) {
+      intent = 'attack';
+    }
+
     // Negative aimZ = deeper toward opponent baseline; positive = tight near net
     const aimZ =
       !isHigh && playerSpammingSmash && this.difficulty !== 'amateur'
@@ -386,8 +446,10 @@ export class BadmintonAI {
     shuttle: ShuttlePhysics;
     stamina: number;
     actor?: 'ai' | 'player';
+    rallyHits?: number;
+    clutchState?: ClutchPressureState;
   }): ResolvedShot | null {
-    const { aiPos, opponentPos, shuttle, stamina, actor = 'ai' } = params;
+    const { aiPos, opponentPos, shuttle, stamina, actor = 'ai', rallyHits = 0, clutchState = 'NORMAL' } = params;
     const stats = this.getEffectiveStats();
     const caps = computeDerivedCaps(stats, 0);
 
@@ -412,9 +474,11 @@ export class BadmintonAI {
       opponentPos,
       shuttlePos: shuttle.pos,
       stamina,
+      rallyHits,
+      clutchState,
     });
 
-    return this.executePreparedStrike({ aiPos, opponentPos, shuttle, stamina, choice, actor });
+    return this.executePreparedStrike({ aiPos, opponentPos, shuttle, stamina, choice, actor, rallyHits, clutchState });
   }
 
   public executePreparedStrike(params: {
@@ -424,8 +488,10 @@ export class BadmintonAI {
     stamina: number;
     choice: { intent: ShotIntent; jumpSmash: boolean; aimX: number; aimZ: number };
     actor?: 'ai' | 'player';
+    rallyHits?: number;
+    clutchState?: ClutchPressureState;
   }): ResolvedShot {
-    const { aiPos, shuttle, stamina, choice, actor = 'ai' } = params;
+    const { aiPos, shuttle, stamina, choice, actor = 'ai', rallyHits = 0, clutchState = 'NORMAL' } = params;
     const mod = DIFFICULTY_MODS[this.difficulty];
     const stats = this.getEffectiveStats();
 
@@ -443,8 +509,22 @@ export class BadmintonAI {
       physics: shuttle,
     });
 
-    const effectiveErrorChance =
-      mod.errorChance + (stamina < 30 ? ((30 - Math.max(0, stamina)) / 30) * 0.08 : 0);
+    const rallyFatigue = computeLongRallyFatigue(rallyHits, stamina);
+    const clutchErrDelta =
+      clutchState === 'NORMAL'
+        ? 0
+        : getClutchPersonality(this.rival.archetype) === 'aggressive' && clutchState === 'MATCH_POINT'
+          ? 0.014
+          : getClutchPersonality(this.rival.archetype) === 'conservative'
+            ? -0.008
+            : 0;
+    const effectiveErrorChance = Math.max(
+      0,
+      mod.errorChance +
+        (stamina < 30 ? ((30 - Math.max(0, stamina)) / 30) * 0.08 : 0) +
+        rallyFatigue.extraErrorChance +
+        clutchErrDelta
+    );
     if (Math.random() < effectiveErrorChance) {
       this.applyUnforcedError(resolved, shuttle, actor);
     }

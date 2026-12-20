@@ -1941,6 +1941,7 @@ export class GameEngine {
       const hapticsOn = this.careerData.settings.hapticsEnabled ?? true;
       this.sound.playRacketHit(resolved.shotType, resolved.powerFactor, resolved.timingGrade === 'PERFECT', {
         actor,
+        mishit: resolved.timingGrade === 'LATE' || resolved.timingGrade === 'EARLY' || resolved.timingGrade === 'STRETCHED',
         worldX: resolved.contactPoint.x,
         worldZ: resolved.contactPoint.z,
         listenerX: this.playerPos.x,
@@ -2358,7 +2359,8 @@ export class GameEngine {
           isMatchPoint,
           isMatchOver: result.matchWon,
         });
-        this.commentary.scheduleCommentary(commEvent, 420);
+        // after the umpire's call and the first burst of crowd noise, like a TV commentator
+        if (this.commentary.shouldSpeak(commEvent)) this.commentary.scheduleCommentary(commEvent, 950);
       }
       if (result.matchWon) {
         this.sound.setMatchBgmActive(false);

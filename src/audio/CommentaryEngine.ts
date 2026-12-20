@@ -229,6 +229,34 @@ export class CommentaryEngine {
     return ctx.winner === 'player' ? 'opponent_error' : 'player_error';
   }
 
+  private minorStreak = 0;
+
+  /**
+   * Real broadcasts do not talk after every point. Big moments always get a line; routine points
+   * (errors, outs, plain winners) only sometimes, and never twice in a row.
+   */
+  public shouldSpeak(event: CommentaryEvent, rand: number = Math.random()): boolean {
+    const big =
+      event === 'match_over' ||
+      event === 'match_point' ||
+      event === 'game_point' ||
+      event === 'diving_save' ||
+      event === 'long_rally' ||
+      event === 'streak' ||
+      event === 'smash_winner';
+    if (big) {
+      this.minorStreak = 0;
+      return true;
+    }
+    if (this.minorStreak > 0) {
+      this.minorStreak = 0;
+      return false;
+    }
+    const speak = rand < 0.45;
+    if (speak) this.minorStreak = 1;
+    return speak;
+  }
+
   /** Schedules at most one commentary call after the umpire announces the score (~420ms gap). */
   public scheduleCommentary(event: CommentaryEvent, delayMs = 420): void {
     this.cancel();

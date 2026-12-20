@@ -1,6 +1,8 @@
 import { ShotType } from '../constants/court';
 
 export interface HitSoundOptions {
+  /** off-centre contact (late / early / stretched): duller, quieter */
+  mishit?: boolean;
   actor?: 'player' | 'ai';
   worldX?: number;
   worldZ?: number;
@@ -302,7 +304,7 @@ export class SoundEngine {
     this.umpireBus.gain.value = this.umpireVolume;
     this.shoutBus.gain.value = this.shoutVolume;
     this.bgmBus.gain.value = this.bgmVolume;
-    this.commentaryBus.gain.value = 0.78; // Clear voice without overpowering court hits
+    this.commentaryBus.gain.value = 0.5; // sits under the court like a TV booth, not on top of it
 
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
@@ -328,7 +330,48 @@ export class SoundEngine {
     this.umpireBus.connect(this.masterGain);
     this.shoutBus.connect(this.masterGain);
     this.bgmBus.connect(this.masterGain);
-    this.commentaryBus.connect(this.masterGain); // Human voice stays dry & clear (no convolver reverb)
+    // Broadcast booth chain: band-limited (headset mic), gently levelled, a hint of booth room.
+    {
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 150;
+      hp.Q.value = 0.7;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 7200;
+      lp.Q.value = 0.6;
+      const presence = this.ctx.createBiquadFilter();
+      presence.type = 'peaking';
+      presence.frequency.value = 2600;
+      presence.Q.value = 0.9;
+      presence.gain.value = 1.5;
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = -24;
+      comp.knee.value = 10;
+      comp.ratio.value = 3;
+      comp.attack.value = 0.006;
+      comp.release.value = 0.22;
+      const booth = this.ctx.createDelay(0.1);
+      booth.delayTime.value = 0.023;
+      const boothTone = this.ctx.createBiquadFilter();
+      boothTone.type = 'lowpass';
+      boothTone.frequency.value = 2600;
+      const boothGain = this.ctx.createGain();
+      boothGain.gain.value = 0.11;
+      this.commentaryBus.connect(hp);
+      hp.connect(lp);
+      lp.connect(presence);
+      presence.connect(comp);
+      // level after the compressor (its automatic make-up gain would undo a pre-gain)
+      const out = this.ctx.createGain();
+      out.gain.value = 0.55;
+      comp.connect(out);
+      out.connect(this.masterGain);
+      out.connect(booth);
+      booth.connect(boothTone);
+      boothTone.connect(boothGain);
+      boothGain.connect(this.masterGain);
+    }
 
     this.hitsBus.connect(this.reverbSendGain);
     this.footstepsBus.connect(this.reverbSendGain);
@@ -522,7 +565,8 @@ export class SoundEngine {
       g.cancelScheduledValues(now);
       g.setValueAtTime(g.value, now);
       // Duck by ~6 dB (0.5) during commentary, restore to 1.0 within 0.45s (<= 0.5s) after
-      g.linearRampToValueAtTime(ducked ? 0.5 : 1.0, now + (ducked ? 0.06 : 0.45));
+      // ~6 dB dip under the voice, eased in (0.25 s) so the hall does not visibly "pump"
+      g.linearRampToValueAtTime(ducked ? 0.5 : 1.0, now + (ducked ? 0.25 : 0.45));
     } catch {
       g.value = ducked ? 0.5 : 1.0;
     }
@@ -556,7 +600,13 @@ export class SoundEngine {
     const src = this.ctx.createBufferSource();
     src.buffer = sample;
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(Math.max(0, Math.min(1, volume)), now);
+    const vol = Math.max(0, Math.min(1, volume));
+    // ease in and out so the voice never pops on or off
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.06);
+    const endAt = now + sample.duration;
+    gain.gain.setValueAtTime(vol, Math.max(now + 0.07, endAt - 0.14));
+    gain.gain.linearRampToValueAtTime(0, endAt);
     src.connect(gain);
     gain.connect(this.commentaryBus);
     this.activeNodes.add(src);
@@ -581,17 +631,30 @@ export class SoundEngine {
 
   public stopCommentarySample(): void {
     const hadActive = this.commentarySrc !== null;
+    // a cut-off line fades out over 90 ms instead of clicking off
+    const fadeEnd = this.ctx ? this.ctx.currentTime + 0.09 : 0;
+    if (this.commentaryGain && this.ctx) {
+      const g = this.commentaryGain.gain;
+      try {
+        g.cancelScheduledValues(this.ctx.currentTime);
+        g.setValueAtTime(g.value, this.ctx.currentTime);
+        g.linearRampToValueAtTime(0, fadeEnd);
+      } catch {
+        // ignore
+      }
+    }
     if (this.commentarySrc) {
       const s = this.commentarySrc;
       this.commentarySrc = null;
-      try { s.stop(); } catch { /* already stopped */ }
-      try { s.disconnect(); } catch { /* already disconnected */ }
+      try { s.stop(fadeEnd); } catch { /* already stopped */ }
       this.activeNodes.delete(s);
     }
     if (this.commentaryGain) {
       const g = this.commentaryGain;
       this.commentaryGain = null;
-      try { g.disconnect(); } catch { /* already disconnected */ }
+      window.setTimeout(() => {
+        try { g.disconnect(); } catch { /* already disconnected */ }
+      }, 150);
       this.activeNodes.delete(g);
     }
     if (hadActive) {
@@ -872,9 +935,14 @@ export class SoundEngine {
     // 1. Prefer custom recorded audio file variant if available (already contains hall reverb -> dry bus!)
     const sample = this.pickFirstVariant(this.mapShotSlots(shotType));
     if (sample) {
-      const recPitch = 0.97 + Math.random() * 0.06; // +/- 3%
-      const recVol = 0.90 + Math.random() * 0.20; // +/- 10%
-      const netSoftTrim = isNet ? 0.65 : 1.0; // Net touches share drop files -> keep even softer
+      const recPitch = (0.975 + Math.random() * 0.05) * (opts.mishit ? 0.955 : 1); // off-centre = lower, deader
+      const recVol = 0.92 + Math.random() * 0.16; // +/- 8%
+      // The recordings span ~20 dB (smash -1 dBFS .. drop -22 dBFS). Lift the soft touches a little so
+      // drops and net shots stay audible over the hall, keeping them clearly the quietest.
+      const softLift = isNet ? 2.3 : isDrop ? 2.6 : 1.0;
+      // how hard the shot was struck moves the level about +/- 2.5 dB (a soft clear vs a full one)
+      const powerTrim = 0.74 + 0.26 * Math.min(1.18, Math.max(0.55, power)) / 0.9;
+      const netSoftTrim = softLift * powerTrim;
 
       const src = this.ctx.createBufferSource();
       src.buffer = sample;
@@ -883,6 +951,16 @@ export class SoundEngine {
       const chain: AudioNode[] = [];
       let tail: AudioNode = src;
 
+      // Mishit: frame-ish, dull contact (no string ring) -> lowpass and a touch quieter
+      if (opts.mishit) {
+        const dull = this.ctx.createBiquadFilter();
+        dull.type = 'lowpass';
+        dull.frequency.setValueAtTime(2300, now);
+        dull.Q.setValueAtTime(0.8, now);
+        tail.connect(dull);
+        tail = dull;
+        chain.push(dull);
+      }
       // Express sweet-spot crisply via subtle high-shelf brightness ONLY (preserve baked -17/-23/-28/-38 dB tiers!)
       if (isSweetSpot && !isOpponent) {
         const shelf = this.ctx.createBiquadFilter();
@@ -895,7 +973,7 @@ export class SoundEngine {
       }
 
       const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(netSoftTrim * recVol, now);
+      gain.gain.setValueAtTime(netSoftTrim * recVol * (opts.mishit ? 0.8 : 1), now);
       tail.connect(gain);
       chain.push(gain);
 

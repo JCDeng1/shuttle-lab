@@ -1667,7 +1667,8 @@ function createMockAudioContext() {
     currentTime: 0,
     destination: makeNode('dest'),
     createGain: () => makeNode('gain', { gain: makeParam(1) }),
-    createBiquadFilter: () => makeNode('filter', { type: 'lowpass', frequency: makeParam(1000), Q: makeParam(1) }),
+    createBiquadFilter: () => makeNode('filter', { type: 'lowpass', frequency: makeParam(1000), Q: makeParam(1), gain: makeParam(0) }),
+    createDelay: () => makeNode('delay', { delayTime: makeParam(0) }),
     createStereoPanner: () => makeNode('panner', { pan: makeParam(0) }),
     createConvolver: () => makeNode('convolver', { buffer: null }),
     createDynamicsCompressor: () =>

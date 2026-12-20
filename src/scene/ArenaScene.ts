@@ -128,6 +128,11 @@ export class ArenaScene {
   // 3D Sweet-Spot Impact Shockwave Ring
   private impactRing: THREE.Mesh;
   private impactState = { active: false, time: 0, maxScale: 1 };
+  // Smash contact flash (additive sprite) and the optional hit-effects master switch
+  private smashFlash!: THREE.Sprite;
+  private smashFlashTime = -1;
+  private hitEffectsEnabled = true;
+  private shuttleTrailSmash = false;
 
   // Dynamic Net vertices for real-time ripple physics
   private netMesh!: THREE.Mesh;
@@ -229,6 +234,7 @@ export class ArenaScene {
     this.aimMarker = this.buildAimMarker();
     this.trajectoryLine = this.buildTrajectoryLine();
     this.impactRing = this.buildImpactRing();
+    this.smashFlash = this.buildSmashFlash();
     this.buildHawkEyeMarkers();
     this.buildFootworkTarget();
   }
@@ -1245,7 +1251,68 @@ export class ArenaScene {
     posAttr.needsUpdate = true;
   }
 
+  private buildSmashFlash(): THREE.Sprite {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.25, 'rgba(255,244,200,0.85)');
+    grad.addColorStop(0.6, 'rgba(255,190,80,0.25)');
+    grad.addColorStop(1, 'rgba(255,160,40,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c);
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.visible = false;
+    sprite.renderOrder = 5;
+    this.scene.add(sprite);
+    return sprite;
+  }
+
+  /** Master switch for racket-contact flashes, rings and the shuttle flight streak. */
+  public setHitEffectsEnabled(on: boolean): void {
+    this.hitEffectsEnabled = on;
+    if (!on) {
+      this.impactState.active = false;
+      this.impactRing.visible = false;
+      this.smashFlash.visible = false;
+      this.smashFlashTime = -1;
+      this.resetShuttleTrail();
+    }
+  }
+
+  public isShuttleTrailSmash(): boolean {
+    return this.shuttleTrailSmash;
+  }
+
+  public getHitEffectsEnabled(): boolean {
+    return this.hitEffectsEnabled;
+  }
+
+  /** Smashes leave a hotter, more opaque streak behind the shuttle for that flight. */
+  public setShuttleTrailSmash(isSmash: boolean): void {
+    this.shuttleTrailSmash = isSmash;
+    const mat = this.shuttleTrailLine.material as THREE.LineBasicMaterial;
+    mat.color.setHex(isSmash ? 0xfb923c : 0xfef08a);
+    mat.opacity = isSmash ? 0.95 : 0.72;
+  }
+
   public triggerImpactBurst(pos: THREE.Vector3, isSmash: boolean, lookAtCam: THREE.Camera): void {
+    if (!this.hitEffectsEnabled) return;
+    if (isSmash) {
+      this.smashFlash.position.copy(pos);
+      this.smashFlash.scale.setScalar(0.1);
+      this.smashFlash.visible = true;
+      this.smashFlashTime = 0;
+    }
     this.impactState = { active: true, time: 0, maxScale: isSmash ? 3.2 : 1.9 };
     this.impactRing.position.copy(pos);
     this.impactRing.lookAt(lookAtCam.position);
@@ -1346,6 +1413,20 @@ export class ArenaScene {
       this.footworkRingMesh.scale.set(pulse, pulse, 1);
     }
 
+    if (this.smashFlashTime >= 0) {
+      this.smashFlashTime += dt;
+      const u = this.smashFlashTime / 0.2;
+      if (u >= 1) {
+        this.smashFlash.visible = false;
+        this.smashFlashTime = -1;
+      } else {
+        // Snap open fast, fade out quickly
+        const grow = Math.min(1, u / 0.25);
+        this.smashFlash.scale.setScalar(0.15 + grow * 0.75);
+        (this.smashFlash.material as THREE.SpriteMaterial).opacity = (1 - u) * (1 - u);
+      }
+    }
+
     if (!this.impactState.active) return;
     this.impactState.time += dt;
     const norm = this.impactState.time / 0.22;
@@ -1398,7 +1479,7 @@ export class ArenaScene {
     haloMat.opacity = isServingHold ? 0.68 : shuttleSpeed > 18 ? 0.58 : 0.46;
 
     // Short luminous aerodynamic trail behind fast flying shuttle
-    if (shuttleSpeed > 5.0 && !isServingHold) {
+    if (this.hitEffectsEnabled && shuttleSpeed > 5.0 && !isServingHold) {
       this.shuttleTrailHistory.unshift(pos.clone());
       if (this.shuttleTrailHistory.length > 14) {
         this.shuttleTrailHistory.pop();

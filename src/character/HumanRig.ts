@@ -599,7 +599,14 @@ export class HumanRig {
     foot.quaternion.copy(shinWorldQuat.invert().multiply(desiredFootWorldQuat));
   }
 
+  /** Racket swing ribbon on/off (settings › hit effects). */
+  public trailEnabled = true;
+
   public updateTrail(dt: number, swingSpeedIntensity: number): void {
+    if (!this.trailEnabled) {
+      this.trailMesh.visible = false;
+      return;
+    }
     this.trailStrength = THREE.MathUtils.lerp(
       this.trailStrength,
       swingSpeedIntensity,

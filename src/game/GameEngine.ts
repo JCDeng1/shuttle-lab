@@ -423,6 +423,7 @@ export class GameEngine {
     this.arena.scene.add(this.aiRig.root, this.aiRig.trailMesh);
     this.arena.scene.add(this.partnerRig.root, this.partnerRig.trailMesh);
     this.arena.scene.add(this.aiPartnerRig.root, this.aiPartnerRig.trailMesh);
+    this.applyHitEffectsSetting();
 
     this.playerAnim = new CharacterAnimator(this.playerRig, {
       onFootstep: (intensity) => {
@@ -758,6 +759,7 @@ export class GameEngine {
     this.playerRig.applyAppearance(this.careerData.appearance ?? DEFAULT_APPEARANCE);
     this.arena.setArenaTheme(this.careerData.settings.arenaTheme ?? 'shuttle_lab_arena');
     this.arena.setLightingMode(this.careerData.settings.lightingMode ?? 'evening');
+    this.applyHitEffectsSetting();
     this.sound.setMasterVolume(this.careerData.settings.masterVolume ?? 0.85);
     this.sound.setSfxVolume(this.careerData.settings.sfxVolume ?? 0.90);
     this.sound.setCrowdVolume(this.careerData.settings.crowdVolume ?? 0.70);
@@ -951,6 +953,22 @@ export class GameEngine {
     this.callbacks.onMatchIntro?.(null);
     this.arena.playLightsUp();
     this.beginServe();
+  }
+
+  public setHitEffectsEnabled(on: boolean): void {
+    this.careerData.settings.hitEffects = on;
+    this.applyHitEffectsSetting();
+    this.saveManager.save(this.careerData);
+  }
+
+  private applyHitEffectsSetting(): void {
+    const on = this.careerData.settings.hitEffects ?? true;
+    this.arena.setHitEffectsEnabled(on);
+    for (const rig of [this.playerRig, this.aiRig, this.partnerRig, this.aiPartnerRig]) {
+      if (!rig) continue;
+      rig.trailEnabled = on;
+      if (!on) rig.trailMesh.visible = false;
+    }
   }
 
   public setLightingMode(mode: ArenaLightingMode): void {
@@ -1885,6 +1903,7 @@ export class GameEngine {
         listenerZ: this.playerPos.z,
       });
       this.arena.triggerImpactBurst(resolved.contactPoint, isSmash, this.cameraRig.camera);
+      this.arena.setShuttleTrailSmash(isSmash);
       if (isSmash && hapticsOn) {
         this.cameraRig.addSmashShake(resolved.shotType === 'JUMP_SMASH' ? 0.095 : 0.055);
       }

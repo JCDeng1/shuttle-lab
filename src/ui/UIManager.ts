@@ -160,6 +160,7 @@ export class UIManager {
   private settingAssistBtnEl!: HTMLButtonElement;
   private settingAidBtnEl!: HTMLButtonElement;
   private settingHapticsBtnEl!: HTMLButtonElement;
+  private settingFxBtnEl!: HTMLButtonElement;
   private settingSoundBtnEl!: HTMLButtonElement;
   private settingMasterVolEl!: HTMLInputElement;
   private settingSfxVolEl!: HTMLInputElement;
@@ -660,6 +661,10 @@ export class UIManager {
               <button id="setting-mirror-btn" class="mini-btn">${this.engine.careerData.settings.leftHandMirror ? '開啟' : '關閉'}</button>
             </div>
             <div class="setting-row">
+              <span>✨ 擊球特效（拖尾・殺球閃光）</span>
+              <button id="setting-fx-btn" class="mini-btn">${(this.engine.careerData.settings.hitEffects ?? true) ? '開啟' : '關閉'}</button>
+            </div>
+            <div class="setting-row">
               <span>📳 震動回饋（擊球與得分）</span>
               <button id="setting-haptics-btn" class="mini-btn">${(this.engine.careerData.settings.hapticsEnabled ?? true) ? '開啟' : '關閉'}</button>
             </div>
@@ -929,6 +934,7 @@ export class UIManager {
     this.settingAssistBtnEl = this.root.querySelector('#setting-assist-btn')!;
     this.settingAidBtnEl = this.root.querySelector('#setting-aid-btn')!;
     this.settingHapticsBtnEl = this.root.querySelector('#setting-haptics-btn')!;
+    this.settingFxBtnEl = this.root.querySelector('#setting-fx-btn')!;
     this.settingSoundBtnEl = this.root.querySelector('#setting-sound-btn')!;
     this.settingMasterVolEl = this.root.querySelector('#setting-master-vol')!;
     this.settingSfxVolEl = this.root.querySelector('#setting-sfx-vol')!;
@@ -2270,6 +2276,11 @@ export class UIManager {
       this.syncSettingsUI();
     });
 
+    this.settingFxBtnEl.addEventListener('click', () => {
+      this.engine.setHitEffectsEnabled(!(this.engine.careerData.settings.hitEffects ?? true));
+      this.syncSettingsUI();
+    });
+
     this.settingHapticsBtnEl.addEventListener('click', () => {
       const next = !(this.engine.careerData.settings.hapticsEnabled ?? true);
       this.engine.careerData.settings.hapticsEnabled = next;
@@ -2524,6 +2535,9 @@ export class UIManager {
     this.settingAidBtnEl.textContent = this.engine.showLandingAid ? '開啟' : '關閉';
     this.settingAidBtnEl.classList.toggle('off', !this.engine.showLandingAid);
     const hapOn = this.engine.careerData.settings.hapticsEnabled ?? true;
+    const fxOn = this.engine.careerData.settings.hitEffects ?? true;
+    this.settingFxBtnEl.textContent = fxOn ? '開啟' : '關閉';
+    this.settingFxBtnEl.classList.toggle('off', !fxOn);
     this.settingHapticsBtnEl.textContent = hapOn ? '開啟' : '關閉';
     this.settingHapticsBtnEl.classList.toggle('off', !hapOn);
     this.settingSoundBtnEl.textContent = this.engine.sound.muted ? '靜音' : '開啟';

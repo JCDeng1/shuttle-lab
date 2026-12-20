@@ -1079,6 +1079,35 @@ export class SoundEngine {
     }
   }
 
+  /**
+   * A fast shuttle passing close to the listener: short feathery "fsst" sweeping down in pitch
+   * (approach -> recede). Louder for faster / closer passes.
+   */
+  public playShuttleFlyby(speedMs: number, closestM: number, worldX = 0): void {
+    if (this.muted || !this.ctx || !this.noiseBuffer || !this.hitsBus || this.ctx.state === 'suspended') return;
+    const now = this.ctx.currentTime;
+    const loud = Math.min(1, Math.max(0, (speedMs - 8) / 16)) * Math.min(1, 1.1 / Math.max(0.4, closestM));
+    if (loud < 0.05) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.crispNoiseBuffer ?? this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.setValueAtTime(2.2, now);
+    bp.frequency.setValueAtTime(4200, now);
+    bp.frequency.exponentialRampToValueAtTime(1500, now + 0.2);
+    const g = this.ctx.createGain();
+    const peak = 0.22 * loud;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(peak, now + 0.07);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    src.connect(bp);
+    bp.connect(g);
+    const routed = this.connectRouted(g, this.hitsBus, worldX, false, Math.max(1.2, closestM));
+    this.trackNodes(src, [bp, g, ...routed]);
+    src.start(now);
+    src.stop(now + 0.26);
+  }
+
   public playFloorHit(worldX = 0, speed = 4): void {
     if (this.muted || !this.ctx || !this.hitsBus || this.ctx.state === 'suspended') return;
     const now = this.ctx.currentTime;

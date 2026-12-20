@@ -2722,6 +2722,31 @@ export class GameEngine {
     }
   }
 
+  // ---- shuttle fly-by whoosh past the player ----
+  private flyby = { shotId: -1, prevDist: Infinity, minDist: Infinity, done: false };
+
+  private updateShuttleFlyby(): void {
+    if (this.phase !== 'RALLY' || !this.shuttle.active || this.shuttle.lastHitter !== 'ai') return;
+    const f = this.flyby;
+    if (f.shotId !== this.shotCounter) {
+      f.shotId = this.shotCounter;
+      f.prevDist = Infinity;
+      f.minDist = Infinity;
+      f.done = false;
+    }
+    if (f.done) return;
+    const p = this.shuttle.pos;
+    const d = Math.hypot(p.x - this.playerPos.x, p.y - 1.45, p.z - this.playerPos.z);
+    f.minDist = Math.min(f.minDist, d);
+    // just passed the closest point
+    if (d > f.prevDist + 0.01 && f.minDist < 2.0) {
+      f.done = true;
+      const speed = this.shuttle.vel.length();
+      if (speed > 9) this.sound.playShuttleFlyby(speed, f.minDist, p.x);
+    }
+    f.prevDist = d;
+  }
+
   // ---- walking back to the service courts between points (singles) ----
   private walkBack: { player: THREE.Vector3; ai: THREE.Vector3; elapsed: number } | null = null;
   private static readonly WALK_REACT_SEC = 0.8;
@@ -3732,6 +3757,8 @@ export class GameEngine {
         this.beginServe();
       }
     }
+
+    this.updateShuttleFlyby();
 
     // Sync Rig transforms & Biomechanical Animators
     this.playerRig.root.position.copy(this.playerPos);

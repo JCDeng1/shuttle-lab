@@ -842,7 +842,8 @@ export class RealisticAthlete {
       this.staleFrames++;
     }
     const fresh = this.rig.drive.stamp > 0 && this.staleFrames < 4;
-    if (this.mocap && this.mocapEnabled && fresh && this.racketGrip) {
+    // First person keeps the gameplay arm placement (tuned to stay clear of the camera).
+    if (this.mocap && this.mocapEnabled && fresh && this.racketGrip && !this.firstPerson) {
       this.syncMocap(dt);
       return;
     }

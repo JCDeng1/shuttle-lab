@@ -1587,7 +1587,7 @@ export class GameEngine {
     };
     const serverPos = getActiveServerPos();
     const facingSign = this.match.server === 'player' ? -1 : 1;
-    const sideOffset = this.match.server === 'player' ? 0.36 : -0.36;
+    const sideOffset = this.match.server === 'player' ? 0.14 : -0.14;
     this.arena.resetShuttleTrail();
     this.shuttle.holdAt(
       new THREE.Vector3(serverPos.x + sideOffset, 1.18, serverPos.z + facingSign * 0.48),
@@ -2722,6 +2722,24 @@ export class GameEngine {
     }
   }
 
+  /** The serving athlete's free hand holds the shuttle (realistic bodies). */
+  private updateServeHold(): void {
+    const serving = this.phase === 'SERVING' && !this.shuttle.active;
+    let serverRig: HumanRig | null = null;
+    if (serving) {
+      if (this.match.discipline === 'doubles') {
+        const sid = this.match.doublesRotation.serverId;
+        serverRig = sid === 'p1' ? this.playerRig : sid === 'p2' ? this.partnerRig : sid === 'a1' ? this.aiRig : this.aiPartnerRig;
+      } else {
+        serverRig = this.match.server === 'player' ? this.playerRig : this.aiRig;
+      }
+    }
+    for (const rig of [this.playerRig, this.aiRig, this.partnerRig, this.aiPartnerRig]) {
+      const body = rig?.getRealisticBody();
+      if (body) body.serveHoldWorld = rig === serverRig ? this.shuttle.pos : null;
+    }
+  }
+
   // ---- shuttle fly-by whoosh past the player ----
   private flyby = { shotId: -1, prevDist: Infinity, minDist: Infinity, done: false };
 
@@ -3584,8 +3602,8 @@ export class GameEngine {
       const sPos =
         sid === 'p1' ? this.playerPos : sid === 'p2' ? this.partnerPos : sid === 'a1' ? this.aiPos : this.aiPartnerPos;
       const facingSign = this.match.server === 'player' ? -1 : 1;
-      const sideOffset = this.match.server === 'player' ? 0.36 : -0.36;
-      this.shuttle.holdAt(new THREE.Vector3(sPos.x + sideOffset, 1.18, sPos.z + facingSign * 0.48), facingSign);
+      const sideOffset = this.match.server === 'player' ? 0.14 : -0.14;
+      this.shuttle.holdAt(new THREE.Vector3(sPos.x + sideOffset, 1.05, sPos.z + facingSign * 0.38), facingSign);
 
       if (this.match.server === 'player') {
         if (sid === 'p2') {
@@ -3610,9 +3628,9 @@ export class GameEngine {
     } else {
       const serverPos = this.match.server === 'player' ? this.playerPos : this.aiPos;
       const facingSign = this.match.server === 'player' ? -1 : 1;
-      const sideOffset = this.match.server === 'player' ? 0.36 : -0.36;
+      const sideOffset = this.match.server === 'player' ? 0.14 : -0.14;
       this.shuttle.holdAt(
-        new THREE.Vector3(serverPos.x + sideOffset, 1.18, serverPos.z + facingSign * 0.48),
+        new THREE.Vector3(serverPos.x + sideOffset, 1.05, serverPos.z + facingSign * 0.38),
         facingSign
       );
 
@@ -3761,6 +3779,7 @@ export class GameEngine {
     }
 
     this.updateShuttleFlyby();
+    this.updateServeHold();
 
     // Sync Rig transforms & Biomechanical Animators
     this.playerRig.root.position.copy(this.playerPos);

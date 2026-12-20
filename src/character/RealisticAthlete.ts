@@ -742,12 +742,28 @@ export class RealisticAthlete {
         const sway = Math.sin(performance.now() * 0.0021) * 0.012;
         // racket hand a little below chest height, in front of the body and slightly to the racket side
         const readyHand = chest.clone().add(new THREE.Vector3(0.3, -0.36 + sway, -0.32));
+        // serving: racket held low beside the hip, cocked back, ready to swing through
+        if (this.serveW > 0.02) readyHand.lerp(chest.clone().add(new THREE.Vector3(0.36, -0.72, 0.02)), this.serveW);
         const mocapHand = this.mhRootPos(c.end, new THREE.Vector3());
         const want = mocapHand.lerp(readyHand, readyW);
         const pole = chest.clone().add(new THREE.Vector3(0.6, -0.7, 0.15));
         const endQ = (worldQs.get(c.end) ?? this.mhRootQuat(c.end, new THREE.Quaternion())).clone().slerp(this.readyHandQ, readyW);
         this.solveTwoBone(c, want, pole, endQ);
         worldQs.set(c.end, endQ);
+      }
+    }
+
+    // Serving: the free hand holds the shuttle by the feathers in front of the body.
+    this.serveW += ((this.serveHoldWorld && layer.strokeWeight < 0.5 ? 1 : 0) - this.serveW) * (1 - Math.exp(-8 * dt));
+    if (this.serveW > 0.02 && this.serveHoldWorld) {
+      const c = this.chains.find((ch) => ch.upper.name === 'upperarm_l');
+      if (c) {
+        const hold = this.rig.root.worldToLocal(this.serveHoldWorld.clone()).add(new THREE.Vector3(0, 0.07, 0));
+        const mocapHand = this.mhRootPos(c.end, new THREE.Vector3());
+        const want = mocapHand.lerp(hold, this.serveW);
+        const shoulder = this.mhRootPos(c.upper, new THREE.Vector3());
+        const pole = shoulder.add(new THREE.Vector3(-0.35, -0.55, 0.25));
+        this.solveTwoBone(c, want, pole, null);
       }
     }
 
@@ -765,6 +781,9 @@ export class RealisticAthlete {
     this.attachRacketToHand();
   }
 
+  /** world position of the held shuttle while this athlete is serving (set by the game), else null */
+  public serveHoldWorld: THREE.Vector3 | null = null;
+  private serveW = 0;
   private headLookW = 0;
   private restHeadRootQ: THREE.Quaternion | null = null;
   private headFwdLocal: THREE.Vector3 | null = null;

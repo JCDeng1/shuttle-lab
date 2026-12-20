@@ -4,6 +4,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { HumanRig } from './HumanRig';
 import { assetUrl } from '../assets/assetUrl';
+import { MocapLayer, type MocapBundle } from './MocapLayer';
 import type { HairStyle } from './AthleticMeshBuilder';
 import type { BodyTypeId } from '../game/CareerSystem';
 
@@ -378,6 +379,8 @@ export class RealisticAthlete {
   private readonly hairMeshes = new Map<string, THREE.SkinnedMesh>();
   private readonly morphMeshes: THREE.SkinnedMesh[] = [];
   private readonly bones = new Map<string, THREE.Bone>();
+  /** glTF rest transform of every bone (captured before any posing) */
+  private readonly restPose = new Map<THREE.Bone, [THREE.Vector3, THREE.Quaternion]>();
   private readonly mapped: MappedBone[] = [];
   private readonly bodyMat: THREE.MeshStandardMaterial;
   private readonly suitMat: THREE.MeshStandardMaterial;
@@ -414,7 +417,10 @@ export class RealisticAthlete {
     this.object.add(scene);
 
     scene.traverse((o) => {
-      if ((o as THREE.Bone).isBone) this.bones.set(o.name, o as THREE.Bone);
+      if ((o as THREE.Bone).isBone) {
+        this.bones.set(o.name, o as THREE.Bone);
+        this.restPose.set(o as THREE.Bone, [o.position.clone(), o.quaternion.clone()]);
+      }
     });
 
     this.bodyMat = new THREE.MeshStandardMaterial({ roughness: 0.56, metalness: 0, color: 0xffffff });
@@ -602,8 +608,249 @@ export class RealisticAthlete {
   }
 
   /** Copy the HumanRig pose onto the realistic skeleton. Call once per rendered frame. */
+  // ------------------------------------------------------------------ motion capture
+  private mocap: MocapLayer | null = null;
+  private mocapMap: Array<{ bone: THREE.Bone; mix: string; mixBindInvRs: THREE.Quaternion; mhBindAligned: THREE.Quaternion }> = [];
+  private mocapPelvisBindY = 0;
+  private lastSyncMs = 0;
+  private lastDriveStamp = 0;
+  private staleFrames = 99;
+  private racketGrip: THREE.Matrix4 | null = null;
+  /** racket-hand orientation (rig-root space) with the racket head up, learned from the ready pose */
+  private readyHandQ: THREE.Quaternion | null = null;
+  private readonly racketBaseQuat = new THREE.Quaternion();
+  public mocapEnabled = true;
+
+  /** realistic bone <- Mixamo bone (and the child used to align bind directions) */
+  private static readonly MIXAMO_MAP: Array<[string, string, string?, string?]> = [
+    ['pelvis', 'Hips', 'spine_01', 'Spine'],
+    ['spine_01', 'Spine', 'spine_02', 'Spine1'],
+    ['spine_02', 'Spine1', 'spine_03', 'Spine2'],
+    ['spine_03', 'Spine2', 'neck_01', 'Neck'],
+    ['neck_01', 'Neck', 'head', 'Head'],
+    ['head', 'Head'],
+    ['clavicle_r', 'RightShoulder', 'upperarm_r', 'RightArm'],
+    ['upperarm_r', 'RightArm', 'lowerarm_r', 'RightForeArm'],
+    ['lowerarm_r', 'RightForeArm', 'hand_r', 'RightHand'],
+    ['hand_r', 'RightHand', 'middle_01_r', 'RightHandMiddle1'],
+    ['clavicle_l', 'LeftShoulder', 'upperarm_l', 'LeftArm'],
+    ['upperarm_l', 'LeftArm', 'lowerarm_l', 'LeftForeArm'],
+    ['lowerarm_l', 'LeftForeArm', 'hand_l', 'LeftHand'],
+    ['hand_l', 'LeftHand', 'middle_01_l', 'LeftHandMiddle1'],
+    ['thigh_r', 'RightUpLeg', 'calf_r', 'RightLeg'],
+    ['calf_r', 'RightLeg', 'foot_r', 'RightFoot'],
+    ['foot_r', 'RightFoot', 'ball_r', 'RightToeBase'],
+    ['thigh_l', 'LeftUpLeg', 'calf_l', 'LeftLeg'],
+    ['calf_l', 'LeftLeg', 'foot_l', 'LeftFoot'],
+    ['foot_l', 'LeftFoot', 'ball_l', 'LeftToeBase'],
+  ];
+
+  /** Drive this body from motion-capture clips (falls back to pose copying when the gameplay state is stale). */
+  public attachMocap(bundle: MocapBundle): void {
+    const layer = new MocapLayer(bundle);
+    // Bind alignment, all in the HumanRig root space (Mixamo model space rotated like our wrapper).
+    const wrapQ = this.object.quaternion;
+    const saved = new Map<THREE.Bone, [THREE.Vector3, THREE.Quaternion]>();
+    this.bones.forEach((b) => saved.set(b, [b.position.clone(), b.quaternion.clone()]));
+    // realistic bind pose = the glTF rest pose
+    this.restPose.forEach(([p, q], b) => {
+      b.position.copy(p);
+      b.quaternion.copy(q);
+    });
+    const mixRs = (name: string) => wrapQ.clone().multiply(layer.bindQuat(name));
+    const mixPosRs = (name: string) => layer.bindPos(name).applyQuaternion(wrapQ);
+    const map: typeof this.mocapMap = [];
+    for (const [mh, mix, mhTip, mixTip] of RealisticAthlete.MIXAMO_MAP) {
+      const bone = this.bones.get(mh);
+      if (!bone || !layer.bone(mix)) continue;
+      const mhBind = this.mhRootQuat(bone, new THREE.Quaternion());
+      const align = new THREE.Quaternion();
+      if (mhTip && mixTip && this.bones.get(mhTip) && layer.bone(mixTip)) {
+        const mhDir = this.mhRootPos(this.bones.get(mhTip)!, new THREE.Vector3()).sub(this.mhRootPos(bone, new THREE.Vector3())).normalize();
+        const mixDir = mixPosRs(mixTip).sub(mixPosRs(mix)).normalize();
+        align.setFromUnitVectors(mhDir, mixDir);
+      }
+      map.push({ bone, mix, mixBindInvRs: mixRs(mix).invert(), mhBindAligned: align.multiply(mhBind) });
+    }
+    this.mocapPelvisBindY = this.mhRootPos(this.bones.get('pelvis')!, new THREE.Vector3()).y;
+    // restore the live pose
+    saved.forEach(([p, q], b) => {
+      b.position.copy(p);
+      b.quaternion.copy(q);
+    });
+    this.mocapMap = map;
+    this.mocap = layer;
+  }
+
+  public hasMocap(): boolean {
+    return this.mocap !== null;
+  }
+
+  private syncMocap(dt: number): void {
+    const layer = this.mocap!;
+    layer.update(dt, this.rig.drive);
+    const wrapQ = this.object.quaternion;
+    const worldQs = new Map<THREE.Object3D, THREE.Quaternion>();
+    const q = new THREE.Quaternion();
+    for (const m of this.mocapMap) {
+      layer.worldQuat(m.mix, q);
+      const target = wrapQ.clone().multiply(q).multiply(m.mixBindInvRs).multiply(m.mhBindAligned);
+      const p = m.bone.parent!;
+      const pq = worldQs.get(p) ?? this.mhRootQuat(p, new THREE.Quaternion());
+      m.bone.quaternion.copy(pq.clone().invert().multiply(target));
+      worldQs.set(m.bone, target);
+    }
+    // pelvis height follows the clip (scaled to this body); horizontal stays on the gameplay root
+    const hipsY = layer.worldPos('Hips', new THREE.Vector3()).y;
+    const pelvis = this.bones.get('pelvis')!;
+    pelvis.position.set(this.mhPelvisBindPos.x, this.mhPelvisBindPos.y, this.mhPelvisBindPos.z);
+    const ratio = hipsY / Math.max(0.01, layer.hipsBindY);
+    // vertical offset in rig-root space, converted into the pelvis' parent space
+    const dyRs = (ratio - 1) * this.mocapPelvisBindY;
+    const up = new THREE.Vector3(0, dyRs, 0).applyQuaternion(this.baseQuat.clone().invert()).divideScalar(this.scale);
+    pelvis.position.add(up);
+
+    // Badminton ready position: between strokes keep the racket up in front of the chest
+    // (mocap stances are generic athletic poses with the hands low).
+    const readyW = (1 - layer.strokeWeight) * 0.92;
+    if (readyW > 0.02 && this.readyHandQ) {
+      const c = this.chains.find((ch) => ch.upper.name === 'upperarm_r');
+      if (c) {
+        const chest = this.mhRootPos(this.bones.get('neck_01')!, new THREE.Vector3());
+        const sway = Math.sin(performance.now() * 0.0021) * 0.012;
+        // racket hand a little below chest height, in front of the body and slightly to the racket side
+        const readyHand = chest.clone().add(new THREE.Vector3(0.3, -0.36 + sway, -0.32));
+        const mocapHand = this.mhRootPos(c.end, new THREE.Vector3());
+        const want = mocapHand.lerp(readyHand, readyW);
+        const pole = chest.clone().add(new THREE.Vector3(0.6, -0.7, 0.15));
+        const endQ = (worldQs.get(c.end) ?? this.mhRootQuat(c.end, new THREE.Quaternion())).clone().slerp(this.readyHandQ, readyW);
+        this.solveTwoBone(c, want, pole, endQ);
+        worldQs.set(c.end, endQ);
+      }
+    }
+
+    // Pull the racket hand onto the real contact point around impact (gameplay wrist is IK-solved there).
+    if (layer.contactBlend > 0.02) {
+      const c = this.chains.find((ch) => ch.upper.name === 'upperarm_r');
+      if (c) {
+        const mocapHand = this.mhRootPos(c.end, new THREE.Vector3());
+        const gameWrist = rigRootSpacePos(this.rig.wristR, this.rig.root, new THREE.Vector3());
+        const want = mocapHand.lerp(gameWrist, Math.min(1, layer.contactBlend * 1.15));
+        const elbow = this.mhRootPos(c.lower, new THREE.Vector3());
+        this.solveTwoBone(c, want, elbow, worldQs.get(c.end) ?? null);
+      }
+    }
+    this.attachRacketToHand();
+  }
+
+  /** two-bone IK toward `target`, bending toward `poleRootPos`, then restoring the end bone's world rotation */
+  private solveTwoBone(
+    c: { upper: THREE.Bone; lower: THREE.Bone; end: THREE.Bone; l1: number; l2: number },
+    target: THREE.Vector3,
+    poleRootPos: THREE.Vector3,
+    endWorld: THREE.Quaternion | null,
+  ): void {
+    const base = this.mhRootPos(c.upper, new THREE.Vector3());
+    const toT = target.clone().sub(base);
+    let d = toT.length();
+    d = Math.min(Math.max(d, Math.abs(c.l1 - c.l2) + 1e-4), c.l1 + c.l2 - 1e-4);
+    const dir = toT.normalize();
+    const a = (c.l1 * c.l1 - c.l2 * c.l2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, c.l1 * c.l1 - a * a));
+    const poleDir = poleRootPos.clone().sub(base);
+    poleDir.sub(dir.clone().multiplyScalar(poleDir.dot(dir)));
+    if (poleDir.lengthSq() < 1e-8) poleDir.set(0, -1, 0);
+    poleDir.normalize();
+    const mid = base.clone().addScaledVector(dir, a).addScaledVector(poleDir, h);
+    const end = base.clone().addScaledVector(dir, d);
+    this.aimBone(c.upper, c.lower, mid);
+    this.aimBone(c.lower, c.end, end);
+    if (endWorld) {
+      const pw = this.mhRootQuat(c.end.parent!, new THREE.Quaternion());
+      c.end.quaternion.copy(pw.invert().multiply(endWorld));
+    }
+  }
+
+  /** Racket follows the realistic right hand (grip learned from the pose-copy mode). */
+  private attachRacketToHand(): void {
+    if (!this.racketGrip) return;
+    const pivot = this.rig.racketPivot;
+    const hand = this.bones.get('hand_r')!;
+    const handM = new THREE.Matrix4().compose(
+      this.mhRootPos(hand, new THREE.Vector3()),
+      this.mhRootQuat(hand, new THREE.Quaternion()),
+      new THREE.Vector3(1, 1, 1),
+    );
+    const want = handM.multiply(this.racketGrip); // racket pivot in rig-root space
+    const wrist = this.rig.wristR;
+    const wristM = new THREE.Matrix4().compose(
+      rigRootSpacePos(wrist, this.rig.root, new THREE.Vector3()),
+      rigRootSpaceQuat(wrist, this.rig.root, new THREE.Quaternion()),
+      new THREE.Vector3(1, 1, 1),
+    );
+    const local = wristM.invert().multiply(want);
+    local.decompose(pivot.position, pivot.quaternion, new THREE.Vector3());
+  }
+
+  /** Remember how the racket sits in the realistic hand (measured in pose-copy mode). */
+  private learnRacketGrip(): void {
+    const pivot = this.rig.racketPivot;
+    const hand = this.bones.get('hand_r')!;
+    const handM = new THREE.Matrix4().compose(
+      this.mhRootPos(hand, new THREE.Vector3()),
+      this.mhRootQuat(hand, new THREE.Quaternion()),
+      new THREE.Vector3(1, 1, 1),
+    );
+    const pivotM = new THREE.Matrix4().compose(
+      rigRootSpacePos(pivot, this.rig.root, new THREE.Vector3()),
+      rigRootSpaceQuat(pivot, this.rig.root, new THREE.Quaternion()),
+      new THREE.Vector3(1, 1, 1),
+    );
+    this.racketGrip = handM.invert().multiply(pivotM);
+    // Racket long axis and string-face normal, expressed in the hand bone's frame.
+    const pivotQ = rigRootSpaceQuat(pivot, this.rig.root, new THREE.Quaternion());
+    const pivotP = rigRootSpacePos(pivot, this.rig.root, new THREE.Vector3());
+    const headP = rigRootSpacePos(this.rig.racketHeadCenter, this.rig.root, new THREE.Vector3());
+    const handQ = this.mhRootQuat(hand, new THREE.Quaternion());
+    const handInv = handQ.clone().invert();
+    const axisRs = headP.sub(pivotP).normalize();
+    const faceRs = new THREE.Vector3(1, 0, 0).applyQuaternion(pivotQ);
+    faceRs.sub(axisRs.clone().multiplyScalar(faceRs.dot(axisRs))).normalize();
+    const a = axisRs.applyQuaternion(handInv);
+    const n = faceRs.applyQuaternion(handInv);
+    // Wanted in the ready position: head up and a touch forward / to the racket side, face toward the net.
+    const wantAxis = new THREE.Vector3(0.3, 1, -0.28).normalize();
+    const wantFace = new THREE.Vector3(0, 0, -1);
+    wantFace.sub(wantAxis.clone().multiplyScalar(wantFace.dot(wantAxis))).normalize();
+    const basis = (x: THREE.Vector3, y: THREE.Vector3) => new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y));
+    const mLocal = basis(a, n);
+    const mWant = basis(wantAxis, wantFace);
+    this.readyHandQ = new THREE.Quaternion().setFromRotationMatrix(mWant.multiply(mLocal.transpose()));
+    this.racketBaseQuat.copy(pivot.quaternion);
+  }
+
   public sync(): void {
     if (!this.object.visible || !this.object.parent) return;
+    const now = performance.now();
+    const dt = this.lastSyncMs ? Math.min(0.1, Math.max(0, (now - this.lastSyncMs) / 1000)) : 1 / 60;
+    this.lastSyncMs = now;
+    // Fresh = the gameplay animator updated since the last few rendered frames (replays pose bones directly).
+    if (this.rig.drive.stamp !== this.lastDriveStamp) {
+      this.lastDriveStamp = this.rig.drive.stamp;
+      this.staleFrames = 0;
+    } else {
+      this.staleFrames++;
+    }
+    const fresh = this.rig.drive.stamp > 0 && this.staleFrames < 4;
+    if (this.mocap && this.mocapEnabled && fresh && this.racketGrip) {
+      this.syncMocap(dt);
+      return;
+    }
+    this.syncFromRig();
+    if (!this.racketGrip && this.racketBasePos) this.learnRacketGrip();
+  }
+
+  private syncFromRig(): void {
     const rigRoot = this.rig.root;
     const rootQ = new THREE.Quaternion();
     const worldQs = new Map<THREE.Object3D, THREE.Quaternion>();
@@ -642,6 +889,7 @@ export class RealisticAthlete {
     const pivot = this.rig.racketPivot;
     if (!this.racketBasePos) this.racketBasePos = pivot.position.clone();
     pivot.position.copy(this.racketBasePos);
+    if (this.racketGrip) pivot.quaternion.copy(this.racketBaseQuat);
     const fist = new THREE.Vector3();
     let n = 0;
     for (const f of FINGERS) {

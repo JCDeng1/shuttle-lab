@@ -1,4 +1,5 @@
 import { loadRealisticAthleteAssets } from '../character/RealisticAthlete';
+import { loadMocapClips } from '../character/MocapLayer';
 import { resolveOnlineServerUrl } from '../network/OnlineProtocol';
 import * as THREE from 'three';
 import { COURT, MatchDiscipline, SHOT_LABELS_ZH, ShotType } from '../constants/court';
@@ -975,6 +976,10 @@ export class GameEngine {
       .then((bundle) => {
         for (const r of rigs()) r.attachRealisticBody(bundle);
         this.realisticBodiesReady = true;
+        return loadMocapClips().then((clips) => {
+          for (const r of rigs()) r.getRealisticBody()?.attachMocap(clips);
+          this.mocapReady = true;
+        });
       })
       .catch((err) => {
         console.warn('[ShuttleLab] realistic athlete failed to load, keeping procedural figures', err);
@@ -982,6 +987,7 @@ export class GameEngine {
   }
 
   public realisticBodiesReady = false;
+  public mocapReady = false;
 
   private applyHitEffectsSetting(): void {
     const on = this.careerData.settings.hitEffects ?? true;

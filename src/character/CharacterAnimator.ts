@@ -296,6 +296,23 @@ export class CharacterAnimator {
 
     this.applyPoseToRig(this.currentPose, dt);
     this.applyContactIK(dt);
+
+    // Publish what the athlete is doing so a realistic body can pick matching motion-capture clips.
+    const drive = this.rig.drive;
+    drive.stamp = performance.now();
+    drive.action = this.activeAction;
+    drive.normT = this.activeAction ? this.actionTime / Math.max(0.01, this.actionDuration) : 0;
+    drive.impactT = this.activeAction ? ACTION_CLIP_MAP[this.activeAction].impactT ?? 0.5 : 0.5;
+    drive.duration = this.actionDuration;
+    drive.localVel.copy(localVel);
+    drive.anticipation = this.anticipationType;
+    drive.anticipationWeight = this.anticipationWeight;
+    if (this.contactTargetWorld) {
+      drive.contactLocal = drive.contactLocal ?? new THREE.Vector3();
+      this.rig.root.worldToLocal(drive.contactLocal.copy(this.contactTargetWorld));
+    } else {
+      drive.contactLocal = null;
+    }
   }
 
   private applyPoseToRig(pose: BiomechPose, dt: number): void {

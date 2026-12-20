@@ -13,6 +13,21 @@ import {
   buildTorsoSkinnedMesh,
   createJerseyTexture,
 } from './AthleticMeshBuilder';
+import type { ActionAnimName, AnticipationType } from './BiomechPoses';
+export interface RigDriveState {
+  /** performance.now() of the last animator update (stale = replay / scripted pose) */
+  stamp: number;
+  action: ActionAnimName | null;
+  normT: number;
+  impactT: number;
+  duration: number;
+  /** velocity in the rig's local frame (x right, -z forward) */
+  localVel: THREE.Vector3;
+  anticipation: AnticipationType;
+  anticipationWeight: number;
+  /** stroke contact point in the rig's local frame */
+  contactLocal: THREE.Vector3 | null;
+}
 import { RealisticAthlete, type RealisticAssetBundle, type RealisticKit, type RealisticLook } from './RealisticAthlete';
 
 export { PLAYER_PALETTE as PLAYER_THEME, AI_PALETTE as AI_THEME };
@@ -116,6 +131,18 @@ export class HumanRig {
   private currentBodyType: BodyTypeId = 'standard';
   private currentHairStyle: HairStyle;
   private currentHairHex: number;
+  /** Latest animation state published by CharacterAnimator (read by the realistic mocap layer). */
+  public readonly drive: RigDriveState = {
+    stamp: 0,
+    action: null,
+    normT: 0,
+    impactT: 0.5,
+    duration: 0.6,
+    localVel: new THREE.Vector3(),
+    anticipation: 'NONE',
+    anticipationWeight: 0,
+    contactLocal: null,
+  };
   // Realistic body (optional, attached once its assets have loaded)
   private realistic: RealisticAthlete | null = null;
   private readonly proceduralHidden: THREE.Object3D[] = [];

@@ -110,6 +110,10 @@ export class SoundEngine {
   private menuMusicSrc: AudioBufferSourceNode | null = null;
   private menuMusicGain: GainNode | null = null;
   private menuMusicStopTimer: number | null = null;
+  /** Recorded umpire score calls: one sprite file + offsets (public/audio/umpire_calls.*) */
+  private umpireSprite: AudioBuffer | null = null;
+  private umpireOffsets: Record<string, [number, number]> | null = null;
+  private umpireLoading = false;
   public synthBgmEnabled = false;
 
   constructor() {
@@ -207,6 +211,36 @@ export class SoundEngine {
       void this.loadManifestInBackground();
     }
     this.updateMenuMusic();
+    this.loadUmpireCalls();
+  }
+
+  private loadUmpireCalls(): void {
+    if (this.umpireLoading || !this.ctx || typeof fetch !== 'function') return;
+    this.umpireLoading = true;
+    const ctx = this.ctx;
+    void Promise.all([
+      fetch('./audio/umpire_calls.json').then((r) => (r.ok ? r.json() : Promise.reject(new Error('json')))),
+      fetch('./audio/umpire_calls.mp3')
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('mp3'))))
+        .then((b) => ctx.decodeAudioData(b)),
+    ])
+      .then(([offs, buf]) => {
+        this.umpireOffsets = offs as Record<string, [number, number]>;
+        this.umpireSprite = buf;
+      })
+      .catch(() => {
+        // keep the chime fallback
+      });
+  }
+
+  /** Words of a BWF-style score call: server's score first; "game point" between the two scores. */
+  public static umpireWords(server: number, receiver: number, isGamePoint: boolean, isMatchPoint: boolean, isGameOver: boolean): string[] {
+    if (isGameOver) return ['game'];
+    const flag = isMatchPoint ? 'matchpoint' : isGamePoint ? 'gamepoint' : null;
+    if (server === receiver && server <= 29) return flag ? [`tie${server}`, flag] : [`tie${server}`];
+    const s = `n${Math.min(30, server)}`;
+    const r = `n${Math.min(30, receiver)}`;
+    return flag ? [s, flag, r] : [s, r];
   }
 
   /** Menu / results music: plays while not in a match (needs a first tap to unlock audio). */
@@ -1274,10 +1308,34 @@ export class SoundEngine {
     playerScore: number,
     aiScore: number,
     isGamePoint: boolean,
-    isMatchOver: boolean
-  ): void {
-    if (this.muted || !this.ctx || !this.umpireBus || this.ctx.state === 'suspended') return;
+    isMatchOver: boolean,
+    opts: { serverIsPlayer?: boolean; isMatchPoint?: boolean } = {}
+  ): number {
+    if (this.muted || !this.ctx || !this.umpireBus || this.ctx.state === 'suspended') return 0;
     const now = this.ctx.currentTime;
+    // recorded voice: "Eleven, nine" / "Twenty, game point, nineteen" / "Fourteen all"
+    if (this.umpireSprite && this.umpireOffsets) {
+      const serverScore = opts.serverIsPlayer === false ? aiScore : playerScore;
+      const receiverScore = opts.serverIsPlayer === false ? playerScore : aiScore;
+      const words = SoundEngine.umpireWords(serverScore, receiverScore, isGamePoint, !!opts.isMatchPoint, isMatchOver);
+      let t = now + 0.35;
+      for (const w of words) {
+        const o = this.umpireOffsets[w];
+        if (!o) continue;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.umpireSprite;
+        const g = this.ctx.createGain();
+        g.gain.value = 0.6; // a court PA voice, a little behind the TV booth
+        src.connect(g);
+        g.connect(this.umpireBus);
+        this.trackNodes(src, [g]);
+        // 0.2 s of silence separates the words in the sprite: generous margins absorb the MP3
+        // encoder delay whether or not the browser trims it
+        src.start(t, Math.max(0, o[0] - 0.05), o[1] + 0.11);
+        t += o[1] + 0.02;
+      }
+      return t - now;
+    }
     const slot = isMatchOver ? 'umpire_match' : isGamePoint ? 'umpire_gamepoint' : 'umpire_point';
     const sample = this.pickVariant(slot);
     if (sample) {
@@ -1286,7 +1344,7 @@ export class SoundEngine {
       src.connect(this.umpireBus);
       this.trackNodes(src, []);
       src.start(now);
-      return;
+      return sample.duration;
     }
 
     const total = playerScore + aiScore;
@@ -1318,6 +1376,7 @@ export class SoundEngine {
       osc.start(t0);
       osc.stop(t0 + (isMatchOver ? 0.35 : 0.2));
     });
+    return 0.5;
   }
 
   /** Plays optional recorded score shout only (sawtooth synth fallback removed; replaced by CommentaryEngine). */

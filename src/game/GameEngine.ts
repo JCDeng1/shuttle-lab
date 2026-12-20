@@ -2338,11 +2338,12 @@ export class GameEngine {
       this.arena.triggerCrowdReaction(winner === 'player' ? 'cheer' : 'groan', excitement);
       this.triggerHaptic(winner === 'player' ? [18, 40, 28] : 20);
       this.sound.playPlayerShout(winner, isSmashWinner);
-      this.sound.playUmpireCall(
+      const umpireSec = this.sound.playUmpireCall(
         this.match.playerScore,
         this.match.aiScore,
         isGamePoint,
-        result.matchWon
+        result.matchWon,
+        { serverIsPlayer: this.match.server === 'player', isMatchPoint },
       );
       if (this.match.mode !== 'training') {
         const commEvent = this.commentary.pickEvent({
@@ -2360,7 +2361,9 @@ export class GameEngine {
           isMatchOver: result.matchWon,
         });
         // after the umpire's call and the first burst of crowd noise, like a TV commentator
-        if (this.commentary.shouldSpeak(commEvent)) this.commentary.scheduleCommentary(commEvent, 950);
+        if (this.commentary.shouldSpeak(commEvent)) {
+          this.commentary.scheduleCommentary(commEvent, Math.max(950, Math.round((umpireSec ?? 0) * 1000) + 250));
+        }
       }
       if (result.matchWon) {
         this.sound.setMatchBgmActive(false);

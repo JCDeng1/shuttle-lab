@@ -31,6 +31,58 @@ export function computeLongRallyFatigue(
   return { recoveryScale, extraErrorChance };
 }
 
+/**
+ * Enforces natural rally pacing so the AI never plays 5+ identical shots in a row
+ * and weaves front/back depth variations organically.
+ */
+export function enforceRallyPacing(
+  proposed: ShotIntent,
+  recentIntents: ShotIntent[],
+  recentDepths: Array<'front' | 'back'>,
+  ctx: {
+    isHigh: boolean;
+    distNet: number;
+    oppCrowdingNet: boolean;
+    oppFarBack: boolean;
+    defendingSmash?: boolean;
+    rallyHits?: number;
+  }
+): ShotIntent {
+  let intent = proposed;
+
+  // Hard cap: strictly < 5 consecutive identical shots
+  const tail4 = recentIntents.slice(-4);
+  if (tail4.length === 4 && tail4.every((t) => t === intent)) {
+    if (intent === 'clear') {
+      if (ctx.isHigh && ctx.distNet < 5.4) intent = 'attack';
+      else if (!ctx.oppCrowdingNet) intent = 'finesse';
+      else intent = 'drive';
+    } else if (intent === 'attack') {
+      intent = ctx.oppFarBack || !ctx.oppCrowdingNet ? 'finesse' : 'drive';
+    } else if (intent === 'finesse') {
+      intent = ctx.oppCrowdingNet || recentIntents.length % 2 === 0 ? 'clear' : 'drive';
+    } else {
+      if (ctx.isHigh && ctx.distNet < 5.0) intent = 'attack';
+      else if (ctx.oppFarBack) intent = 'finesse';
+      else intent = 'clear';
+    }
+    return intent;
+  }
+
+  // Natural front/back rhythm (respecting archetype identity & anti-smash defense!)
+  if (!ctx.defendingSmash && (ctx.rallyHits ?? 0) >= 4) {
+    const d3 = recentDepths.slice(-3);
+    if (d3.length === 3 && d3.every((d) => d === 'back') && intent === 'clear' && !ctx.oppCrowdingNet) {
+      return 'finesse';
+    }
+    if (d3.length === 3 && d3.every((d) => d === 'front') && intent === 'finesse') {
+      return ctx.oppCrowdingNet ? 'clear' : 'drive';
+    }
+  }
+
+  return intent;
+}
+
 export const DIFFICULTY_LABELS_ZH: Record<AIDifficulty, string> = {
   amateur: '業餘新手',
   club: '球館進階',
@@ -53,7 +105,7 @@ const DIFFICULTY_MODS: Record<AIDifficulty, DifficultyModifiers> = {
   },
   club: {
     reactionDelay: 0.12,
-    errorChance: 0.013,
+    errorChance: 0.017,
     cornerPrecision: 0.88,
     statScale: 0.96,
   },
@@ -87,6 +139,8 @@ export class BadmintonAI {
   private playerHistory: Array<{ shotType: ShotType; targetX: number; targetZ: number }> = [];
   // Rolling 20-shot player scouting memory (persists across rallies within a match)
   public readonly scout = new PlayerScout();
+  private recentAiIntents: ShotIntent[] = [];
+  private recentAiDepths: Array<'front' | 'back'> = [];
   private anticipatedBaseOffset = new THREE.Vector3(0, 0, 0);
 
   public resetToBase(): void {
@@ -97,6 +151,8 @@ export class BadmintonAI {
     this.currentIntercept = null;
     this.windupTriggeredForShot = false;
     this.playerHistory.length = 0;
+    this.recentAiIntents.length = 0;
+    this.recentAiDepths.length = 0;
     this.anticipatedBaseOffset.set(0, 0, 0);
   }
 
@@ -290,6 +346,7 @@ export class BadmintonAI {
       opponentPos,
       shuttlePos,
       stamina,
+      rallyHits = 0,
       clutchState = 'NORMAL',
     } = params;
     const mod = DIFFICULTY_MODS[this.difficulty];
@@ -430,6 +487,28 @@ export class BadmintonAI {
     } else if (clutchMode === 'balanced' && clutchState === 'MATCH_POINT' && isHigh && intent === 'clear' && Math.random() < 0.22) {
       intent = 'attack';
     }
+
+    // Enforce rally pacing variety (< 5 consecutive identical shots) & front/back rhythm
+    const pacedIntent = enforceRallyPacing(intent, this.recentAiIntents, this.recentAiDepths, {
+      isHigh,
+      distNet,
+      oppCrowdingNet,
+      oppFarBack,
+      defendingSmash: !isHigh && playerSpammingSmash,
+      rallyHits,
+    });
+    if (pacedIntent !== intent) {
+      intent = pacedIntent;
+      if (intent !== 'attack') jumpSmash = false;
+    }
+    this.recentAiIntents.push(intent);
+    if (this.recentAiIntents.length > 8) this.recentAiIntents.shift();
+    if (intent === 'finesse') {
+      this.recentAiDepths.push('front');
+    } else if (intent === 'clear' || intent === 'attack') {
+      this.recentAiDepths.push('back');
+    }
+    if (this.recentAiDepths.length > 8) this.recentAiDepths.shift();
 
     // Negative aimZ = deeper toward opponent baseline; positive = tight near net
     const aimZ =

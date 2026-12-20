@@ -13,6 +13,7 @@ import {
   buildTorsoSkinnedMesh,
   createJerseyTexture,
 } from './AthleticMeshBuilder';
+import { RealisticAthlete, type RealisticAssetBundle, type RealisticKit, type RealisticLook } from './RealisticAthlete';
 
 export { PLAYER_PALETTE as PLAYER_THEME, AI_PALETTE as AI_THEME };
 
@@ -83,7 +84,7 @@ export class HumanRig {
   public readonly hipOffsetY = 0.94;
   public readonly hipHalfWidth = 0.115;
 
-  private skeleton: THREE.Skeleton;
+  public readonly skeleton!: THREE.Skeleton;
 
   // Dynamic racket swing ribbon trail
   public readonly trailMesh: THREE.Mesh;
@@ -115,6 +116,10 @@ export class HumanRig {
   private currentBodyType: BodyTypeId = 'standard';
   private currentHairStyle: HairStyle;
   private currentHairHex: number;
+  // Realistic body (optional, attached once its assets have loaded)
+  private realistic: RealisticAthlete | null = null;
+  private readonly proceduralHidden: THREE.Object3D[] = [];
+  private lastAppearance: PlayerAppearance | null = null;
 
   constructor(palette: AthletePalette) {
     this.basePalette = { ...palette };
@@ -405,6 +410,63 @@ export class HumanRig {
     this.currentHairHex = palette.hairHex;
   }
 
+  private realisticLook(): RealisticLook {
+    const a = this.lastAppearance;
+    const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
+    return {
+      bodyType: a?.bodyType ?? 'standard',
+      hairStyle: a?.hairStyle ?? this.basePalette.hairStyle,
+      hairHex: a?.hairHex ?? hex(this.basePalette.hairHex),
+      skinHex: a?.skinHex ?? hex(this.basePalette.skinHex),
+    };
+  }
+
+  private realisticKit(): RealisticKit {
+    const p = this.basePalette;
+    return {
+      jerseyMain: this.lastAppearance?.jerseyHex ?? p.jerseyMain,
+      jerseyAccent: p.jerseyAccent,
+      jerseyStripe: p.jerseyStripe,
+      shortsColor: p.shortsColor,
+      playerNumber: p.playerNumber,
+      playerTag: p.playerTag,
+    };
+  }
+
+  /** Swap the procedural figure for the realistic body. Gameplay bones keep driving everything. */
+  public attachRealisticBody(bundle: RealisticAssetBundle): void {
+    if (this.realistic) return;
+    const realistic = new RealisticAthlete(bundle, this, this.realisticKit(), this.realisticLook());
+    const keep = new Set<THREE.Object3D>([this.shadowMesh]);
+    this.racketPivot.traverse((o) => keep.add(o));
+    this.root.traverse((o) => {
+      if (keep.has(o)) return;
+      if ((o as THREE.Mesh).isMesh && o.visible) {
+        o.visible = false;
+        this.proceduralHidden.push(o);
+      }
+    });
+    this.realistic = realistic;
+    this.root.add(realistic.object);
+    if (this.firstPersonActive) {
+      this.shadowMesh.visible = false;
+      realistic.setFirstPerson(true);
+    }
+  }
+
+  public hasRealisticBody(): boolean {
+    return this.realistic !== null;
+  }
+
+  public getRealisticBody(): RealisticAthlete | null {
+    return this.realistic;
+  }
+
+  /** Copy this frame's gameplay pose onto the realistic body (no-op without one). */
+  public syncRealisticBody(): void {
+    this.realistic?.sync();
+  }
+
   public getBodyType(): BodyTypeId {
     return this.currentBodyType;
   }
@@ -414,6 +476,16 @@ export class HumanRig {
   }
 
   public applyAppearance(appearance: PlayerAppearance): void {
+    this.lastAppearance = { ...appearance };
+    if (this.realistic) {
+      // Realistic body owns the look; procedural meshes stay hidden and are not rebuilt.
+      this.currentBodyType = appearance.bodyType ?? 'standard';
+      this.currentHairStyle = appearance.hairStyle ?? this.basePalette.hairStyle;
+      this.realistic.applyLook(this.realisticLook());
+      this.realistic.applyKit(this.realisticKit());
+      for (const m of this.racketFrameMats) m.color.set(appearance.racketHex);
+      return;
+    }
     // Body type / hair / skin first (rebuilds), then colours
     const bodyType = appearance.bodyType ?? 'standard';
     if (bodyType !== this.currentBodyType) this.buildBodyMeshes(bodyType);
@@ -447,6 +519,12 @@ export class HumanRig {
   public setFirstPersonMode(enabled: boolean): void {
     if (this.firstPersonActive === enabled) return;
     this.firstPersonActive = enabled;
+    if (this.realistic) {
+      this.shadowMesh.visible = !enabled;
+      this.realistic.setFirstPerson(enabled);
+      if (!enabled) this.resetArmBasePositions();
+      return;
+    }
     for (const obj of this.fpHiddenMeshes) {
       obj.visible = !enabled;
     }

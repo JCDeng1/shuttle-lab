@@ -1,0 +1,8 @@
+Shuttle Lab — realistic athlete model credits
+
+- Body, skin textures, eyes, eyebrows, eyelashes, hair (short02/short03/short04/ponytail01/afro01/bob01),
+  T-shirt + trousers base (male_casualsuit06, cut into jersey + shorts) and shoes (shoes05):
+  MakeHuman system assets — CC0 1.0 — https://static.makehumancommunity.org/
+  Assembled with MPFB2 (https://github.com/makehumancommunity/mpfb2), assets CC0.
+- Jersey graphics, numbers and the "SL" crest are drawn by Shuttle Lab at runtime (the original
+  MakeHuman shirt print is not used). All players and teams are fictional.

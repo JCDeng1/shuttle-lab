@@ -1,3 +1,4 @@
+import { loadRealisticAthleteAssets } from '../character/RealisticAthlete';
 import { resolveOnlineServerUrl } from '../network/OnlineProtocol';
 import * as THREE from 'three';
 import { COURT, MatchDiscipline, SHOT_LABELS_ZH, ShotType } from '../constants/court';
@@ -425,6 +426,7 @@ export class GameEngine {
     this.arena.scene.add(this.partnerRig.root, this.partnerRig.trailMesh);
     this.arena.scene.add(this.aiPartnerRig.root, this.aiPartnerRig.trailMesh);
     this.applyHitEffectsSetting();
+    this.setupRealisticBodies();
 
     this.playerAnim = new CharacterAnimator(this.playerRig, {
       onFootstep: (intensity) => {
@@ -961,6 +963,25 @@ export class GameEngine {
     this.applyHitEffectsSetting();
     this.saveManager.save(this.careerData);
   }
+
+  /** Load the realistic athlete model and swap it onto every rig (falls back to the procedural figure on failure). */
+  private setupRealisticBodies(): void {
+    const rigs = () => [this.playerRig, this.aiRig, this.partnerRig, this.aiPartnerRig];
+    this.arena.preRenderHooks.push(() => {
+      for (const r of rigs()) if (r.root.visible) r.syncRealisticBody();
+    });
+    if (typeof document === 'undefined') return;
+    loadRealisticAthleteAssets()
+      .then((bundle) => {
+        for (const r of rigs()) r.attachRealisticBody(bundle);
+        this.realisticBodiesReady = true;
+      })
+      .catch((err) => {
+        console.warn('[ShuttleLab] realistic athlete failed to load, keeping procedural figures', err);
+      });
+  }
+
+  public realisticBodiesReady = false;
 
   private applyHitEffectsSetting(): void {
     const on = this.careerData.settings.hitEffects ?? true;

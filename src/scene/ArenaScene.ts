@@ -1784,7 +1784,11 @@ export class ArenaScene {
     this.renderer.setSize(width, height);
   }
 
+  /** Callbacks run right before every render (e.g. copying gameplay poses onto realistic bodies). */
+  public readonly preRenderHooks: Array<() => void> = [];
+
   public render(camera: THREE.Camera): void {
+    for (const hook of this.preRenderHooks) hook();
     this.renderer.render(this.scene, camera);
   }
 }

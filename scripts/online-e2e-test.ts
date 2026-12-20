@@ -127,7 +127,9 @@ function killProcessTree(proc: ChildProcess): void {
     if (process.platform === 'win32') {
       execSync(`taskkill /PID ${proc.pid} /T /F`, { stdio: 'ignore' });
     } else {
-      proc.kill('SIGTERM');
+      // Spawned detached with a shell: signal the whole process group so the
+      // wrangler/workerd children exit too, not just the wrapper shell.
+      try { process.kill(-proc.pid, 'SIGTERM'); } catch { proc.kill('SIGTERM'); }
     }
   } catch {
     // Already exited
@@ -137,9 +139,11 @@ function killProcessTree(proc: ChildProcess): void {
 async function run(): Promise<void> {
   console.log('=== SHUTTLE LAB LOCAL ONLINE E2E TEST (11-PT MATCH) ===');
   const serverDir = path.resolve('server');
-  const srv = spawn('npx.cmd', ['wrangler', 'dev', '--port', String(PORT)], {
+  const isWin = process.platform === 'win32';
+  const srv = spawn(isWin ? 'npx.cmd' : 'npx', ['wrangler', 'dev', '--port', String(PORT)], {
     cwd: serverDir,
     shell: true,
+    detached: !isWin,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let serverStderr = '';
@@ -416,7 +420,10 @@ async function run(): Promise<void> {
   }
 }
 
-run().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+run().then(
+  () => process.exit(0),
+  (err) => {
+    console.error(err);
+    process.exit(1);
+  },
+);

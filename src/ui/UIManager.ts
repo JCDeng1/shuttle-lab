@@ -23,6 +23,14 @@ import {
   DEFAULT_OWNED_COSMETICS,
 } from '../game/CosmeticShop';
 import {
+  ACHIEVEMENTS,
+  ACHIEVEMENT_CATEGORY_LABELS,
+  AchievementCategory,
+  AchievementDef,
+  countUnlockedAchievements,
+  getAchievementIconSvg,
+} from '../game/AchievementSystem';
+import {
   formatShareCardSummary,
   renderShareCardCanvas,
 } from './ShareCardGenerator';
@@ -436,6 +444,37 @@ export class UIManager {
         </div>
       </div>
 
+      <!-- Round 16: Achievement Unlock Toast -->
+      <div id="achievement-toast" class="achievement-toast hidden">
+        <div id="ach-toast-icon" class="ach-toast-icon"></div>
+        <div class="ach-toast-text">
+          <div class="ach-toast-kicker">🏆 成就解鎖</div>
+          <div id="ach-toast-title" class="ach-toast-title"></div>
+        </div>
+      </div>
+
+      <!-- Round 16: Achievements Page Modal -->
+      <div id="achievements-modal" class="modal-backdrop interactive hidden" style="z-index:112;">
+        <div class="modal-card achievements-modal-card">
+          <div class="ach-modal-head">
+            <div>
+              <h2 style="margin:0;font-size:19px;">🏆 成就徽章</h2>
+              <div id="ach-summary-text" class="ach-summary-text">0 / 30 已解鎖</div>
+            </div>
+            <button id="btn-ach-close" class="seg-btn" style="padding:6px 12px;" type="button">✕</button>
+          </div>
+          <div class="ach-filter-row" id="ach-filter-row">
+            ${(['all', 'stroke', 'rally', 'match', 'career', 'modes'] as const)
+              .map(
+                (cat) =>
+                  `<button type="button" class="ach-filter-btn ${cat === 'all' ? 'active' : ''}" data-ach-cat="${cat}">${ACHIEVEMENT_CATEGORY_LABELS[cat]}</button>`
+              )
+              .join('')}
+          </div>
+          <div id="ach-grid" class="ach-grid"></div>
+        </div>
+      </div>
+
       <!-- Start Menu Modal over Live 3D Badminton Arena -->
       <div id="menu-modal" class="modal-backdrop interactive">
         <div class="modal-card menu-modal-card">
@@ -444,6 +483,7 @@ export class UIManager {
               <div class="brand-eyebrow">SHUTTLE LAB • 3D BADMINTON</div>
               <h1 class="modal-title">真實羽毛球競技場</h1>
             </div>
+            <button id="btn-open-achievements" class="ach-launch-btn" type="button">🏆 <span id="ach-btn-count">0/30</span></button>
           </div>
 
           <div class="menu-hub-nav">
@@ -1944,6 +1984,22 @@ export class UIManager {
       this.renderOnlinePanel();
       this.menuModalEl.classList.remove('hidden');
       this.engine.returnToMenu();
+    });
+
+    this.root.querySelector('#btn-open-achievements')?.addEventListener('click', () => {
+      this.openAchievementsModal();
+    });
+    this.root.querySelector('#btn-ach-close')?.addEventListener('click', () => {
+      this.root.querySelector('#achievements-modal')?.classList.add('hidden');
+    });
+    this.root.querySelectorAll('[data-ach-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.achFilter = (btn as HTMLElement).dataset.achCat as AchievementCategory | 'all';
+        this.root.querySelectorAll('[data-ach-cat]').forEach((b) =>
+          b.classList.toggle('active', b === btn)
+        );
+        this.renderAchievementsGrid();
+      });
     });
 
     this.root.querySelector('#btn-share-card')?.addEventListener('click', () => {
@@ -3491,6 +3547,83 @@ export class UIManager {
     const fpOn = this.engine.cameraRig.preset === 'first_person';
     this.settingFpBtnEl.textContent = fpOn ? '開啟' : '關閉';
     this.settingFpBtnEl.classList.toggle('off', !fpOn);
+  }
+
+  private achFilter: AchievementCategory | 'all' = 'all';
+  private achToastQueue: AchievementDef[] = [];
+  private achToastShowing = false;
+  private achToastTimer: number | null = null;
+
+  public refreshAchievementCounter(): void {
+    const el = this.root.querySelector('#ach-btn-count');
+    if (el) el.textContent = `${countUnlockedAchievements(this.engine.achievements)}/${ACHIEVEMENTS.length}`;
+  }
+
+  public enqueueAchievementToast(ach: AchievementDef): void {
+    this.refreshAchievementCounter();
+    this.achToastQueue.push(ach);
+    if (!this.achToastShowing) this.showNextAchievementToast();
+  }
+
+  private showNextAchievementToast(): void {
+    const next = this.achToastQueue.shift();
+    const toast = this.root.querySelector('#achievement-toast') as HTMLElement | null;
+    if (!next || !toast) {
+      this.achToastShowing = false;
+      return;
+    }
+    this.achToastShowing = true;
+    const iconEl = this.root.querySelector('#ach-toast-icon');
+    const titleEl = this.root.querySelector('#ach-toast-title');
+    if (iconEl) iconEl.innerHTML = getAchievementIconSvg(next.iconKey);
+    if (titleEl) titleEl.textContent = `${next.titleZh} — ${next.descZh}`;
+    toast.classList.remove('hidden');
+    if (this.achToastTimer) window.clearTimeout(this.achToastTimer);
+    this.achToastTimer = window.setTimeout(() => {
+      toast.classList.add('hidden');
+      this.achToastTimer = window.setTimeout(() => this.showNextAchievementToast(), 220);
+    }, 3200);
+  }
+
+  public openAchievementsModal(): void {
+    this.refreshAchievementCounter();
+    this.renderAchievementsGrid();
+    this.root.querySelector('#achievements-modal')?.classList.remove('hidden');
+  }
+
+  private renderAchievementsGrid(): void {
+    const grid = this.root.querySelector('#ach-grid');
+    const summary = this.root.querySelector('#ach-summary-text');
+    if (!grid) return;
+    const map = this.engine.achievements;
+    const unlockedCount = countUnlockedAchievements(map);
+    if (summary) summary.textContent = `${unlockedCount} / ${ACHIEVEMENTS.length} 已解鎖`;
+
+    const list = this.achFilter === 'all'
+      ? ACHIEVEMENTS
+      : ACHIEVEMENTS.filter((a) => a.category === this.achFilter);
+
+    grid.innerHTML = list.map((a) => {
+      const entry = map[a.id];
+      const unlocked = Boolean(entry?.unlockedAtIso);
+      const prog = Math.min(a.target, entry?.progress ?? 0);
+      const pct = Math.round((prog / Math.max(1, a.target)) * 100);
+      const dateLabel = entry?.unlockedAtIso ? entry.unlockedAtIso.slice(0, 10) : '';
+      return `
+        <div class="ach-card ${unlocked ? 'unlocked' : 'locked'}">
+          <div class="ach-card-icon">${getAchievementIconSvg(a.iconKey)}</div>
+          <div class="ach-card-body">
+            <div class="ach-card-title">${a.titleZh}</div>
+            <div class="ach-card-desc">${a.descZh}</div>
+            <div class="ach-prog-row">
+              <div class="ach-prog-track"><div class="ach-prog-fill" style="width:${pct}%"></div></div>
+              <span class="ach-prog-num">${prog}/${a.target}</span>
+            </div>
+            ${unlocked ? `<div class="ach-date">✅ ${dateLabel}</div>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
   }
 
   private lastShareCanvas: HTMLCanvasElement | null = null;

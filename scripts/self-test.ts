@@ -14,6 +14,12 @@ import {
 } from '../src/game/DoublesCoordinator';
 import { HighlightReplaySystem } from '../src/game/ReplaySystem';
 import { formatShareCardSummary } from '../src/ui/ShareCardGenerator';
+import {
+  ACHIEVEMENTS,
+  applyAchievementEvent,
+  countUnlockedAchievements,
+  getAchievementIconSvg,
+} from '../src/game/AchievementSystem';
 import { ShuttlePhysics } from '../src/physics/ShuttlePhysics';
 import { ShotSystem } from '../src/game/ShotSystem';
 import { AIDifficulty, BadmintonAI, DIFFICULTY_LABELS_ZH } from '../src/game/BadmintonAI';
@@ -3381,4 +3387,41 @@ console.log('\n[Test 48] Post-Match Canvas Share Card Data Builder:');
   assert(f2.resultBadge.includes('COMPLETE') && f2.scoreLine === '15-21' && f2.maxSmashText === '—', 'Defeat / zero-stat formatting mismatch');
 }
 console.log('  - Victory/defeat, truncation, fallbacks & zero-stat handling (PASSED)');
+
+// TEST 49: 30 Original Achievements, SVG Icons & Idempotent Unlock Evaluator
+console.log('\n[Test 49] 30 Original Achievements, SVG Icons & Idempotent Evaluator:');
+{
+  assert(ACHIEVEMENTS.length === 30, `Expected exactly 30 achievements, got ${ACHIEVEMENTS.length}`);
+  const ids = new Set(ACHIEVEMENTS.map((a) => a.id));
+  assert(ids.size === 30, 'All 30 achievement IDs must be unique');
+  for (const a of ACHIEVEMENTS) {
+    assert(a.target >= 1 && a.titleZh.length > 0 && a.descZh.length > 0, `Invalid achievement def: ${a.id}`);
+    const svg = getAchievementIconSvg(a.iconKey);
+    assert(svg.startsWith('<svg') && svg.includes('</svg>'), `Invalid SVG icon for ${a.id}`);
+  }
+
+  let map = {};
+  const r1 = applyAchievementEvent(map, { type: 'smash_winner_match', count: 3 }, '2026-12-20T00:00:00Z');
+  map = r1.map;
+  assert(r1.newlyUnlocked.length === 0 && (map as Record<string, { progress: number }>).smash_5_in_match.progress === 3, 'Partial progress expected');
+
+  const r2 = applyAchievementEvent(map, { type: 'smash_winner_match', count: 5 }, '2026-12-20T00:01:00Z');
+  map = r2.map;
+  assert(r2.newlyUnlocked.length === 1 && r2.newlyUnlocked[0].id === 'smash_5_in_match', 'Expected smash_5_in_match unlock');
+
+  // Re-emitting must be idempotent (zero duplicate unlock toast)
+  const r3 = applyAchievementEvent(map, { type: 'smash_winner_match', count: 7 }, '2026-12-20T00:02:00Z');
+  assert(r3.newlyUnlocked.length === 0, 'Unlocked achievements must never re-fire unlock');
+
+  // Jump smash + speed 340 + doubles win + online win + tournament champ
+  map = applyAchievementEvent(map, { type: 'jump_smash' }).map;
+  map = applyAchievementEvent(map, { type: 'smash_speed', speedKmh: 345 }).map;
+  map = applyAchievementEvent(map, {
+    type: 'match_finished', won: true, difficulty: 'pro', discipline: 'doubles',
+    online: true, maxDeficit: 6, uniqueRivalsBeaten: 6, totalWins: 12,
+  }).map;
+  map = applyAchievementEvent(map, { type: 'tournament_titles', totalTitles: 1 }).map;
+  assert(countUnlockedAchievements(map) >= 12, `Expected >=12 unlocked, got ${countUnlockedAchievements(map)}`);
+}
+console.log('  - 30 unique achievements, SVG icons, monotonic progress & idempotent unlock (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

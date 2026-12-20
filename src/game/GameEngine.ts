@@ -11,6 +11,12 @@ import {
   GraphicsQualitySetting,
 } from '../scene/QualityManager';
 import { HighlightCandidate, HighlightReplaySystem } from './ReplaySystem';
+import {
+  AchievementDef,
+  AchievementEvent,
+  AchievementProgressMap,
+  applyAchievementEvent,
+} from './AchievementSystem';
 import { SoundEngine } from '../audio/SoundEngine';
 import { CommentaryEngine } from '../audio/CommentaryEngine';
 import { ShuttlePhysics } from '../physics/ShuttlePhysics';
@@ -174,6 +180,7 @@ export interface EngineCallbacks {
   onTrainingHudUpdate?: (state: TrainingHudState | null) => void;
   onDoublesCallout?: (state: DoublesCalloutState | null) => void;
   onHighlightReplay?: (info: HighlightReplayOverlayInfo | null) => void;
+  onAchievementUnlocked?: (ach: AchievementDef) => void;
 }
 
 export class GameEngine {
@@ -189,6 +196,10 @@ export class GameEngine {
   public readonly arbiter = new HitAuthorityArbiter();
   public readonly qualityGovernor = new AutoQualityGovernor('auto');
   public readonly replay = new HighlightReplaySystem();
+  public achievements: AchievementProgressMap = {};
+  private matchSmashWinners = 0;
+  private setUnforcedErrors = 0;
+  private maxDeficitThisMatch = 0;
   private pendingPostReplay:
     | { type: 'set_break'; completedSet: SetSummary }
     | { type: 'match_over' }
@@ -667,6 +678,7 @@ export class GameEngine {
     if (!res.ok) return { ok: false, error: res.error };
     this.careerData.coins = res.coins;
     this.careerData.ownedCosmetics = res.owned;
+    this.emitAchievementEvent({ type: 'cosmetics_owned', count: res.owned.length });
     this.equipCosmetic(itemId);
     return { ok: true };
   }
@@ -819,6 +831,9 @@ export class GameEngine {
     this.pendingPointData = null;
     this.pendingPostReplay = null;
     this.replay.resetMatch();
+    this.matchSmashWinners = 0;
+    this.setUnforcedErrors = 0;
+    this.maxDeficitThisMatch = 0;
     this.lastReplayPlayerAction = null;
     this.lastReplayAiAction = null;
     this.callbacks.onHighlightReplay?.(null);
@@ -1780,8 +1795,21 @@ export class GameEngine {
 
     const anim = actor === 'player' ? this.playerAnim : this.aiAnim;
     this.replay.noteShotSpeed(resolved.speedKmh);
-    if (actor === 'player') this.lastReplayPlayerAction = resolved.animName;
-    else this.lastReplayAiAction = resolved.animName;
+    if (actor === 'player') {
+      this.lastReplayPlayerAction = resolved.animName;
+      if (resolved.shotType === 'JUMP_SMASH') {
+        this.emitAchievementEvent({ type: 'jump_smash' });
+      }
+      if (
+        resolved.shotType === 'SMASH' ||
+        resolved.shotType === 'JUMP_SMASH' ||
+        resolved.shotType === 'STICK_SMASH'
+      ) {
+        this.emitAchievementEvent({ type: 'smash_speed', speedKmh: resolved.speedKmh });
+      }
+    } else {
+      this.lastReplayAiAction = resolved.animName;
+    }
     // Start from early kinetic coil (0.20, or 0.14 for jump smash) rather than skipping straight to contact!
     // If player already pre-wound into the swing (between 0.20 and 0.48), keep natural momentum smoothly.
     const alreadyWinding = anim.getCurrentAction() === resolved.animName && anim.getActionNormTime() >= 0.18 && anim.getActionNormTime() <= 0.48;
@@ -1948,6 +1976,7 @@ export class GameEngine {
           const recs = this.careerData.trainingRecords ?? createDefaultTrainingRecords();
           const upd = updateTrainingRecords(recs, { feederScore: this.feederScore });
           this.careerData.trainingRecords = upd.records;
+          this.emitAchievementEvent({ type: 'feeder_score', score: this.feederScore });
           if (upd.isNewBest) {
             this.trainingNewBest = true;
             this.saveManager.save(this.careerData);
@@ -2248,7 +2277,59 @@ export class GameEngine {
       }
     }
 
+    if (this.match.mode !== 'tutorial' && this.match.mode !== 'training') {
+      if (this.match.aiScore - this.match.playerScore > this.maxDeficitThisMatch) {
+        this.maxDeficitThisMatch = this.match.aiScore - this.match.playerScore;
+      }
+      if (winner === 'ai' && (reason === 'out' || reason === 'net' || reason === 'serve_fault') && this.shuttle.lastHitter === 'player') {
+        this.setUnforcedErrors += 1;
+      }
+      if (rallyHitsCount >= 10) {
+        this.emitAchievementEvent({ type: 'rally_hits', hits: rallyHitsCount });
+      }
+      if (winner === 'player' && reason === 'winner') {
+        const lastType = this.shuttle.lastShotType;
+        if (lastType === 'SMASH' || lastType === 'JUMP_SMASH' || lastType === 'STICK_SMASH' || lastType === 'NET_KILL') {
+          this.matchSmashWinners += 1;
+          this.emitAchievementEvent({ type: 'smash_winner_match', count: this.matchSmashWinners });
+        }
+        if (lastType === 'NET_SHOT' || lastType === 'NET_SPIN' || lastType === 'NET_KILL') {
+          this.emitAchievementEvent({ type: 'net_winner' });
+        }
+        if (lastType === 'DROP' || lastType === 'SLICE_DROP' || lastType === 'NET_SHOT' || lastType === 'NET_SPIN') {
+          this.emitAchievementEvent({ type: 'drop_winner' });
+        }
+      }
+    }
+
+    if (result.setWon && result.completedSet && this.match.mode !== 'tutorial' && this.match.mode !== 'training') {
+      if (result.completedSet.playerScore > result.completedSet.aiScore) {
+        const wasDeuce = result.completedSet.playerScore > this.match.targetPoints;
+        this.emitAchievementEvent({
+          type: 'set_won',
+          unforcedErrors: this.setUnforcedErrors,
+          wasDeuce,
+        });
+      }
+      this.setUnforcedErrors = 0;
+    }
+
     if (result.matchWon) {
+      if (this.match.mode !== 'training' && this.match.mode !== 'tutorial') {
+        const won = this.match.matchWinner === 'player';
+        const uniqueRivals = Object.values(this.careerData.rivalWins ?? {}).filter((n) => n > 0).length;
+        const totalWins = this.careerData.wins + (won && this.match.mode !== 'online' ? 1 : 0);
+        this.emitAchievementEvent({
+          type: 'match_finished',
+          won,
+          difficulty: this.ai.difficulty,
+          discipline: this.match.discipline,
+          online: this.match.mode === 'online',
+          maxDeficit: this.maxDeficitThisMatch,
+          uniqueRivalsBeaten: uniqueRivals,
+          totalWins,
+        });
+      }
       // Update Career stats, XP/coins, recentResults, training points, rival records & 3-slot backup save
       if (this.match.mode !== 'training' && this.match.mode !== 'online') {
         const won = this.match.matchWinner === 'player';
@@ -2298,6 +2379,8 @@ export class GameEngine {
               if (tIdx >= 0 && tIdx + 1 > this.careerData.career.unlockedTierIndex) {
                 this.careerData.career.unlockedTierIndex = Math.min(CAREER_TIERS.length - 1, tIdx + 1);
               }
+              const totalTitles = Object.values(this.careerData.career.titlesWon).reduce((a, b) => a + (b || 0), 0);
+              this.emitAchievementEvent({ type: 'tournament_titles', totalTitles });
             }
           }
           this.tournamentMatchActive = false;
@@ -2382,6 +2465,15 @@ export class GameEngine {
     }
   }
 
+  public emitAchievementEvent(event: AchievementEvent): AchievementDef[] {
+    const res = applyAchievementEvent(this.achievements, event);
+    this.achievements = res.map;
+    for (const ach of res.newlyUnlocked) {
+      this.callbacks.onAchievementUnlocked?.(ach);
+    }
+    return res.newlyUnlocked;
+  }
+
   public getBestMatchHighlight(): HighlightCandidate | null {
     return this.replay.bestMatchHighlight;
   }
@@ -2445,6 +2537,9 @@ export class GameEngine {
       physics: this.shuttle,
     });
     const anim = actor === 'player' ? this.playerAnim : this.aiAnim;
+    if (actor === 'player' && this.phase !== 'MENU_DEMO') {
+      this.emitAchievementEvent({ type: 'diving_save' });
+    }
     this.replay.noteShotSpeed(diveShot.speedKmh);
     if (actor === 'player') this.lastReplayPlayerAction = diveShot.animName;
     else this.lastReplayAiAction = diveShot.animName;
@@ -3268,6 +3363,7 @@ export class GameEngine {
               });
               this.careerData.trainingRecords = upd.records;
               this.trainingNewBest = upd.isNewBest;
+              this.emitAchievementEvent({ type: 'footwork_time', seconds: this.footworkElapsedSec });
               this.saveManager.save(this.careerData);
             } else {
               const next = this.footworkSeq[this.footworkIdx];

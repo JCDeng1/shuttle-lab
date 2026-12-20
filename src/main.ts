@@ -28,6 +28,7 @@ const engine = new GameEngine(canvas, {
   onTrainingHudUpdate: (state) => ui?.updateTrainingHud(state),
   onDoublesCallout: (state) => ui?.updateDoublesCallout(state),
   onHighlightReplay: (info) => ui?.updateHighlightReplay(info),
+  onAchievementUnlocked: (ach) => ui?.enqueueAchievementToast(ach),
 });
 
 ui = new UIManager(hudRoot, engine);

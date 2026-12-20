@@ -2919,4 +2919,18 @@ body,
   border-radius: 4px;
   background: rgba(56, 189, 248, 0.22);
   color: #7dd3fc;
+  white-space: nowrap;
+}
+
+.doubles-server-row {
+  font-size: 10px;
+  font-weight: 800;
+  color: #fde68a;
+  background: rgba(120, 53, 15, 0.55);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  border-radius: 6px;
+  padding: 2px 7px;
+  margin: 2px 0 4px;
+  white-space: nowrap;
+  display: inline-block;
 }

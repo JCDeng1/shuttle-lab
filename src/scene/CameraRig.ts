@@ -159,7 +159,10 @@ export class CameraRig {
       return;
     }
     this.immersiveInitialized = false;
-    this.setFov(this.camera.aspect < 1 ? 58 : 48);
+    const doublesFov = this.doublesMode ? 3.5 : 0;
+    const doublesZ = this.doublesMode ? 0.95 : 0;
+    const doublesY = this.doublesMode ? 0.38 : 0;
+    this.setFov(Math.min(86, (this.camera.aspect < 1 ? 58 : 48) + doublesFov));
 
     // Dynamic vertical + pullback tracking so BOTH own rear baseline (z=+6.70) AND high clears stay framed!
     const highLift = Math.max(0, shuttlePos.y - 3.2);
@@ -177,26 +180,26 @@ export class CameraRig {
       );
       desiredLook = new THREE.Vector3(shuttlePos.x * 0.2, 1.1 + highLift * 0.16, 0.1 + highLift * 0.08);
     } else if (this.preset === 'pro_close') {
-      const baseZ = Math.max(12.1, playerPos.z + 8.2);
+      const baseZ = Math.max(12.1, playerPos.z + 8.2) + doublesZ;
       desiredPos = new THREE.Vector3(
-        playerPos.x * 0.48,
-        4.0 + highLift * 0.24,
+        playerPos.x * (this.doublesMode ? 0.32 : 0.48),
+        4.0 + doublesY + highLift * 0.24,
         (baseZ + highLift * 0.62) * portraitScale
       );
       desiredLook = new THREE.Vector3(
-        THREE.MathUtils.lerp(playerPos.x, shuttlePos.x, 0.34),
+        THREE.MathUtils.lerp(playerPos.x * (this.doublesMode ? 0.5 : 1), shuttlePos.x, 0.34),
         0.92 + highLift * 0.14,
         0.35 + highLift * 0.08
       );
     } else if (this.preset === 'standard') {
-      const baseZ = Math.max(12.8, playerPos.z + 9.0);
+      const baseZ = Math.max(12.8, playerPos.z + 9.0) + doublesZ;
       desiredPos = new THREE.Vector3(
-        playerPos.x * 0.36,
-        4.75 + highLift * 0.22,
+        playerPos.x * (this.doublesMode ? 0.24 : 0.36),
+        4.75 + doublesY + highLift * 0.22,
         (baseZ + highLift * 0.58) * portraitScale
       );
       desiredLook = new THREE.Vector3(
-        THREE.MathUtils.lerp(playerPos.x * 0.3, shuttlePos.x * 0.24, 0.5),
+        THREE.MathUtils.lerp(playerPos.x * (this.doublesMode ? 0.2 : 0.3), shuttlePos.x * 0.24, 0.5),
         1.05 + highLift * 0.15,
         0.15 + highLift * 0.08
       );
@@ -204,12 +207,12 @@ export class CameraRig {
       // DEFAULT: Pure Badminton elevated wide tactical perspective!
       // Both baselines (including player's own +6.70m), both athletes, net, and 8m high clears stay visible!
       desiredPos = new THREE.Vector3(
-        playerPos.x * 0.22,
-        6.1 + highLift * 0.22,
-        (14.3 + highLift * 0.58) * portraitScale
+        playerPos.x * (this.doublesMode ? 0.16 : 0.22),
+        6.1 + doublesY + highLift * 0.22,
+        (14.3 + doublesZ + highLift * 0.58) * portraitScale
       );
       desiredLook = new THREE.Vector3(
-        shuttlePos.x * 0.14,
+        shuttlePos.x * (this.doublesMode ? 0.11 : 0.14),
         1.1 + highLift * 0.16,
         0.2 + highLift * 0.08
       );
@@ -250,9 +253,9 @@ export class CameraRig {
     const pelvisY = 0.94 + Math.max(0, jumpOffset);
     const headY = 1.78 + Math.max(0, jumpOffset);
 
-    let back = baseBack + lift * (portrait ? 0.9 : 0.6);
-    let camY = baseCamY + lift * 0.25 + Math.max(0, jumpOffset) * 0.35;
-    let fov = portrait ? 74 + lift * 8 : 66 + lift * 10;
+    let back = baseBack + (this.doublesMode ? 0.85 : 0) + lift * (portrait ? 0.9 : 0.6);
+    let camY = baseCamY + (this.doublesMode ? 0.25 : 0) + lift * 0.25 + Math.max(0, jumpOffset) * 0.35;
+    let fov = Math.min(86, (portrait ? 74 + lift * 8 : 66 + lift * 10) + (this.doublesMode ? 3.5 : 0));
     let desiredPos = new THREE.Vector3();
     let yaw = 0;
     let pitch = 0;
@@ -264,7 +267,7 @@ export class CameraRig {
       // Center X between player and shuttle slightly more when horizontally wide
       const xBlend = portrait ? 0.38 : 0.2;
       const camX = THREE.MathUtils.clamp(
-        playerPos.x * (1 - xBlend) + shuttlePos.x * xBlend + baseSide * (iter === 0 ? 1 : 0.4),
+        (this.doublesMode ? playerPos.x * 0.55 : playerPos.x * (1 - xBlend)) + shuttlePos.x * xBlend + baseSide * (iter === 0 ? 1 : 0.4),
         -3.4,
         3.4
       );

@@ -23,6 +23,7 @@ import {
   DEFAULT_OWNED_COSMETICS,
 } from '../game/CosmeticShop';
 import { getNextPlayerMatch, getRoundLabelZh } from '../game/TournamentSystem';
+import { DOUBLES_PLAYER_LABELS_ZH } from '../game/DoublesRules';
 import { computeWorldRankings } from '../game/WorldRankings';
 import { AIDifficulty } from '../game/BadmintonAI';
 import { HawkEyeVerdict } from '../game/HawkEyeSystem';
@@ -241,11 +242,13 @@ export class UIManager {
           <span id="rally-count">來回 0 拍</span>
         </div>
         <div id="point-status-badge" class="point-status-badge hidden">局點 GAME POINT</div>
+        <div id="doubles-server-row" class="doubles-server-row hidden">發球：我方(右)</div>
         <div class="score-row">
           <div class="score-name">
             <span id="p-region-bar" class="sb-region-bar"></span>
             <span id="p-serve-dot" class="serve-dot active"></span>
             <span id="p-label-name">YOU 我方</span>
+            <span id="p-court-badge" class="doubles-court-badges hidden">R</span>
           </div>
           <div class="score-nums">
             <span id="p-sets" class="set-badge">0 局</span>
@@ -257,6 +260,7 @@ export class UIManager {
             <span id="a-region-bar" class="sb-region-bar"></span>
             <span id="a-serve-dot" class="serve-dot"></span>
             <span id="a-label-name">對手</span>
+            <span id="a-court-badge" class="doubles-court-badges hidden">R</span>
           </div>
           <div class="score-nums">
             <span id="a-sets" class="set-badge">0 局</span>
@@ -2612,7 +2616,21 @@ export class UIManager {
     // Center line (between short service line and baseline)
     ctx.moveTo(padX + cw / 2, padTop);
     ctx.lineTo(padX + cw / 2, shortY);
+    const isDoubles = this.engine.match.discipline === 'doubles';
+    if (isDoubles) {
+      // Doubles back service line (5.94m from net -> 0.76m in front of 6.70m baseline)
+      const backSvcY = padTop + ch * (1 - COURT.DOUBLES_LONG_SERVICE_LINE / COURT.HALF_LENGTH);
+      ctx.moveTo(padX, backSvcY);
+      ctx.lineTo(padX + cw, backSvcY);
+    }
     ctx.stroke();
+
+    if (isDoubles) {
+      // Highlight outer doubles sidelines subtly
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(padX, padTop, cw, ch);
+    }
 
     // Net bar at bottom
     ctx.strokeStyle = '#facc15';
@@ -2626,30 +2644,62 @@ export class UIManager {
     ctx.fillStyle = 'rgba(226, 232, 240, 0.78)';
     ctx.font = '700 9px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('底線', w / 2, 11);
+    ctx.fillText(isDoubles ? '雙打底線' : '底線', w / 2, 11);
     ctx.fillStyle = '#fde047';
     ctx.fillText('球網', w / 2, h - 4);
 
-    // Live Opponent AI position dot (aiPos.z in [-6.7, 0]) — distinct white bullseye so it stands apart from shot preview dots
-    const aiU = Math.max(0.05, Math.min(0.95, (this.engine.aiPos.x + COURT.DOUBLES_HALF_WIDTH) / COURT.DOUBLES_WIDTH));
-    const aiV = Math.max(0.05, Math.min(0.95, (this.engine.aiPos.z + COURT.HALF_LENGTH) / COURT.HALF_LENGTH));
-    const ax = padX + aiU * cw;
-    const ay = padTop + aiV * ch;
-    ctx.beginPath();
-    ctx.arc(ax, ay, 5.2, 0, Math.PI * 2);
-    ctx.fillStyle = '#ef4444';
-    ctx.fill();
-    ctx.strokeStyle = '#fef2f2';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(ax, ay, 2.0, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fill();
-    ctx.font = '700 8px system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(254, 226, 226, 0.92)';
-    ctx.textAlign = 'center';
-    ctx.fillText('對手', ax, Math.max(padTop + 10, ay - 7.5));
+    const drawPlayerDot = (wx: number, wz: number, color: string, label: string, clampOpp: boolean) => {
+      const u = Math.max(0.06, Math.min(0.94, (wx + COURT.DOUBLES_HALF_WIDTH) / COURT.DOUBLES_WIDTH));
+      const rawV = clampOpp
+        ? (wz + COURT.HALF_LENGTH) / COURT.HALF_LENGTH
+        : 1 - Math.min(1, Math.max(0, wz / COURT.HALF_LENGTH));
+      const v = clampOpp
+        ? Math.max(0.06, Math.min(0.94, rawV))
+        : Math.max(0.86, Math.min(0.98, 0.88 + (1 - rawV) * 0.1));
+      const px = padX + u * cw;
+      const py = padTop + v * ch;
+      ctx.beginPath();
+      ctx.arc(px, py, clampOpp ? 5.0 : 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      ctx.font = '700 7.5px system-ui, sans-serif';
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, px, clampOpp ? Math.max(padTop + 9, py - 6.8) : py - 6.2);
+    };
+
+    if (isDoubles) {
+      const pos = this.engine.getDoublesPositions();
+      drawPlayerDot(pos.ai1.x, pos.ai1.z, '#ef4444', '敵1', true);
+      drawPlayerDot(pos.ai2.x, pos.ai2.z, '#f59e0b', '敵2', true);
+      // Mirror player & partner right along the net edge so all 4 athletes are visible simultaneously
+      drawPlayerDot(pos.player.x, pos.player.z, '#38bdf8', '我', false);
+      drawPlayerDot(pos.partner.x, pos.partner.z, '#10b981', '友', false);
+    } else {
+      // Live Opponent AI position dot (aiPos.z in [-6.7, 0]) — distinct white bullseye so it stands apart from shot preview dots
+      const aiU = Math.max(0.05, Math.min(0.95, (this.engine.aiPos.x + COURT.DOUBLES_HALF_WIDTH) / COURT.DOUBLES_WIDTH));
+      const aiV = Math.max(0.05, Math.min(0.95, (this.engine.aiPos.z + COURT.HALF_LENGTH) / COURT.HALF_LENGTH));
+      const ax = padX + aiU * cw;
+      const ay = padTop + aiV * ch;
+      ctx.beginPath();
+      ctx.arc(ax, ay, 5.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#ef4444';
+      ctx.fill();
+      ctx.strokeStyle = '#fef2f2';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(ax, ay, 2.0, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.font = '700 8px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(254, 226, 226, 0.92)';
+      ctx.textAlign = 'center';
+      ctx.fillText('對手', ax, Math.max(padTop + 10, ay - 7.5));
+    }
 
     // Aim target reticle (top=-1 baseline, bottom=+1 net)
     const tx = padX + ((this.engine.input.aimTargetX + 1) * 0.5) * cw;
@@ -2809,6 +2859,8 @@ export class UIManager {
 
   public updateScoreboard(): void {
     const m = this.engine.match;
+    const isDoubles = m.discipline === 'doubles';
+    const discTag = isDoubles ? '雙打' : '單打';
     this.modeLabelEl.textContent =
       m.mode === 'training'
         ? '動作實驗室'
@@ -2816,7 +2868,27 @@ export class UIManager {
           ? '新手教學'
           : m.mode === 'online'
             ? `聯機 ${m.targetPoints} 分・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`
-            : `${m.targetPoints} 分・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`;
+            : `${m.targetPoints} 分${discTag}・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`;
+    const dServerRow = this.root.querySelector('#doubles-server-row') as HTMLElement | null;
+    const pCourtBadge = this.root.querySelector('#p-court-badge') as HTMLElement | null;
+    const aCourtBadge = this.root.querySelector('#a-court-badge') as HTMLElement | null;
+    if (dServerRow && pCourtBadge && aCourtBadge) {
+      if (isDoubles) {
+        const rot = m.doublesRotation;
+        const srvName = DOUBLES_PLAYER_LABELS_ZH[rot.serverId];
+        const courtZh = rot.serverCourt === 'right' ? '右' : '左';
+        dServerRow.textContent = `發球：${srvName}(${courtZh})`;
+        dServerRow.classList.remove('hidden');
+        pCourtBadge.textContent = rot.p1Court === 'right' ? '我R/友L' : '我L/友R';
+        aCourtBadge.textContent = rot.a1Court === 'right' ? '1R/2L' : '1L/2R';
+        pCourtBadge.classList.remove('hidden');
+        aCourtBadge.classList.remove('hidden');
+      } else {
+        dServerRow.classList.add('hidden');
+        pCourtBadge.classList.add('hidden');
+        aCourtBadge.classList.add('hidden');
+      }
+    }
     this.labToolbarEl.classList.toggle('hidden', m.mode !== 'training' || this.scoreboardEl.classList.contains('hidden'));
     this.pRegionBarEl.style.background = `linear-gradient(180deg, ${PLAYER_REGION.colors[0]} 0 50%, ${PLAYER_REGION.colors[1]} 50% 100%)`;
     const rCol = this.engine.ai.rival.region.colors;

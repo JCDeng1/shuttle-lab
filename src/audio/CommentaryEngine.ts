@@ -240,14 +240,24 @@ export class CommentaryEngine {
     if (m) this.cancel();
   }
 
+  private readonly lineBags = new Map<CommentaryEvent, number[]>();
+
   public pickLineIndex(event: CommentaryEvent): number {
     const list = COMMENTARY_LINES[event];
     if (list.length <= 1) return 0;
+    // shuffle bag: every line is heard once before any line repeats (and never twice in a row)
     const prev = this.lastLineIdx.get(event) ?? -1;
-    let idx = Math.floor(Math.random() * list.length);
-    if (idx === prev) {
-      idx = (idx + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
+    let bag = this.lineBags.get(event);
+    if (!bag || bag.length === 0) {
+      bag = list.map((_, i) => i);
+      for (let i = bag.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [bag[i], bag[j]] = [bag[j], bag[i]];
+      }
+      if (bag[bag.length - 1] === prev && bag.length > 1) [bag[0], bag[bag.length - 1]] = [bag[bag.length - 1], bag[0]];
+      this.lineBags.set(event, bag);
     }
+    const idx = bag.pop()!;
     this.lastLineIdx.set(event, idx);
     return idx;
   }

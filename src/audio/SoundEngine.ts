@@ -1352,7 +1352,7 @@ export class SoundEngine {
       const serverScore = opts.serverIsPlayer === false ? aiScore : playerScore;
       const receiverScore = opts.serverIsPlayer === false ? playerScore : aiScore;
       const words = SoundEngine.umpireWords(serverScore, receiverScore, isGamePoint, !!opts.isMatchPoint, isMatchOver);
-      let t = now + 0.35;
+      let t = now + 0.6; // after the first burst of crowd noise
       for (const w of words) {
         const o = this.umpireOffsets[w];
         if (!o) continue;

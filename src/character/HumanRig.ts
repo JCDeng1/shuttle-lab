@@ -27,6 +27,8 @@ export interface RigDriveState {
   anticipationWeight: number;
   /** stroke contact point in the rig's local frame */
   contactLocal: THREE.Vector3 | null;
+  /** where the athlete is watching (the shuttle), rig-root space */
+  lookLocal: THREE.Vector3 | null;
 }
 import { RealisticAthlete, type RealisticAssetBundle, type RealisticKit, type RealisticLook } from './RealisticAthlete';
 
@@ -142,6 +144,7 @@ export class HumanRig {
     anticipation: 'NONE',
     anticipationWeight: 0,
     contactLocal: null,
+    lookLocal: null,
   };
   // Realistic body (optional, attached once its assets have loaded)
   private realistic: RealisticAthlete | null = null;

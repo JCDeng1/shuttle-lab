@@ -300,6 +300,12 @@ export class CharacterAnimator {
     // Publish what the athlete is doing so a realistic body can pick matching motion-capture clips.
     const drive = this.rig.drive;
     drive.stamp = performance.now();
+    if (this.headLookTarget.lengthSq() > 1e-6) {
+      drive.lookLocal = drive.lookLocal ?? new THREE.Vector3();
+      this.rig.root.worldToLocal(drive.lookLocal.copy(this.headLookTarget));
+    } else {
+      drive.lookLocal = null;
+    }
     drive.action = this.activeAction;
     drive.normT = this.activeAction ? this.actionTime / Math.max(0.01, this.actionDuration) : 0;
     drive.impactT = this.activeAction ? ACTION_CLIP_MAP[this.activeAction].impactT ?? 0.5 : 0.5;

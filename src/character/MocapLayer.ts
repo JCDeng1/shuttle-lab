@@ -70,6 +70,26 @@ function analyseContacts(gltf: GLTF): Map<string, number> {
     mixer.uncacheAction(clip);
     out.set(clip.name, best);
   }
+  // apex of the two-footed jump (hips highest) for jump smashes
+  const jump = gltf.animations.find((c) => c.name === 'jumpcatch');
+  const hips = scene.getObjectByName('Hips');
+  if (jump && hips) {
+    const a = mixer.clipAction(jump);
+    a.play();
+    let bestT = jump.duration * 0.5;
+    let bestY = -Infinity;
+    for (let t = 0; t <= jump.duration; t += 1 / 30) {
+      mixer.setTime(t);
+      scene.updateMatrixWorld(true);
+      const y = hips.getWorldPosition(cur).y;
+      if (y > bestY) {
+        bestY = y;
+        bestT = t;
+      }
+    }
+    a.stop();
+    out.set('jumpcatch:apex', bestT);
+  }
   return out;
 }
 
@@ -77,8 +97,9 @@ function analyseContacts(gltf: GLTF): Map<string, number> {
 function clipForAction(action: ActionAnimName, drive: RigDriveState): string | null {
   switch (action) {
     case 'OVERHEAD_CLEAR':
-    case 'SERVE_HIGH':
       return 'overhead2';
+    case 'SERVE_HIGH':
+      return 'forehand'; // underarm swing, legs stay in the serving stance
     case 'OVERHEAD_DROP':
     case 'SMASH_JUMP':
     case 'JUMP_SMASH':
@@ -96,7 +117,7 @@ function clipForAction(action: ActionAnimName, drive: RigDriveState): string | n
     case 'UNDERARM_LIFT':
       return 'net_low';
     case 'SERVE_LOW':
-      return 'underhand';
+      return 'backhand'; // short backhand push, legs stay in the serving stance
     case 'DIVING_SAVE':
       return (drive.contactLocal?.x ?? 1) >= 0 ? 'dive_r' : 'dive_l';
     case 'CELEBRATE_FIST':
@@ -110,6 +131,16 @@ function clipForAction(action: ActionAnimName, drive: RigDriveState): string | n
       return null; // READY / SPLIT_STEP -> locomotion set
   }
 }
+
+/**
+ * Throwing clips stand in for overhead strokes; their legs (pitcher's knee lift and leg kick) are
+ * wrong for badminton, so these strokes take only the upper body from the clip. The legs keep the
+ * athlete's footwork, or a real two-footed jump for jump smashes.
+ */
+const LEG_SWAP = new Set(['overhead', 'overhead2']);
+const LOWER_BONES = new Set([
+  'Hips', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase',
+]);
 
 const ONE_SHOT = new Set([
   'cheer', 'cheer2', 'sad', 'fistpump', 'headshake', 'frustr', 'sweat', 'look', 'tired', 'getup', 'getup2',
@@ -133,6 +164,12 @@ export class MocapLayer {
   private readonly weights = new Map<string, number>();
   private readonly bones = new Map<string, THREE.Object3D>();
   private readonly invRootQ = new THREE.Quaternion();
+  /** second copy of the skeleton for the legs (see LEG_SWAP) */
+  private readonly lowerRoot: THREE.Object3D;
+  private readonly lowerMixer: THREE.AnimationMixer;
+  private readonly lowerActions = new Map<string, THREE.AnimationAction>();
+  private readonly lowerWeights = new Map<string, number>();
+  private readonly lowerBones = new Map<string, THREE.Object3D>();
   public hipsBindY = 1;
   /** true while a stroke / dive / celebration clip dominates */
   public strokeWeight = 0;
@@ -163,6 +200,19 @@ export class MocapLayer {
     }
     const hips = this.bones.get('Hips');
     if (hips) this.hipsBindY = hips.getWorldPosition(new THREE.Vector3()).y;
+    this.lowerRoot = cloneSkinned(bundle.gltf.scene);
+    this.lowerRoot.updateMatrixWorld(true);
+    this.lowerRoot.traverse((o) => this.lowerBones.set(o.name, o));
+    this.lowerMixer = new THREE.AnimationMixer(this.lowerRoot);
+    for (const clip of bundle.gltf.animations) {
+      const a = this.lowerMixer.clipAction(clip);
+      a.enabled = true;
+      a.setEffectiveWeight(0);
+      a.play();
+      if (STROKE_CLIPS.includes(clip.name) || ONE_SHOT.has(clip.name)) a.paused = true;
+      this.lowerActions.set(clip.name, a);
+      this.lowerWeights.set(clip.name, 0);
+    }
     this.root.getWorldQuaternion(this.invRootQ).invert();
   }
 
@@ -248,62 +298,115 @@ export class MocapLayer {
       target.set(clip, 1);
       this.activeStroke = clip;
     } else {
-      // locomotion blend: ready stance at rest, sidesteps / jogs by direction
-      const vx = drive.localVel.x; // + = athlete's right
-      const fwd = -drive.localVel.z; // + = forward
-      const speed = Math.hypot(vx, fwd);
-      const move = THREE.MathUtils.smoothstep(speed, 0.25, 1.3);
-      const rest = this.has('ready') ? 'ready' : 'idle';
-      const calm = this.has('shift') ? 'shift' : 'idle';
-      target.set(rest, (1 - move) * (1 - this.relaxWeight));
-      if (this.has(calm)) target.set(calm, (target.get(calm) ?? 0) + (1 - move) * this.relaxWeight);
-      if (speed > 0.01 && move > 0) {
-        const dirs: Array<[string, number]> = [
-          ['side_r', Math.max(0, vx) / speed],
-          ['side_l', Math.max(0, -vx) / speed],
-          ['jog_f', Math.max(0, fwd) / speed],
-          ['jog_b', Math.max(0, -fwd) / speed],
-        ];
-        let sum = 0;
-        for (const [k, w] of dirs) if (this.has(k)) sum += w;
-        for (const [k, w] of dirs) {
-          if (!this.has(k) || sum <= 0) continue;
-          target.set(k, (move * w) / sum);
-          const a = this.actions.get(k)!;
-          const natural = k.startsWith('side') ? 1.6 : 3.0;
-          a.setEffectiveTimeScale(THREE.MathUtils.clamp(speed / natural, 0.6, 1.8));
-        }
+      this.fillLoco(drive, target);
+    }
+
+    // Legs: overhead throws and serves keep the athlete's footwork; jump smashes get a real jump.
+    const lower = new Map(target);
+    const legClip = isStroke && !this.reaction ? clip : null;
+    const isServe = drive.action === 'SERVE_LOW' || drive.action === 'SERVE_HIGH';
+    const isJump = drive.action === 'SMASH_JUMP' || drive.action === 'JUMP_SMASH';
+    let jumpT: number | null = null;
+    if (legClip && (LEG_SWAP.has(legClip) || isServe)) {
+      lower.set(legClip, 0);
+      const jc = this.actions.get('jumpcatch');
+      if (isJump && jc) {
+        const D = jc.getClip().duration;
+        const apex = this.bundle.contact.get('jumpcatch:apex') ?? D * 0.4;
+        const it = Math.max(0.05, drive.impactT);
+        const pre = Math.min(apex, 0.5);
+        const post = Math.min(D - apex, 0.6);
+        jumpT =
+          drive.normT <= it
+            ? apex - pre * (1 - drive.normT / it)
+            : apex + post * Math.min(1, (drive.normT - it) / Math.max(0.05, 1 - it));
+        lower.set('jumpcatch', 1);
+      } else {
+        this.fillLoco(drive, lower);
       }
     }
 
-    // smooth cross-fades (fast into strokes, softer between locomotion clips)
-    let strokeW = 0;
+    this.strokeWeight = Math.min(1, this.blend(target, this.weights, this.actions, dt));
+    this.blend(lower, this.lowerWeights, this.lowerActions, dt);
+    // manually timed clips play the same frame on both skeletons (except the swapped-in jump)
     for (const [k, a] of this.actions) {
-      const goal = target.get(k) ?? 0;
-      const rate = goal > (this.weights.get(k) ?? 0) && (STROKE_CLIPS.includes(k) || ONE_SHOT.has(k)) ? 26 : 10;
-      const w = (this.weights.get(k) ?? 0) + (goal - (this.weights.get(k) ?? 0)) * (1 - Math.exp(-rate * dt));
-      this.weights.set(k, w);
-      a.setEffectiveWeight(w);
-      if (STROKE_CLIPS.includes(k) || ONE_SHOT.has(k)) strokeW += w;
+      if (!a.paused) continue;
+      const b = this.lowerActions.get(k);
+      if (b) b.time = a.time;
     }
-    this.strokeWeight = Math.min(1, strokeW);
-    // normalise so partial fades never shrink the pose toward the bind pose
-    let total = 0;
-    for (const w of this.weights.values()) total += w;
-    if (total > 1e-3 && Math.abs(total - 1) > 1e-3) {
-      for (const [k, a] of this.actions) a.setEffectiveWeight((this.weights.get(k) ?? 0) / total);
+    if (jumpT !== null) {
+      const j = this.lowerActions.get('jumpcatch')!;
+      j.time = THREE.MathUtils.clamp(jumpT, 0, j.getClip().duration - 0.001);
     }
     this.mixer.update(dt);
     this.root.updateMatrixWorld(true);
+    this.lowerMixer.update(dt);
+    this.lowerRoot.updateMatrixWorld(true);
+  }
+
+  /** Smooth cross-fades (fast into strokes, softer between locomotion clips); returns stroke weight. */
+  private blend(
+    target: Map<string, number>,
+    weights: Map<string, number>,
+    actions: Map<string, THREE.AnimationAction>,
+    dt: number,
+  ): number {
+    let strokeW = 0;
+    for (const [k, a] of actions) {
+      const goal = target.get(k) ?? 0;
+      const cur = weights.get(k) ?? 0;
+      const rate = goal > cur && (STROKE_CLIPS.includes(k) || ONE_SHOT.has(k)) ? 26 : 10;
+      const w = cur + (goal - cur) * (1 - Math.exp(-rate * dt));
+      weights.set(k, w);
+      a.setEffectiveWeight(w);
+      if (STROKE_CLIPS.includes(k) || ONE_SHOT.has(k)) strokeW += w;
+    }
+    // normalise so partial fades never shrink the pose toward the bind pose
+    let total = 0;
+    for (const w of weights.values()) total += w;
+    if (total > 1e-3 && Math.abs(total - 1) > 1e-3) {
+      for (const [k, a] of actions) a.setEffectiveWeight((weights.get(k) ?? 0) / total);
+    }
+    return strokeW;
+  }
+
+  /** Locomotion blend into `target`: ready stance at rest, sidesteps / jogs by direction. */
+  private fillLoco(drive: RigDriveState, target: Map<string, number>): void {
+    const vx = drive.localVel.x; // + = athlete's right
+    const fwd = -drive.localVel.z; // + = forward
+    const speed = Math.hypot(vx, fwd);
+    const move = THREE.MathUtils.smoothstep(speed, 0.25, 1.3);
+    const rest = this.has('ready') ? 'ready' : 'idle';
+    const calm = this.has('shift') ? 'shift' : 'idle';
+    target.set(rest, (1 - move) * (1 - this.relaxWeight));
+    if (this.has(calm)) target.set(calm, (target.get(calm) ?? 0) + (1 - move) * this.relaxWeight);
+    if (speed > 0.01 && move > 0) {
+      const dirs: Array<[string, number]> = [
+        ['side_r', Math.max(0, vx) / speed],
+        ['side_l', Math.max(0, -vx) / speed],
+        ['jog_f', Math.max(0, fwd) / speed],
+        ['jog_b', Math.max(0, -fwd) / speed],
+      ];
+      let sum = 0;
+      for (const [k, w] of dirs) if (this.has(k)) sum += w;
+      for (const [k, w] of dirs) {
+        if (!this.has(k) || sum <= 0) continue;
+        target.set(k, (move * w) / sum);
+        const natural = k.startsWith('side') ? 1.6 : 3.0;
+        const ts = THREE.MathUtils.clamp(speed / natural, 0.6, 1.8);
+        this.actions.get(k)!.setEffectiveTimeScale(ts);
+        this.lowerActions.get(k)?.setEffectiveTimeScale(ts);
+      }
+    }
   }
 
   /** Current model-space rotation of a bone. */
   public worldQuat(name: string, out: THREE.Quaternion): THREE.Quaternion {
-    return this.bones.get(name)!.getWorldQuaternion(out);
+    return (LOWER_BONES.has(name) ? this.lowerBones : this.bones).get(name)!.getWorldQuaternion(out);
   }
 
   public worldPos(name: string, out: THREE.Vector3): THREE.Vector3 {
-    return this.bones.get(name)!.getWorldPosition(out);
+    return (LOWER_BONES.has(name) ? this.lowerBones : this.bones).get(name)!.getWorldPosition(out);
   }
 
   public get loco(): string[] {

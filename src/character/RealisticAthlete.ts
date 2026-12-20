@@ -657,6 +657,8 @@ export class RealisticAthlete {
       b.position.copy(p);
       b.quaternion.copy(q);
     });
+    const headBone = this.bones.get('head');
+    if (headBone) this.restHeadRootQ = this.mhRootQuat(headBone, new THREE.Quaternion());
     const mixRs = (name: string) => wrapQ.clone().multiply(layer.bindQuat(name));
     const mixPosRs = (name: string) => layer.bindPos(name).applyQuaternion(wrapQ);
     const map: typeof this.mocapMap = [];
@@ -720,6 +722,8 @@ export class RealisticAthlete {
     const up = new THREE.Vector3(0, dyRs, 0).applyQuaternion(this.baseQuat.clone().invert()).divideScalar(this.scale);
     pelvis.position.add(up);
 
+    this.trackShuttleWithHead(layer, dt);
+
     // Badminton ready position: between strokes keep the racket up in front of the chest
     // (mocap stances are generic athletic poses with the hands low).
     const readyW = (1 - layer.strokeWeight) * 0.92 * (1 - 0.8 * layer.relaxWeight);
@@ -751,6 +755,48 @@ export class RealisticAthlete {
       }
     }
     this.attachRacketToHand();
+  }
+
+  private headLookW = 0;
+  private restHeadRootQ: THREE.Quaternion | null = null;
+  private headFwdLocal: THREE.Vector3 | null = null;
+
+  /**
+   * Players watch the shuttle: turn neck + head toward it (limited to a natural range). Off during
+   * between-point gestures, softer during dives and the get-up.
+   */
+  private trackShuttleWithHead(layer: MocapLayer, dt: number): void {
+    const head = this.bones.get('head');
+    const neck = this.bones.get('neck_01');
+    const look = this.rig.drive.lookLocal;
+    if (!head || !neck) return;
+    if (!this.headFwdLocal) {
+      // the face points along the athlete's forward (-Z of the rig) in the rest pose
+      const restQ = this.restHeadRootQ ?? this.mhRootQuat(head, new THREE.Quaternion());
+      this.headFwdLocal = new THREE.Vector3(0, 0, -1).applyQuaternion(restQ.clone().invert());
+    }
+    const s = layer.activeStroke ?? '';
+    const gesture = !!layer.reactionActive && !layer.reactionActive.startsWith('getup');
+    const goal = !look || gesture ? 0 : s.startsWith('dive') || s.startsWith('getup') ? 0.35 : s ? 0.6 : 0.85;
+    this.headLookW += (goal - this.headLookW) * (1 - Math.exp(-6 * dt));
+    if (!look || this.headLookW < 0.02) return;
+    const headQ = this.mhRootQuat(head, new THREE.Quaternion());
+    const headPos = this.mhRootPos(head, new THREE.Vector3());
+    const cur = this.headFwdLocal.clone().applyQuaternion(headQ).normalize();
+    const want = look.clone().sub(headPos).normalize();
+    // limit: at most ~65 deg away from where the clip already points the face
+    const ang = cur.angleTo(want);
+    const maxAng = THREE.MathUtils.degToRad(65);
+    if (ang > maxAng) want.copy(cur).lerp(want, maxAng / ang).normalize();
+    const delta = new THREE.Quaternion().setFromUnitVectors(cur, want);
+    const id = new THREE.Quaternion();
+    const neckQ = this.mhRootQuat(neck, new THREE.Quaternion());
+    const neckWant = id.clone().slerp(delta, 0.4 * this.headLookW).multiply(neckQ);
+    const neckParent = this.mhRootQuat(neck.parent!, new THREE.Quaternion());
+    neck.quaternion.copy(neckParent.invert().multiply(neckWant));
+    const headWant = id.clone().slerp(delta, this.headLookW).multiply(headQ);
+    const headParent = this.mhRootQuat(head.parent!, new THREE.Quaternion());
+    head.quaternion.copy(headParent.invert().multiply(headWant));
   }
 
   /** two-bone IK toward `target`, bending toward `poleRootPos`, then restoring the end bone's world rotation */

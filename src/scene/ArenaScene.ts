@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COURT, netHeightAt } from '../constants/court';
 import { EffectiveQualityTier, QUALITY_PRESETS } from './QualityManager';
@@ -219,6 +220,7 @@ export class ArenaScene {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.42;
     pmrem.dispose();
+    this.loadHallEnvironment();
 
     this.buildLighting();
     this.buildCourtFloor();
@@ -237,6 +239,41 @@ export class ArenaScene {
     this.smashFlash = this.buildSmashFlash();
     this.buildHawkEyeMarkers();
     this.buildFootworkTarget();
+  }
+
+  private static readonly ARENA_TEX = './textures/arena/';
+
+  /** Real indoor-court HDRI (Poly Haven "Squash Court", CC0) for reflections and skin/fabric lighting. */
+  private loadHallEnvironment(): void {
+    if (typeof document === 'undefined') return;
+    new RGBELoader().load(
+      ArenaScene.ARENA_TEX + 'hall_env.hdr',
+      (hdr) => {
+        hdr.mapping = THREE.EquirectangularReflectionMapping;
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        const env = pmrem.fromEquirectangular(hdr).texture;
+        pmrem.dispose();
+        hdr.dispose();
+        const old = this.scene.environment;
+        this.scene.environment = env;
+        this.scene.environmentIntensity = 0.55;
+        old?.dispose();
+      },
+      undefined,
+      () => {
+        /* keep the procedural room environment */
+      },
+    );
+  }
+
+  private loadArenaTexture(file: string, srgb: boolean, repeatX = 1, repeatY = 1): THREE.Texture {
+    const tex = new THREE.TextureLoader().load(ArenaScene.ARENA_TEX + file);
+    tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    tex.anisotropy = 8;
+    return tex;
   }
 
   private buildLighting(): void {
@@ -322,37 +359,52 @@ export class ArenaScene {
   }
 
   private buildCourtFloor(): void {
-    // Varnished maple hardwood indoor gymnasium floor surrounding the court mat
-    const woodTex = this.createHardwoodTexture();
-    const outerFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(36, 44),
-      new THREE.MeshStandardMaterial({
-        map: woodTex,
-        roughness: 0.30,
-        metalness: 0.06,
-      })
-    );
+    // Varnished sports-hall maple (Poly Haven "Laminate Floor 02", CC0) around the court mat.
+    // Each texture tile covers ~2 m of floor.
+    const floorMat = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0.0, envMapIntensity: 0.9 });
+    if (typeof document !== 'undefined') {
+      floorMat.map = this.loadArenaTexture('hall_floor_diff.webp', true, 18, 22);
+      floorMat.normalMap = this.loadArenaTexture('hall_floor_nor.webp', false, 18, 22);
+      floorMat.normalScale.set(0.6, 0.6);
+      floorMat.roughnessMap = this.loadArenaTexture('hall_floor_rough.webp', false, 18, 22);
+    } else {
+      floorMat.map = this.createHardwoodTexture();
+    }
+    const outerFloor = new THREE.Mesh(new THREE.PlaneGeometry(36, 44), floorMat);
     outerFloor.rotation.x = -Math.PI / 2;
     outerFloor.position.y = -0.004;
     outerFloor.receiveShadow = true;
     this.scene.add(outerFloor);
 
-    // Tournament Emerald PVC Court Mat + deep teal surround mat (9.2m x 16.6m)
+    // Rolled PVC court mat (9.2m x 16.6m) with a fine pebbled grain, laid 4 mm proud of the wood.
     const matW = 9.2;
     const matL = 16.6;
     const tex = this.createCourtTexture(matW, matL);
     const matGeo = new THREE.PlaneGeometry(matW, matL);
     const matMat = new THREE.MeshStandardMaterial({
       map: tex,
-      roughness: 0.46,
-      metalness: 0.04,
+      roughness: 0.6,
+      metalness: 0.0,
+      envMapIntensity: 0.7,
     });
+    if (typeof document !== 'undefined') {
+      matMat.normalMap = this.loadArenaTexture('court_mat_nor.webp', false, matW / 0.32, matL / 0.32);
+      matMat.normalScale.set(0.32, 0.32);
+    }
     this.courtMatMaterial = matMat;
     const courtMat = new THREE.Mesh(matGeo, matMat);
     courtMat.rotation.x = -Math.PI / 2;
     courtMat.position.y = 0;
     courtMat.receiveShadow = true;
     this.scene.add(courtMat);
+    // visible mat edge (thickness) where it meets the wood
+    const edge = new THREE.Mesh(
+      new THREE.BoxGeometry(matW + 0.01, 0.0045, matL + 0.01),
+      new THREE.MeshStandardMaterial({ color: 0x0d1b2a, roughness: 0.7 })
+    );
+    edge.position.y = -0.0024;
+    edge.receiveShadow = true;
+    this.scene.add(edge);
   }
 
   private createCourtTexture(
@@ -427,6 +479,50 @@ export class ArenaScene {
     drawLine(0, -COURT.SHORT_SERVICE_LINE, 0, -COURT.HALF_LENGTH);
     drawLine(0, COURT.SHORT_SERVICE_LINE, 0, COURT.HALF_LENGTH);
 
+    // Mat roll seams (rolls run the full length) and play wear: scuffed footwork zones + sole marks
+    ctx.save();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.16)';
+    ctx.lineWidth = 2;
+    for (const sx of [-2.75, -0.92, 0.92, 2.75]) {
+      ctx.beginPath();
+      ctx.moveTo(toPxX(sx), 0);
+      ctx.lineTo(toPxX(sx), canvas.height);
+      ctx.stroke();
+    }
+    let wr = 9127;
+    const wrand = () => {
+      wr = (wr * 1103515245 + 12345) >>> 0;
+      return wr / 4294967296;
+    };
+    const scuff = (x: number, z: number, rx: number, rz: number, a: number) => {
+      const g = ctx.createRadialGradient(toPxX(x), toPxZ(z), 0, toPxX(x), toPxZ(z), Math.max(rx * pxPerMeterX, rz * pxPerMeterZ));
+      g.addColorStop(0, `rgba(255, 255, 255, ${a})`);
+      g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(toPxX(x), toPxZ(z), rx * pxPerMeterX, rz * pxPerMeterZ, 0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    for (const zs of [-1, 1]) {
+      scuff(0, zs * 3.4, 1.5, 1.2, 0.05); // base position
+      scuff(0, zs * 2.2, 1.1, 0.6, 0.045); // serve / net rush
+      scuff(-2.2, zs * 5.6, 0.9, 0.9, 0.04); // rear corners
+      scuff(2.2, zs * 5.6, 0.9, 0.9, 0.04);
+      for (let i = 0; i < 70; i++) {
+        const x = (wrand() - 0.5) * 5.2;
+        const z = zs * (1.4 + wrand() * 5.0);
+        const len = (4 + wrand() * 14) * (pxPerMeterX / 110);
+        ctx.strokeStyle = `rgba(20, 24, 28, ${0.05 + wrand() * 0.07})`;
+        ctx.lineWidth = 1 + wrand() * 2;
+        const a = wrand() * Math.PI;
+        ctx.beginPath();
+        ctx.moveTo(toPxX(x), toPxZ(z));
+        ctx.lineTo(toPxX(x) + Math.cos(a) * len, toPxZ(z) + Math.sin(a) * len);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
     // Subtle court center watermark text
     ctx.save();
     ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
@@ -468,23 +564,32 @@ export class ArenaScene {
     netCanvas.height = 128;
     const nctx = netCanvas.getContext('2d')!;
     nctx.clearRect(0, 0, 128, 128);
-    nctx.strokeStyle = 'rgba(235, 240, 248, 0.72)';
-    nctx.lineWidth = 4;
+    // Dark twisted-nylon cords on a ~19 mm square mesh with small knots at every crossing
+    nctx.strokeStyle = 'rgba(28, 24, 22, 0.95)';
+    nctx.lineWidth = 3.2;
     for (let i = 0; i <= 128; i += 16) {
       nctx.beginPath();
       nctx.moveTo(i, 0);
       nctx.lineTo(i, 128);
       nctx.stroke();
-
       nctx.beginPath();
       nctx.moveTo(0, i);
       nctx.lineTo(128, i);
       nctx.stroke();
     }
+    nctx.fillStyle = 'rgba(20, 17, 15, 1)';
+    for (let x = 0; x <= 128; x += 16) {
+      for (let y = 0; y <= 128; y += 16) {
+        nctx.beginPath();
+        nctx.arc(x, y, 2.6, 0, Math.PI * 2);
+        nctx.fill();
+      }
+    }
     const netTex = new THREE.CanvasTexture(netCanvas);
     netTex.wrapS = THREE.RepeatWrapping;
     netTex.wrapT = THREE.RepeatWrapping;
-    netTex.repeat.set(64, 8);
+    netTex.repeat.set(40, 5);
+    netTex.anisotropy = 8;
 
     const netHeightSpan = COURT.NET_POST_HEIGHT - COURT.NET_BOTTOM_HEIGHT;
     const netGeo = new THREE.PlaneGeometry(COURT.DOUBLES_WIDTH, netHeightSpan, 48, 10);
@@ -502,13 +607,14 @@ export class ArenaScene {
     netGeo.computeVertexNormals();
     this.netBasePositions = new Float32Array(posAttr.array as Float32Array);
 
+    // Blended (not alpha-tested) so the mesh reads as a dark translucent band at distance, like on TV
     const netMat = new THREE.MeshStandardMaterial({
       map: netTex,
       transparent: true,
-      alphaTest: 0.15,
+      depthWrite: false,
       side: THREE.DoubleSide,
-      color: 0x334155,
-      roughness: 0.85,
+      color: 0xffffff,
+      roughness: 0.9,
     });
 
     this.netMesh = new THREE.Mesh(netGeo, netMat);

@@ -16,6 +16,11 @@ import {
 import { DEFAULT_OWNED_COSMETICS } from '../game/CosmeticShop';
 import { TournamentState } from '../game/TournamentSystem';
 import { TrainingRecords, createDefaultTrainingRecords } from '../game/TrainingSystem';
+import {
+  AchievementProgressMap,
+  backfillLegacyAchievements,
+  sanitizeAchievementMap,
+} from '../game/AchievementSystem';
 import { ArenaThemeId } from '../scene/ArenaScene';
 import { CameraPreset } from '../scene/CameraRig';
 import { GraphicsQualitySetting } from '../scene/QualityManager';
@@ -73,6 +78,7 @@ export interface CareerSaveData {
   ownedCosmetics?: string[];
   activeTournament?: TournamentState | null;
   trainingRecords?: TrainingRecords;
+  achievements?: AchievementProgressMap;
 }
 
 export function computeMatchRewards(
@@ -154,6 +160,7 @@ export function createDefaultSave(): CareerSaveData {
     ownedCosmetics: [...DEFAULT_OWNED_COSMETICS],
     activeTournament: null,
     trainingRecords: createDefaultTrainingRecords(),
+    achievements: {},
   };
 }
 
@@ -290,6 +297,19 @@ export function migrateSaveData(raw: unknown): CareerSaveData | null {
       smashBestKmh: typeof tr.smashBestKmh === 'number' && Number.isFinite(tr.smashBestKmh) ? tr.smashBestKmh : def.smashBestKmh,
     };
   }
+  newest.achievements = backfillLegacyAchievements(
+    sanitizeAchievementMap(candidate.achievements),
+    {
+      wins: newest.wins,
+      losses: newest.losses,
+      rivalWins: newest.rivalWins,
+      careerCreated: newest.career?.created,
+      titlesWon: newest.career?.titlesWon,
+      ownedCosmeticsCount: newest.ownedCosmetics?.length ?? 0,
+      feederBestScore: newest.trainingRecords?.feederBestScore ?? 0,
+      footworkBestTimeSec: newest.trainingRecords?.footworkBestTimeSec ?? null,
+    }
+  );
   return newest;
 }
 

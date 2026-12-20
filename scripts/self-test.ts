@@ -3424,4 +3424,77 @@ console.log('\n[Test 49] 30 Original Achievements, SVG Icons & Idempotent Evalua
   assert(countUnlockedAchievements(map) >= 12, `Expected >=12 unlocked, got ${countUnlockedAchievements(map)}`);
 }
 console.log('  - 30 unique achievements, SVG icons, monotonic progress & idempotent unlock (PASSED)');
+
+// TEST 50: Achievement Progress Persistence, Legacy Backfill & JSON Export/Import
+console.log('\n[Test 50] Achievement Persistence, Legacy v3 Migration & JSON Round-Trip:');
+{
+  const smPrev = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const oldV3 = {
+    version: 3 as const,
+    playerName: '成就遷移測試',
+    stats: { ...DEFAULT_PLAYER_STATS },
+    trainingPoints: 4,
+    fatigue: 0,
+    wins: 6,
+    losses: 2,
+    selectedRivalId: 'chen_yuxiang',
+    rivalWins: { chen_yuxiang: 3, lin_zheyu: 2 },
+    settings: {
+      cameraPreset: 'immersive' as CameraPreset,
+      controlScheme: 'mouse_wasd' as const,
+      assistFootwork: true,
+      showLandingAid: true,
+      touchPreview: false,
+    },
+    career: {
+      created: true,
+      dominantHand: 'right' as const,
+      unlockedTierIndex: 1,
+      titlesWon: { community: 1 },
+      rankingPoints: 200,
+      level: 3,
+      skillPoints: 2,
+    },
+    savedAtIso: new Date().toISOString(),
+  };
+  let h = 0x811c9dc5;
+  const js = JSON.stringify(oldV3);
+  for (let i = 0; i < js.length; i++) { h ^= js.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  mem.set('shuttlelab_v3_save_0', JSON.stringify({ checksum: h >>> 0, payload: oldV3 }));
+  (globalThis as unknown as { localStorage: Partial<Storage> }).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  };
+  try {
+    const sm = new SaveManager();
+    const migrated = sm.load();
+    const ach = migrated.achievements ?? {};
+    assert(Boolean(ach.first_match?.unlockedAtIso), 'Legacy wins+losses must backfill first_match');
+    assert(Boolean(ach.first_win?.unlockedAtIso), 'Legacy wins must backfill first_win');
+    assert(ach.wins_10?.progress === 6, `Expected wins_10 progress=6, got ${ach.wins_10?.progress}`);
+    assert(Boolean(ach.career_created?.unlockedAtIso), 'Legacy career.created must backfill career_created');
+    assert(Boolean(ach.tourney_champ?.unlockedAtIso), 'Legacy titlesWon must backfill tourney_champ');
+
+    // Add partial + newly unlocked achievement, persist & round-trip via JSON export/import
+    const updated = applyAchievementEvent(ach, { type: 'smash_winner_match', count: 4 }, '2026-12-20T04:00:00Z').map;
+    const updated2 = applyAchievementEvent(updated, { type: 'jump_smash' }, '2026-12-20T04:01:00Z').map;
+    migrated.achievements = updated2;
+    sm.save(migrated);
+
+    const reloaded = sm.load();
+    assert(reloaded.achievements?.smash_5_in_match?.progress === 4, 'Partial achievement progress lost on reload');
+    assert(reloaded.achievements?.first_jump_smash?.unlockedAtIso === '2026-12-20T04:01:00Z', 'Unlocked timestamp lost on reload');
+
+    const json = exportSaveJson(reloaded);
+    const imp = importSaveJson(json);
+    assert(imp.ok && imp.data.achievements?.first_jump_smash?.unlockedAtIso === '2026-12-20T04:01:00Z', 'JSON export/import lost achievements');
+    assert(imp.ok && imp.data.achievements?.smash_5_in_match?.progress === 4, 'JSON export/import lost partial progress');
+  } finally {
+    if (smPrev) (globalThis as { localStorage?: Storage }).localStorage = smPrev;
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
+}
+console.log('  - Legacy v3 backfill, v4 reload & JSON export/import round-trip (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

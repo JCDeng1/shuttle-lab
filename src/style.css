@@ -3155,9 +3155,27 @@ body,
 }
 
 @media (max-height: 500px) {
+  .share-card-modal-card {
+    gap: 5px;
+    padding: 10px 14px;
+    max-height: 95dvh;
+  }
+  .share-card-preview-wrap {
+    padding: 4px;
+  }
   .share-card-img {
-    max-height: 44dvh;
-    max-width: 210px;
+    max-height: 46dvh;
+    max-width: 170px;
+  }
+  .share-card-status,
+  .share-card-longpress-hint {
+    font-size: 10px;
+    padding: 3px 8px;
+  }
+  .share-card-actions .primary-btn,
+  .share-card-actions .seg-btn {
+    padding: 8px !important;
+    font-size: 12px !important;
   }
 }
 
@@ -3195,6 +3213,10 @@ body,
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   color: #fef9c3;
   pointer-events: none;
+}
+
+#hud-root.replay-active .achievement-toast {
+  top: max(64px, calc(env(safe-area-inset-top) + 58px));
 }
 
 .ach-toast-icon {

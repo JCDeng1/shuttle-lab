@@ -16,6 +16,7 @@ import {
   AchievementEvent,
   AchievementProgressMap,
   applyAchievementEvent,
+  sanitizeAchievementMap,
 } from './AchievementSystem';
 import { SoundEngine } from '../audio/SoundEngine';
 import { CommentaryEngine } from '../audio/CommentaryEngine';
@@ -331,6 +332,7 @@ export class GameEngine {
     this.callbacks = callbacks;
     this.arena = new ArenaScene(canvas);
     this.careerData = this.saveManager.load();
+    this.achievements = sanitizeAchievementMap(this.careerData.achievements);
     this.arena.setArenaTheme(this.careerData.settings.arenaTheme ?? 'shuttle_lab_arena');
     const initialTier = this.qualityGovernor.setSetting(
       this.careerData.settings.graphicsQuality ?? 'auto'
@@ -742,6 +744,7 @@ export class GameEngine {
     const res = importSaveJson(jsonText);
     if (!res.ok) return { ok: false, error: res.error };
     this.careerData = res.data;
+    this.achievements = sanitizeAchievementMap(this.careerData.achievements);
     this.saveManager.save(this.careerData);
     this.playerRig.applyAppearance(this.careerData.appearance ?? DEFAULT_APPEARANCE);
     this.arena.setArenaTheme(this.careerData.settings.arenaTheme ?? 'shuttle_lab_arena');
@@ -2468,6 +2471,8 @@ export class GameEngine {
   public emitAchievementEvent(event: AchievementEvent): AchievementDef[] {
     const res = applyAchievementEvent(this.achievements, event);
     this.achievements = res.map;
+    this.careerData.achievements = { ...this.achievements };
+    this.saveManager.save(this.careerData);
     for (const ach of res.newlyUnlocked) {
       this.callbacks.onAchievementUnlocked?.(ach);
     }

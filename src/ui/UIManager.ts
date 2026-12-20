@@ -224,6 +224,7 @@ export class UIManager {
     this.selectedScheme = engine.careerData.settings.controlScheme;
     this.selectedAssist = engine.careerData.settings.assistFootwork;
     this.renderShell();
+    this.refreshAchievementCounter();
     this.applyAccessibilityClasses();
     this.renderControlsLegend();
     this.renderCareerPanel();
@@ -1075,6 +1076,7 @@ export class UIManager {
       cd.playerName = nameInput.value;
       if (!cd.career) cd.career = createDefaultCareerProgress();
       cd.career.created = true;
+      this.engine.emitAchievementEvent({ type: 'career_created' });
       this.engine.saveManager.save(cd);
       this.updateSaveBadge();
     });
@@ -3561,6 +3563,10 @@ export class UIManager {
 
   public enqueueAchievementToast(ach: AchievementDef): void {
     this.refreshAchievementCounter();
+    const modal = this.root.querySelector('#achievements-modal');
+    if (modal && !modal.classList.contains('hidden')) {
+      this.renderAchievementsGrid();
+    }
     this.achToastQueue.push(ach);
     if (!this.achToastShowing) this.showNextAchievementToast();
   }

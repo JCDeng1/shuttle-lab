@@ -265,6 +265,10 @@ export class MocapLayer {
       clip = null; // the reaction owns the body (drive celebrations are replaced by it)
     }
     this.prevStroke = isStroke ? clip : null;
+    // a between-point gesture ends as soon as the athlete starts walking (no sliding gestures)
+    if (this.reaction && !this.reaction.clip.startsWith('getup') && Math.hypot(drive.localVel.x, drive.localVel.z) > 0.35) {
+      this.reaction = null;
+    }
     this.relaxWeight += ((this.relaxed && !isStroke ? 1 : 0) - this.relaxWeight) * (1 - Math.exp(-4 * dt));
     if (!isStroke && this.reaction) {
       const r = this.reaction;

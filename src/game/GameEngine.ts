@@ -2705,14 +2705,14 @@ export class GameEngine {
     const l = loseRig.getRealisticBody();
     if (!w?.hasMocap() || !l?.hasMocap()) return;
     if (matchWon) w.mocapReaction('cheer');
-    else if (rallyHits >= 12) w.mocapReaction('cheer2', 2.4);
-    else w.mocapReaction('fistpump', 1.7, 0.4, 2.6);
+    else if (rallyHits >= 12) w.mocapReaction('cheer2', 1.6);
+    else w.mocapReaction('fistpump', 1.4, 0.4, 2.4);
     const ownError = reason === 'out' || reason === 'net' || reason === 'serve_fault';
     if (matchWon) l.mocapReaction('sad');
-    else if (rallyHits >= 12) l.mocapReaction('tired', 2.3, 0, 2.3);
-    else if (ownError) l.mocapReaction('headshake', 1.6);
-    else if (Math.random() < 0.5) l.mocapReaction('frustr', 2.2, 0.6, 3.4);
-    else l.mocapReaction(Math.random() < 0.5 ? 'look' : 'sweat', 2.2, 0, 2.6);
+    else if (rallyHits >= 12) l.mocapReaction('tired', 1.5, 0, 1.8);
+    else if (ownError) l.mocapReaction('headshake', 1.4);
+    else if (Math.random() < 0.5) l.mocapReaction('frustr', 1.5, 0.6, 2.8);
+    else l.mocapReaction(Math.random() < 0.5 ? 'look' : 'sweat', 1.5, 0, 2.0);
     for (const r of [w, l]) r.setMocapRelaxed(true);
   }
 
@@ -2749,7 +2749,7 @@ export class GameEngine {
 
   // ---- walking back to the service courts between points (singles) ----
   private walkBack: { player: THREE.Vector3; ai: THREE.Vector3; elapsed: number } | null = null;
-  private static readonly WALK_REACT_SEC = 0.8;
+  private static readonly WALK_REACT_SEC = 1.4;
   private static readonly WALK_SPEED = 1.8;
 
   /** Next point's serving / receiving spots, walked to during the pause instead of teleporting. */
@@ -2762,7 +2762,7 @@ export class GameEngine {
     const ai = new THREE.Vector3(-rightSign * 0.95, 0, -2.95);
     const dist = Math.max(this.playerPos.distanceTo(player), this.aiPos.distanceTo(ai));
     const need = GameEngine.WALK_REACT_SEC + dist / GameEngine.WALK_SPEED + 0.25;
-    this.phaseTimer = Math.max(this.phaseTimer, Math.min(3.2, need));
+    this.phaseTimer = Math.max(this.phaseTimer, Math.min(3.6, need));
     this.walkBack = { player, ai, elapsed: 0 };
   }
 

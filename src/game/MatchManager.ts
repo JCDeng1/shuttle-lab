@@ -1,4 +1,9 @@
-import { ShotType } from '../constants/court';
+import { MatchDiscipline, ShotType } from '../constants/court';
+import {
+  DoublesRotationState,
+  advanceDoublesRotation,
+  createInitialDoublesRotation,
+} from './DoublesRules';
 
 export type GameMode = 'pro21' | 'quick7' | 'training' | 'tutorial' | 'online';
 export type TrainingDrill =
@@ -202,10 +207,13 @@ export interface MatchStats {
 export interface MatchFormatOptions {
   pointsPerSet?: 7 | 11 | 15 | 21;
   bestOf?: 1 | 3;
+  discipline?: MatchDiscipline;
 }
 
 export class MatchManager {
   public mode: GameMode = 'pro21';
+  public discipline: MatchDiscipline = 'singles';
+  public doublesRotation: DoublesRotationState = createInitialDoublesRotation('player');
   public drill: TrainingDrill = 'mixed';
   public targetPoints = 21;
   public bestOf: 1 | 3 = 3;
@@ -297,6 +305,8 @@ export class MatchManager {
 
   public startNewMatch(mode: GameMode, drill: TrainingDrill = 'mixed', opts?: MatchFormatOptions): void {
     this.mode = mode;
+    this.discipline = opts?.discipline ?? 'singles';
+    this.doublesRotation = createInitialDoublesRotation('player');
     this.drill = drill;
     this.targetPoints = opts?.pointsPerSet ?? (mode === 'quick7' ? 7 : 21);
     this.bestOf = opts?.bestOf ?? (mode === 'quick7' ? 1 : 3);
@@ -334,6 +344,9 @@ export class MatchManager {
   }
 
   public getServiceCourt(): 'right' | 'left' {
+    if (this.discipline === 'doubles') {
+      return this.doublesRotation.serverCourt;
+    }
     const score = this.server === 'player' ? this.playerScore : this.aiScore;
     return score % 2 === 0 ? 'right' : 'left';
   }
@@ -449,6 +462,14 @@ export class MatchManager {
     else this.aiScore++;
 
     this.server = winner;
+    if (this.discipline === 'doubles') {
+      this.doublesRotation = advanceDoublesRotation(
+        this.doublesRotation,
+        winner,
+        this.playerScore,
+        this.aiScore
+      );
+    }
     this.rallyHits = 0;
 
     // Standard 7/11/15/21-point win condition (win by 2, capped)
@@ -490,6 +511,7 @@ export class MatchManager {
       this.playerChallengesLeft = 2;
       this.aiChallengesLeft = 2;
       this.endsSwapped = !this.endsSwapped;
+      this.doublesRotation = createInitialDoublesRotation(winner);
       this.currentSetStats = this.createEmptySetStats();
       return { setWon: true, matchWon: false, changeEnds: true, completedSet };
     }

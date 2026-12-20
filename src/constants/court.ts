@@ -46,6 +46,43 @@ export function isInsideSinglesCourt(x: number, z: number, includeCorkRadius = t
   );
 }
 
+export type MatchDiscipline = 'singles' | 'doubles';
+
+export function isInsideDoublesCourt(x: number, z: number, includeCorkRadius = true): boolean {
+  const tol = includeCorkRadius ? COURT.SHUTTLE_CORK_RADIUS : 0;
+  return (
+    Math.abs(x) <= COURT.DOUBLES_HALF_WIDTH + tol &&
+    Math.abs(z) <= COURT.HALF_LENGTH + tol
+  );
+}
+
+/**
+ * Doubles service court is SHORT and WIDE:
+ * z between short service line (1.98m) and doubles long service line (5.94m),
+ * x between center line (0) and doubles sideline (3.05m) on the expected diagonal side.
+ */
+export function isInsideDoublesServiceBox(
+  x: number,
+  z: number,
+  targetSide: 'player' | 'ai',
+  expectedCourt: 'right' | 'left',
+  includeCorkRadius = true
+): boolean {
+  const tol = includeCorkRadius ? COURT.SHUTTLE_CORK_RADIUS : 0;
+  const absZ = Math.abs(z);
+  const zSignValid = targetSide === 'ai' ? z < 0 : z > 0;
+  if (!zSignValid) return false;
+  if (absZ < COURT.SHORT_SERVICE_LINE - tol || absZ > COURT.DOUBLES_LONG_SERVICE_LINE + tol) {
+    return false;
+  }
+  if (Math.abs(x) > COURT.DOUBLES_HALF_WIDTH + tol) return false;
+
+  if (targetSide === 'ai') {
+    return expectedCourt === 'right' ? x <= tol : x >= -tol;
+  }
+  return expectedCourt === 'right' ? x >= -tol : x <= tol;
+}
+
 export function isInsideServiceBox(
   x: number,
   z: number,

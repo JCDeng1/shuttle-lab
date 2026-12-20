@@ -2717,6 +2717,18 @@ export class GameEngine {
     else if (Math.random() < 0.5) l.mocapReaction('frustr', 1.5, 0.6, 2.8);
     else l.mocapReaction(Math.random() < 0.5 ? 'look' : 'sweat', 1.5, 0, 2.0);
     for (const r of [w, l]) r.setMocapRelaxed(true);
+    if (this.match.discipline === 'doubles') {
+      const wp = (winner === 'player' ? this.partnerRig : this.aiPartnerRig)?.getRealisticBody();
+      const lp = (winner === 'player' ? this.aiPartnerRig : this.partnerRig)?.getRealisticBody();
+      if (wp?.hasMocap()) {
+        wp.mocapReaction('fistpump', 1.3, 0.5, 2.3);
+        wp.setMocapRelaxed(true);
+      }
+      if (lp?.hasMocap()) {
+        lp.mocapReaction(Math.random() < 0.5 ? 'look' : 'sweat', 1.4, 0, 1.9);
+        lp.setMocapRelaxed(true);
+      }
+    }
   }
 
   private setAthletesRelaxed(relaxed: boolean): void {

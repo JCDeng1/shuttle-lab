@@ -4,6 +4,7 @@ import { ShuttlePhysics } from '../physics/ShuttlePhysics';
 import { AthleteStats, RIVALS, RivalProfile, computeDerivedCaps, computeStaminaSpeedFactor } from './AthleteProfile';
 import { ShotIntent } from './InputController';
 import { InterceptPlan, InterceptPlanner } from './InterceptPlanner';
+import { PlayerScout } from './PlayerScout';
 import { ResolvedShot, ShotSystem } from './ShotSystem';
 
 export type AIDifficulty = 'amateur' | 'club' | 'pro';
@@ -55,6 +56,8 @@ export class BadmintonAI {
 
   // Rolling 4-shot player pattern history to prevent single-tactic spam exploits
   private playerHistory: Array<{ shotType: ShotType; targetX: number; targetZ: number }> = [];
+  // Rolling 20-shot player scouting memory (persists across rallies within a match)
+  public readonly scout = new PlayerScout();
   private anticipatedBaseOffset = new THREE.Vector3(0, 0, 0);
 
   public resetToBase(): void {
@@ -68,9 +71,19 @@ export class BadmintonAI {
     this.anticipatedBaseOffset.set(0, 0, 0);
   }
 
+  public resetMatchMemory(): void {
+    this.scout.reset();
+    this.resetToBase();
+  }
+
   public recordPlayerPattern(shotType: ShotType, targetX: number, targetZ: number): void {
     this.playerHistory.push({ shotType, targetX, targetZ });
     if (this.playerHistory.length > 4) this.playerHistory.shift();
+    this.scout.recordShot(shotType, targetX, targetZ);
+  }
+
+  public recordPlayerSideOutcome(playerHitX: number, playerErrored: boolean): void {
+    this.scout.recordSideOutcome(playerHitX, playerErrored);
   }
 
   public notifyPlayerHit(): void {
@@ -100,6 +113,18 @@ export class BadmintonAI {
           THREE.MathUtils.clamp(last.targetX * 0.28, -0.7, 0.7),
           0,
           THREE.MathUtils.clamp((last.targetZ + 3.5) * 0.22, -0.8, 0.8)
+        );
+      }
+    }
+
+    // Club/Pro AI also reads the player's rolling 20-shot zone distribution for safe pre-positioning
+    if (this.difficulty !== 'amateur' && this.scout.getHistoryLength() >= 8) {
+      const scoutBias = this.scout.getAnticipatedZoneOffset();
+      if (Math.abs(scoutBias.x) > 0.02 || Math.abs(scoutBias.z) > 0.02) {
+        this.anticipatedBaseOffset.set(
+          THREE.MathUtils.clamp(this.anticipatedBaseOffset.x * 0.5 + scoutBias.x * 0.7, -0.65, 0.65),
+          0,
+          THREE.MathUtils.clamp(this.anticipatedBaseOffset.z * 0.5 + scoutBias.z * 0.7, -0.55, 0.55)
         );
       }
     }
@@ -325,11 +350,19 @@ export class BadmintonAI {
     }
 
     const openSideX = opponentPos.x >= 0 ? -1 : 1;
-    let aimX = openSideX * (0.68 + Math.random() * 0.28) * mod.cornerPrecision;
+    let targetSignX = openSideX;
+    let aimX = targetSignX * (0.68 + Math.random() * 0.28) * mod.cornerPrecision;
+    if (this.difficulty !== 'amateur') {
+      const weakSide = this.scout.getPlayerWeakSide();
+      if (weakSide && Math.random() < 0.68) {
+        targetSignX = weakSide === 'left' ? -1 : 1;
+        aimX = targetSignX * (0.58 + Math.random() * 0.34) * mod.cornerPrecision;
+      }
+    }
     if (!isHigh && playerSpammingSmash && this.difficulty !== 'amateur') {
-      if (intent === 'finesse') aimX = openSideX * 0.84 * mod.cornerPrecision;
-      else if (intent === 'clear') aimX = -0.86 * mod.cornerPrecision;
-      else aimX = openSideX * 0.84 * mod.cornerPrecision;
+      if (intent === 'finesse') aimX = targetSignX * 0.84 * mod.cornerPrecision;
+      else if (intent === 'clear') aimX = (this.scout.getPlayerWeakSide() === 'right' ? 0.86 : -0.86) * mod.cornerPrecision;
+      else aimX = targetSignX * 0.84 * mod.cornerPrecision;
     }
     // Negative aimZ = deeper toward opponent baseline; positive = tight near net
     const aimZ =

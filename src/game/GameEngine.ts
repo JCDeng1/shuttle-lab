@@ -812,6 +812,7 @@ export class GameEngine {
     this.tutorialFrozen = false;
     this.callbacks.onTutorialUpdate?.(null);
     this.ai.difficulty = difficulty;
+    this.ai.resetMatchMemory();
     this.match.startNewMatch(mode, drill, format);
     const isDoubles = this.match.discipline === 'doubles';
     this.cameraRig.doublesMode = isDoubles;
@@ -2286,6 +2287,9 @@ export class GameEngine {
       }
       if (winner === 'ai' && (reason === 'out' || reason === 'net' || reason === 'serve_fault') && this.shuttle.lastHitter === 'player') {
         this.setUnforcedErrors += 1;
+        this.ai.recordPlayerSideOutcome(this.lastPlayerHitPos.x, true);
+      } else if (winner === 'player') {
+        this.ai.recordPlayerSideOutcome(this.lastPlayerHitPos.x, false);
       }
       if (rallyHitsCount >= 10) {
         this.emitAchievementEvent({ type: 'rally_hits', hits: rallyHitsCount });

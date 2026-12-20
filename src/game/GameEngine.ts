@@ -673,6 +673,26 @@ export class GameEngine {
     return this.qualityGovernor.effectiveTier;
   }
 
+  public setButtonSize(size: 'standard' | 'large'): void {
+    this.careerData.settings.buttonSize = size;
+    this.saveManager.save(this.careerData);
+  }
+
+  public setLeftHandMirror(enabled: boolean): void {
+    this.careerData.settings.leftHandMirror = enabled;
+    this.saveManager.save(this.careerData);
+  }
+
+  public triggerHaptic(pattern: number | number[]): void {
+    if (!(this.careerData.settings.hapticsEnabled ?? true)) return;
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+    try {
+      navigator.vibrate(pattern);
+    } catch {
+      // Ignore blocked/unsupported vibrate calls
+    }
+  }
+
   public startGame(
     mode: GameMode,
     difficulty: AIDifficulty,
@@ -1020,6 +1040,7 @@ export class GameEngine {
     if (score.lastPointWinner && !immediateServe) {
       const winnerLocal: 'player' | 'ai' = score.lastPointWinner === localSide ? 'player' : 'ai';
       this.sound.playPointReaction(winnerLocal, false);
+      this.triggerHaptic(winnerLocal === 'player' ? [18, 40, 28] : 20);
       const reasonText =
         score.reason === 'net'
           ? '掛網失誤'
@@ -1622,15 +1643,9 @@ export class GameEngine {
       } else if (isSmash) {
         this.hitStopTimer = 0.025;
       }
-      if (actor === 'player' && hapticsOn && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        const ms = resolved.shotType === 'JUMP_SMASH' ? 28 : (isSmash || resolved.timingGrade === 'PERFECT') ? 16 : 0;
-        if (ms > 0) {
-          try {
-            navigator.vibrate(ms);
-          } catch {
-            // Ignore blocked/unsupported vibrate calls
-          }
-        }
+      if (actor === 'player') {
+        const ms = resolved.shotType === 'JUMP_SMASH' ? 28 : (isSmash || resolved.timingGrade === 'PERFECT') ? 16 : 10;
+        this.triggerHaptic(ms);
       }
     }
 
@@ -1993,6 +2008,7 @@ export class GameEngine {
         ((pLead && this.match.playerSets >= setsToWin - 1) ||
           (aLead && this.match.aiSets >= setsToWin - 1));
       this.sound.playPointReaction(winner, isSmashWinner || rallyHitsCount >= 10);
+      this.triggerHaptic(winner === 'player' ? [18, 40, 28] : 20);
       this.sound.playPlayerShout(winner, isSmashWinner);
       this.sound.playUmpireCall(
         this.match.playerScore,

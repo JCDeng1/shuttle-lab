@@ -42,6 +42,8 @@ export interface SaveSettings {
   matchBestOf?: 1 | 3;
   onlineServerUrl?: string;
   graphicsQuality?: GraphicsQualitySetting;
+  buttonSize?: 'standard' | 'large';
+  leftHandMirror?: boolean;
 }
 
 export const CURRENT_SAVE_VERSION = 4;
@@ -134,6 +136,8 @@ export function createDefaultSave(): CareerSaveData {
       matchBestOf: 3,
       onlineServerUrl: 'ws://localhost:8787',
       graphicsQuality: 'auto',
+      buttonSize: 'standard',
+      leftHandMirror: false,
     },
     savedAtIso: new Date().toISOString(),
     tutorialCompleted: false,
@@ -226,6 +230,8 @@ export function migrateSaveData(raw: unknown): CareerSaveData | null {
       newest.settings?.graphicsQuality === 'high'
         ? newest.settings.graphicsQuality
         : 'auto',
+    buttonSize: newest.settings?.buttonSize === 'large' ? 'large' : 'standard',
+    leftHandMirror: Boolean(newest.settings?.leftHandMirror),
   };
   if (typeof candidate.tutorialCompleted !== 'boolean') {
     newest.tutorialCompleted = (newest.wins + newest.losses) > 0;

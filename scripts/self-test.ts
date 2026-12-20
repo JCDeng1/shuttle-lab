@@ -3090,4 +3090,56 @@ console.log('\n[Test 43] Performance Auto-Quality Governor & Graphics Presets:')
   }
 }
 console.log('  - Presets, auto downgrade/upgrade, cooldown & manual lock verified (PASSED)');
+
+// TEST 44: Accessibility Options Defaults & v3->v4 Save Migration
+console.log('\n[Test 44] Accessibility Options (Button Size, Left-Hand Mirror, Haptics):');
+{
+  const smPrev = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const oldV3 = {
+    version: 3 as const,
+    playerName: '無障礙測試',
+    stats: { ...DEFAULT_PLAYER_STATS },
+    trainingPoints: 0,
+    fatigue: 0,
+    wins: 0,
+    losses: 0,
+    selectedRivalId: 'chen_yuxiang',
+    rivalWins: {},
+    settings: { cameraPreset: 'immersive' as CameraPreset, controlScheme: 'mouse_wasd' as const, assistFootwork: true, showLandingAid: true, touchPreview: false },
+    savedAtIso: new Date().toISOString(),
+  };
+  let h = 0x811c9dc5;
+  const js = JSON.stringify(oldV3);
+  for (let i = 0; i < js.length; i++) { h ^= js.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  mem.set('shuttlelab_v3_save_0', JSON.stringify({ checksum: h >>> 0, payload: oldV3 }));
+  (globalThis as unknown as { localStorage: Partial<Storage> }).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  };
+  try {
+    const sm = new SaveManager();
+    const s = sm.load();
+    assert(s.settings.buttonSize === 'standard', `Expected default standard buttonSize, got ${s.settings.buttonSize}`);
+    assert(s.settings.leftHandMirror === false, 'Expected default leftHandMirror=false');
+    assert(s.settings.hapticsEnabled === true, 'Expected default hapticsEnabled=true');
+    assert(s.settings.graphicsQuality === 'auto', 'Expected default graphicsQuality=auto');
+    s.settings.buttonSize = 'large';
+    s.settings.leftHandMirror = true;
+    s.settings.hapticsEnabled = false;
+    sm.save(s);
+    const s2 = sm.load();
+    assert(
+      s2.settings.buttonSize === 'large' &&
+        s2.settings.leftHandMirror === true &&
+        s2.settings.hapticsEnabled === false,
+      'Accessibility settings failed to persist'
+    );
+  } finally {
+    if (smPrev) (globalThis as { localStorage?: Storage }).localStorage = smPrev;
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
+}
+console.log('  - buttonSize, leftHandMirror, hapticsEnabled & graphicsQuality migration (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

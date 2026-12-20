@@ -198,6 +198,7 @@ export class UIManager {
     this.selectedScheme = engine.careerData.settings.controlScheme;
     this.selectedAssist = engine.careerData.settings.assistFootwork;
     this.renderShell();
+    this.applyAccessibilityClasses();
     this.renderControlsLegend();
     this.renderCareerPanel();
     this.renderTrainingPanel();
@@ -538,7 +539,18 @@ export class UIManager {
               </div>
             </div>
             <div class="setting-row">
-              <span>📳 震動與鏡頭震動</span>
+              <span>🔘 觸控按鈕大小</span>
+              <div class="segmented" id="setting-btnsize-seg" style="grid-template-columns:1fr 1fr;width:136px;">
+                <button type="button" class="seg-btn" data-bsize="standard">標準</button>
+                <button type="button" class="seg-btn" data-bsize="large">大</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>🤚 左撇子按鈕鏡像</span>
+              <button id="setting-mirror-btn" class="mini-btn">${this.engine.careerData.settings.leftHandMirror ? '開啟' : '關閉'}</button>
+            </div>
+            <div class="setting-row">
+              <span>📳 震動回饋（擊球與得分）</span>
               <button id="setting-haptics-btn" class="mini-btn">${(this.engine.careerData.settings.hapticsEnabled ?? true) ? '開啟' : '關閉'}</button>
             </div>
             <div class="setting-row">
@@ -1616,6 +1628,13 @@ export class UIManager {
     this.engine.saveManager.save(this.engine.careerData);
   }
 
+  private applyAccessibilityClasses(): void {
+    const bSize = this.engine.careerData.settings.buttonSize ?? 'standard';
+    const mirrorOn = Boolean(this.engine.careerData.settings.leftHandMirror);
+    this.root.classList.toggle('btn-size-large', bSize === 'large');
+    this.root.classList.toggle('left-hand-mirror', mirrorOn);
+  }
+
   private renderCareerGuideStep(): void {
     const steps: Array<{ icon: string; title: string; body: string }> = [
       {
@@ -2071,6 +2090,22 @@ export class UIManager {
       this.syncSettingsUI();
     });
 
+    this.root.querySelectorAll('#setting-btnsize-seg .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const size = (btn as HTMLElement).dataset.bsize as 'standard' | 'large';
+        this.engine.setButtonSize(size);
+        this.applyAccessibilityClasses();
+        this.syncSettingsUI();
+      });
+    });
+
+    this.root.querySelector('#setting-mirror-btn')?.addEventListener('click', () => {
+      const next = !(this.engine.careerData.settings.leftHandMirror ?? false);
+      this.engine.setLeftHandMirror(next);
+      this.applyAccessibilityClasses();
+      this.syncSettingsUI();
+    });
+
     this.root.querySelectorAll('#setting-quality-seg .seg-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const q = (btn as HTMLElement).dataset.q as GraphicsQualitySetting;
@@ -2240,12 +2275,38 @@ export class UIManager {
     const urlInp = this.root.querySelector('#setting-online-url') as HTMLInputElement | null;
     if (urlInp) urlInp.value = this.engine.online.serverUrl;
     const qSet = this.engine.careerData.settings.graphicsQuality ?? 'auto';
+    this.root.querySelectorAll('#setting-btnsize-seg .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const size = (btn as HTMLElement).dataset.bsize as 'standard' | 'large';
+        this.engine.setButtonSize(size);
+        this.applyAccessibilityClasses();
+        this.syncSettingsUI();
+      });
+    });
+
+    this.root.querySelector('#setting-mirror-btn')?.addEventListener('click', () => {
+      const next = !(this.engine.careerData.settings.leftHandMirror ?? false);
+      this.engine.setLeftHandMirror(next);
+      this.applyAccessibilityClasses();
+      this.syncSettingsUI();
+    });
+
     this.root.querySelectorAll('#setting-quality-seg .seg-btn').forEach((btn) => {
       btn.classList.toggle('selected', (btn as HTMLElement).dataset.q === qSet);
     });
     const qTierEl = this.root.querySelector('#val-quality-tier');
     if (qTierEl) {
       qTierEl.textContent = `目前：${QUALITY_PRESETS[this.engine.getEffectiveQualityTier()].labelZh}`;
+    }
+    const bSize = this.engine.careerData.settings.buttonSize ?? 'standard';
+    this.root.querySelectorAll('#setting-btnsize-seg .seg-btn').forEach((btn) => {
+      btn.classList.toggle('selected', (btn as HTMLElement).dataset.bsize === bSize);
+    });
+    const mirrorOn = Boolean(this.engine.careerData.settings.leftHandMirror);
+    const mirrorBtn = this.root.querySelector('#setting-mirror-btn');
+    if (mirrorBtn) {
+      mirrorBtn.textContent = mirrorOn ? '開啟' : '關閉';
+      mirrorBtn.classList.toggle('off', !mirrorOn);
     }
     const commSubOn = Boolean(this.engine.careerData.settings.commentarySubtitles);
     this.settingCommentarySubBtnEl.textContent = commSubOn ? '開啟' : '關閉';

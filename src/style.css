@@ -2652,3 +2652,150 @@ body,
   line-height: 1.55;
   color: #cbd5e1;
 }
+
+/* Round 14: Accessibility — Large Touch Buttons & Left-Hand Control Mirroring */
+#hud-root.btn-size-large .touch-arc-pad {
+  width: 194px;
+  height: 180px;
+}
+
+#hud-root.btn-size-large .touch-shot-btn {
+  width: 72px;
+  height: 72px;
+  font-size: 13.5px;
+}
+
+#hud-root.btn-size-large .touch-shot-btn.attack {
+  width: 84px;
+  height: 84px;
+  font-size: 14.5px;
+}
+
+#hud-root.btn-size-large .touch-shot-btn.clear {
+  right: 98px;
+  bottom: 10px;
+}
+
+#hud-root.btn-size-large .touch-shot-btn.finesse {
+  right: 92px;
+  bottom: 92px;
+}
+
+#hud-root.btn-size-large .touch-shot-btn.drive {
+  right: 8px;
+  bottom: 96px;
+}
+
+@media (max-width: 420px) {
+  #hud-root.btn-size-large .touch-arc-pad {
+    width: 184px;
+    height: 170px;
+  }
+  #hud-root.btn-size-large .touch-shot-btn {
+    width: 68px;
+    height: 68px;
+  }
+  #hud-root.btn-size-large .touch-shot-btn.attack {
+    width: 80px;
+    height: 80px;
+  }
+  #hud-root.btn-size-large .touch-shot-btn.clear {
+    right: 92px;
+  }
+  #hud-root.btn-size-large .touch-shot-btn.finesse {
+    right: 86px;
+    bottom: 88px;
+  }
+  #hud-root.btn-size-large .touch-shot-btn.drive {
+    bottom: 92px;
+  }
+}
+
+/* Left-hand mirroring: minimap/joystick move to bottom-right; shot pad moves to bottom-left */
+#hud-root.left-hand-mirror .touch-minimap {
+  left: auto;
+  right: max(16px, calc(env(safe-area-inset-right) + 10px));
+}
+
+#hud-root.left-hand-mirror .minimap-legend {
+  left: auto;
+  right: 0;
+}
+
+#hud-root.left-hand-mirror .touch-joystick {
+  left: auto;
+  right: max(20px, calc(env(safe-area-inset-right) + 10px));
+}
+
+#hud-root.left-hand-mirror .touch-split-btn {
+  left: auto;
+  right: max(26px, calc(env(safe-area-inset-right) + 12px));
+}
+
+#hud-root.left-hand-mirror .touch-arc-pad {
+  right: auto;
+  left: max(16px, calc(env(safe-area-inset-left) + 10px));
+}
+
+#hud-root.left-hand-mirror .touch-shot-btn.attack {
+  right: auto;
+  left: 4px;
+}
+
+#hud-root.left-hand-mirror .touch-shot-btn.clear {
+  right: auto;
+  left: 90px;
+}
+
+#hud-root.left-hand-mirror .touch-shot-btn.finesse {
+  right: auto;
+  left: 84px;
+}
+
+#hud-root.left-hand-mirror .touch-shot-btn.drive {
+  right: auto;
+  left: 8px;
+}
+
+#hud-root.left-hand-mirror.btn-size-large .touch-shot-btn.clear {
+  left: 98px;
+}
+
+#hud-root.left-hand-mirror.btn-size-large .touch-shot-btn.finesse {
+  left: 92px;
+}
+
+@media (max-width: 420px) {
+  #hud-root.left-hand-mirror.btn-size-large .touch-shot-btn.clear {
+    left: 92px;
+  }
+  #hud-root.left-hand-mirror.btn-size-large .touch-shot-btn.finesse {
+    left: 86px;
+  }
+}
+
+#hud-root.left-hand-mirror.touch-active .chosen-shot {
+  right: auto;
+  left: max(16px, calc(env(safe-area-inset-left) + 10px));
+}
+
+@media (max-height: 500px) {
+  #hud-root.left-hand-mirror .touch-minimap {
+    right: max(14px, calc(env(safe-area-inset-right) + 8px));
+  }
+  #hud-root.left-hand-mirror .touch-arc-pad {
+    left: max(14px, calc(env(safe-area-inset-left) + 8px));
+  }
+  #hud-root.left-hand-mirror.touch-active .chosen-shot {
+    left: max(14px, calc(env(safe-area-inset-left) + 8px));
+  }
+  #hud-root.left-hand-mirror .touch-shot-btn.clear {
+    left: 78px;
+  }
+  #hud-root.left-hand-mirror .touch-shot-btn.finesse {
+    left: 74px;
+  }
+  #hud-root.left-hand-mirror .touch-shot-btn.drive {
+    left: 6px;
+  }
+}

@@ -3946,6 +3946,28 @@ console.log('\n[Test 55] Appearance Variety: Body Types, 6 Hair Styles, Name-Bas
 }
 
 // ---------------------------------------------------------------------------
+// TEST 57: Rebuilding a Posed, Rotated Rival Must Not Re-Bind the Skeleton
+// ---------------------------------------------------------------------------
+console.log('\n[Test 57] Mid-Match Body Rebuild Keeps Bind Pose (no stretched rival limbs):');
+{
+  const rig = new HumanRig(AI_THEME);
+  const inversesBefore = rig.skeleton.boneInverses.map((m) => m.toArray().map((v) => v.toFixed(5)).join(','));
+  // Rival stands on the far side facing the player, mid-stance: rotated root + bent joints.
+  rig.root.position.set(1.2, 0, -4.5);
+  rig.root.rotation.y = Math.PI;
+  for (const b of rig.skeleton.bones) { b.rotation.x += 0.35; b.rotation.z -= 0.2; }
+  rig.root.updateMatrixWorld(true);
+  rig.applyAppearance({ ...DEFAULT_APPEARANCE, bodyType: 'sturdy', hairStyle: 'buzz_cut' });
+  rig.applyAppearance({ ...DEFAULT_APPEARANCE, bodyType: 'lean', hairStyle: 'side_part' });
+  const inversesAfter = rig.skeleton.boneInverses.map((m) => m.toArray().map((v) => v.toFixed(5)).join(','));
+  const changed = inversesAfter.filter((v, i) => v !== inversesBefore[i]).length;
+  assert(changed === 0, `Body rebuild re-bound ${changed} bones from the live pose (rival limbs would stretch)`);
+  const skinned = rig.root.children.filter((c) => (c as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh[];
+  assert(skinned.every((m) => m.bindMatrix.equals(new THREE.Matrix4())), 'Rebuilt body meshes must keep an identity bind matrix');
+  console.log(`  - ${rig.skeleton.bones.length} bone inverses unchanged after 2 rebuilds on a posed, rotated rig (PASSED)`);
+}
+
+// ---------------------------------------------------------------------------
 // TEST 56: Hit-Effects Switch Suppresses Racket Trail
 // ---------------------------------------------------------------------------
 console.log('\n[Test 56] Hit-Effects Switch Suppresses Racket Swing Trail:');

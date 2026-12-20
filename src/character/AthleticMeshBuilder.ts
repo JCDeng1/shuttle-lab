@@ -89,6 +89,9 @@ export interface LoftRing {
   shape?: (theta: number, rx: number, rz: number) => [number, number];
 }
 
+/** Body meshes are parented to the rig root with an identity local transform. */
+const IDENTITY_BIND = new THREE.Matrix4();
+
 /**
  * Builds a continuous, smoothly skinned organic mesh by lofting cross-section rings
  * in root-space coordinates. Outward normals are guaranteed for bottom-to-top rings.
@@ -194,7 +197,10 @@ export function buildSkinnedLoft(
   mesh.frustumCulled = false;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  mesh.bind(skeleton);
+  // Pass the bind matrix explicitly: bind(skeleton) alone makes three.js call
+  // skeleton.calculateInverses() from the CURRENT pose, which corrupts the shared
+  // skeleton when a body is rebuilt mid-match (posed, rotated rig).
+  mesh.bind(skeleton, IDENTITY_BIND);
   return mesh;
 }
 
@@ -263,7 +269,7 @@ function appendRigidSkinnedParts(
   baseGeo.dispose();
   partsGeo.dispose();
   skinnedMesh.geometry = merged;
-  skinnedMesh.bind(skeleton);
+  skinnedMesh.bind(skeleton, IDENTITY_BIND);
 }
 
 export function createJerseyTexture(palette: AthletePalette): THREE.CanvasTexture {

@@ -189,6 +189,9 @@ export class CharacterAnimator {
     return this.activeAction ? this.actionTime / Math.max(0.01, this.actionDuration) : 0;
   }
 
+  private squeakCooldown = 0;
+  private readonly prevLocalVel = new THREE.Vector3();
+
   public setShuttleLookTarget(worldPos: THREE.Vector3): void {
     this.headLookTarget.copy(worldPos);
   }
@@ -203,13 +206,21 @@ export class CharacterAnimator {
     if (planarSpeed > 0.25) {
       this.locoPhase += dt * (4.8 + planarSpeed * 1.45);
       const stepSign = Math.sin(this.locoPhase) >= 0 ? 1 : -1;
-      if (stepSign !== this.prevStepSign && !this.activeAction) {
-        this.prevStepSign = stepSign;
-        if (planarSpeed > 2.4) {
-          this.callbacks.onFootstep?.(Math.min(1, planarSpeed / 5.5), false);
-        }
+      if (stepSign !== this.prevStepSign) this.prevStepSign = stepSign;
+    }
+    // Court shoes squeak when the athlete brakes or changes direction hard, not on every stride.
+    this.squeakCooldown = Math.max(0, this.squeakCooldown - dt);
+    if (dt > 1e-4) {
+      const ax = (localVel.x - this.prevLocalVel.x) / dt;
+      const az = (localVel.z - this.prevLocalVel.z) / dt;
+      const accel = Math.hypot(ax, az);
+      const prevSpeed = Math.hypot(this.prevLocalVel.x, this.prevLocalVel.z);
+      if (accel > 14 && Math.max(prevSpeed, planarSpeed) > 1.4 && this.squeakCooldown <= 0 && !this.activeAction) {
+        this.callbacks.onFootstep?.(Math.min(1, 0.45 + accel / 40), false);
+        this.squeakCooldown = 0.42;
       }
     }
+    this.prevLocalVel.copy(localVel);
 
     evaluateLocomotionPose(localVel.x, localVel.z, this.locoPhase, this.breathPhase, this.locoPose);
 
@@ -235,11 +246,11 @@ export class CharacterAnimator {
           this.activeAction === 'NET_LUNGE_FH' ||
           this.activeAction === 'NET_LUNGE_BH' ||
           this.activeAction === 'UNDERARM_LIFT' ||
-          this.activeAction === 'DIVING_SAVE' ||
-          this.activeAction === 'SPLIT_STEP'
+          this.activeAction === 'DIVING_SAVE'
         ) {
+          // (the split step is a soft landing, not a squeak)
           this.lungeStepTriggered = true;
-          this.callbacks.onFootstep?.(0.9, this.activeAction !== 'SPLIT_STEP');
+          this.callbacks.onFootstep?.(0.9, true);
         }
       }
 

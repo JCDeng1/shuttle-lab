@@ -2761,7 +2761,8 @@ export class GameEngine {
     const player = new THREE.Vector3(rightSign * 0.95, 0, 2.85);
     const ai = new THREE.Vector3(-rightSign * 0.95, 0, -2.95);
     const dist = Math.max(this.playerPos.distanceTo(player), this.aiPos.distanceTo(ai));
-    const need = GameEngine.WALK_REACT_SEC + dist / GameEngine.WALK_SPEED + 0.25;
+    const downExtra = this.playerRig.getRealisticBody()?.isDown || this.aiRig.getRealisticBody()?.isDown ? 1.0 : 0;
+    const need = GameEngine.WALK_REACT_SEC + downExtra + dist / GameEngine.WALK_SPEED + 0.25;
     this.phaseTimer = Math.max(this.phaseTimer, Math.min(3.6, need));
     this.walkBack = { player, ai, elapsed: 0 };
   }
@@ -2770,8 +2771,9 @@ export class GameEngine {
     const wb = this.walkBack;
     if (!wb) return;
     wb.elapsed += dt;
-    const step = (pos: THREE.Vector3, vel: THREE.Vector3, goal: THREE.Vector3) => {
-      if (wb.elapsed < GameEngine.WALK_REACT_SEC) {
+    const step = (pos: THREE.Vector3, vel: THREE.Vector3, goal: THREE.Vector3, rig: HumanRig) => {
+      // wait until the gesture is over and the athlete is back on his feet
+      if (wb.elapsed < GameEngine.WALK_REACT_SEC || rig.getRealisticBody()?.isDown) {
         vel.set(0, 0, 0);
         return;
       }
@@ -2789,8 +2791,8 @@ export class GameEngine {
       pos.addScaledVector(d.normalize(), m);
       vel.copy(d).multiplyScalar(m / dt);
     };
-    step(this.playerPos, this.playerVel, wb.player);
-    step(this.aiPos, this.aiVel, wb.ai);
+    step(this.playerPos, this.playerVel, wb.player, this.playerRig);
+    step(this.aiPos, this.aiVel, wb.ai, this.aiRig);
   }
 
   /** Never dive for a shuttle that is clearly going out. */

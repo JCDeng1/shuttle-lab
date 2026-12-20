@@ -689,6 +689,11 @@ export class RealisticAthlete {
     this.mocap?.playReaction(clip, dur, from, to);
   }
 
+  /** diving or getting up from the floor (mocap) */
+  public get isDown(): boolean {
+    return this.mocap?.isDown ?? false;
+  }
+
   /** Relaxed stance while the rally is not live. */
   public setMocapRelaxed(relaxed: boolean): void {
     if (this.mocap) this.mocap.relaxed = relaxed;

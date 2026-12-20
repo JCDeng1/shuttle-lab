@@ -222,7 +222,21 @@ export class MocapLayer {
     if (!a) return;
     const D = a.getClip().duration;
     const end = Math.min(D, to ?? D);
-    this.reaction = { clip, t: 0, dur: dur ?? end - from, from, to: end };
+    const r = { clip, t: 0, dur: dur ?? end - from, from, to: end };
+    // still on the floor after a dive: gesture once back on the feet
+    const down = (this.reaction?.clip.startsWith('getup') ?? false) || (this.activeStroke?.startsWith('dive') ?? false);
+    if (down && !clip.startsWith('getup')) {
+      this.pendingReaction = r;
+      return;
+    }
+    this.reaction = r;
+  }
+
+  private pendingReaction: Reaction | null = null;
+
+  /** true while the athlete is diving or getting back up */
+  public get isDown(): boolean {
+    return (this.reaction?.clip.startsWith('getup') ?? false) || (this.activeStroke?.startsWith('dive') ?? false);
   }
 
   public get reactionActive(): string | null {
@@ -278,7 +292,13 @@ export class MocapLayer {
       a.time = THREE.MathUtils.clamp(r.from + (r.to - r.from) * k, 0, a.getClip().duration - 0.001);
       target.set(r.clip, 1);
       this.activeStroke = r.clip;
-      if (r.t >= r.dur) this.reaction = null;
+      if (r.t >= r.dur) {
+        this.reaction = null;
+        if (r.clip.startsWith('getup') && this.pendingReaction) {
+          this.reaction = this.pendingReaction;
+          this.pendingReaction = null;
+        }
+      }
     } else if (clip && this.actions.has(clip)) {
       const a = this.actions.get(clip)!;
       const D = a.getClip().duration;

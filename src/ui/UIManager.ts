@@ -429,7 +429,7 @@ export class UIManager {
           <div class="bar-track">
             <div id="stamina-fill" class="bar-fill" style="width:100%"></div>
           </div>
-          <div style="margin-top:5px;display:flex;justify-content:space-between;font-size:11px;">
+          <div class="status-hint-row" style="margin-top:5px;display:flex;justify-content:space-between;gap:8px;font-size:11px;">
             <span id="stamina-mode-hint" style="color:var(--text-muted);">先選球種・自動揮拍</span>
             <span id="split-status" style="color:#38bdf8;font-weight:700;">啟動步就緒</span>
           </div>
@@ -989,6 +989,12 @@ export class UIManager {
     this.onlineReconnectBannerEl = this.root.querySelector('#online-reconnect-banner')!;
     this.trainingHudCardEl = this.root.querySelector('#training-hud-card')!;
     this.careerGuideModalEl = this.root.querySelector('#career-guide-modal')!;
+    // Close the career guide whenever the menu closes (match start, tournament, training, online...).
+    if (typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => {
+        if (this.menuModalEl?.classList.contains('hidden')) this.careerGuideModalEl.classList.add('hidden');
+      }).observe(this.root.querySelector('#menu-modal') ?? this.root, { attributes: true, attributeFilter: ['class'] });
+    }
     this.diagHeadlineEl = this.root.querySelector('#diag-headline')!;
     this.diagAdviceEl = this.root.querySelector('#diag-advice')!;
     this.trainWeaknessBtnEl = this.root.querySelector('#btn-train-weakness')!;
@@ -1877,6 +1883,8 @@ export class UIManager {
     const startBtn = this.root.querySelector('#btn-start') as HTMLButtonElement;
 
     const activateHub = (key: keyof typeof navButtons) => {
+      // the career guide belongs to the career page only
+      if (key !== 'career') this.careerGuideModalEl.classList.add('hidden');
       (Object.keys(navButtons) as Array<keyof typeof navButtons>).forEach((k) => {
         navButtons[k].classList.toggle('active', k === key);
         panels[k].classList.toggle('hidden', k !== key);
@@ -1908,6 +1916,7 @@ export class UIManager {
     navButtons.training.addEventListener('click', () => activateHub('training'));
     navButtons.online.addEventListener('click', () => activateHub('online'));
     this.root.querySelector('#nav-settings')!.addEventListener('click', () => {
+      this.careerGuideModalEl.classList.add('hidden');
       this.settingsModalEl.classList.remove('hidden');
       this.syncSettingsUI();
     });
@@ -3099,10 +3108,17 @@ export class UIManager {
               ? `聯機 ${m.targetPoints} 分・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`
               : `${m.targetPoints} 分${discTag}・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`;
       this.playerLabelEl.textContent = this.engine.careerData.playerName;
-      this.rivalLabelEl.textContent =
-        m.mode === 'online'
-          ? this.engine.onlineOpponentName
-          : `${this.engine.ai.rival.name} (${this.engine.ai.rival.styleLabel})`;
+      if (m.mode === 'online') {
+        this.rivalLabelEl.textContent = this.engine.onlineOpponentName;
+      } else {
+        // name first; the play-style tag is secondary and drops out on narrow screens
+        this.rivalLabelEl.textContent = this.engine.ai.rival.name;
+        const tag = document.createElement('small');
+        tag.className = 'sb-style-tag';
+        tag.textContent = this.engine.ai.rival.styleLabel;
+        this.rivalLabelEl.appendChild(tag);
+        this.rivalLabelEl.title = `${this.engine.ai.rival.name}（${this.engine.ai.rival.styleLabel}）`;
+      }
       const labDrill = this.root.querySelector('#lab-drill') as HTMLSelectElement;
       labDrill.value = this.selectedDrill;
       this.slowMoSelectEl.value = '1';

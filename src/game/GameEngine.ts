@@ -972,16 +972,41 @@ export class GameEngine {
       for (const r of rigs()) if (r.root.visible) r.syncRealisticBody();
     });
     if (typeof document === 'undefined') return;
+    // Small first-load indicator (≈6 MB of models / motion on the first visit, cached afterwards)
+    const toast = document.createElement('div');
+    toast.className = 'asset-loading-toast';
+    toast.innerHTML = '<span class="lbl">載入寫實球員…</span><span class="bar"><i></i></span>';
+    const label = toast.querySelector('.lbl') as HTMLElement;
+    const bar = toast.querySelector('.bar > i') as HTMLElement;
+    const progress = (pct: number, text: string) => {
+      bar.style.width = `${pct}%`;
+      label.textContent = text;
+    };
+    const finish = (text: string) => {
+      progress(100, text);
+      toast.classList.add('done');
+      window.setTimeout(() => toast.remove(), 900);
+    };
+    // Only show it if loading is not instant (cached visits stay clean)
+    const showTimer = window.setTimeout(() => document.body.appendChild(toast), 600);
+    progress(10, '載入寫實球員…');
     loadRealisticAthleteAssets()
       .then((bundle) => {
         for (const r of rigs()) r.attachRealisticBody(bundle);
         this.realisticBodiesReady = true;
+        progress(65, '載入真人動作…');
         return loadMocapClips().then((clips) => {
           for (const r of rigs()) r.getRealisticBody()?.attachMocap(clips);
           this.mocapReady = true;
         });
       })
+      .then(() => {
+        window.clearTimeout(showTimer);
+        finish('寫實球員已就緒');
+      })
       .catch((err) => {
+        window.clearTimeout(showTimer);
+        finish('已改用簡化人物');
         console.warn('[ShuttleLab] realistic athlete failed to load, keeping procedural figures', err);
       });
   }

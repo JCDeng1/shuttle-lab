@@ -108,6 +108,65 @@ export class CameraRig {
     this.orbitDistance = THREE.MathUtils.clamp(this.orbitDistance + deltaZoom, 1.6, 8.0);
   }
 
+  /** Cinematic 2-angle slow-motion highlight replay camera (side tracking -> low finish cut). */
+  public updateReplayCinematic(
+    dt: number,
+    progress: number,
+    shuttlePos: THREE.Vector3,
+    focusPos: THREE.Vector3
+  ): void {
+    this.fpInitialized = false;
+    this.immersiveInitialized = false;
+    this.setNear(0.15);
+
+    const desiredPos = new THREE.Vector3();
+    const desiredLook = new THREE.Vector3();
+
+    if (progress < 0.55) {
+      // Angle 1: Dramatic elevated broadcast side-diagonal dolly tracking the rally
+      const u = progress / 0.55;
+      desiredPos.set(
+        THREE.MathUtils.lerp(6.8, 5.2, u),
+        THREE.MathUtils.lerp(3.6, 2.75, u),
+        THREE.MathUtils.lerp(5.8, 1.8, u)
+      );
+      desiredLook.set(
+        THREE.MathUtils.lerp(focusPos.x, shuttlePos.x, 0.55),
+        THREE.MathUtils.clamp(shuttlePos.y * 0.55 + 0.5, 0.7, 2.8),
+        THREE.MathUtils.lerp(focusPos.z, shuttlePos.z, 0.55)
+      );
+      this.setFov(46);
+    } else {
+      // Angle 2: Crisp low court-level finish angle watching the winning shuttle land
+      const u = (progress - 0.55) / 0.45;
+      const sideSign = shuttlePos.x >= 0 ? -1 : 1;
+      desiredPos.set(
+        shuttlePos.x + sideSign * THREE.MathUtils.lerp(3.4, 2.1, u),
+        THREE.MathUtils.lerp(1.45, 0.85, u),
+        THREE.MathUtils.clamp(shuttlePos.z + (shuttlePos.z >= 0 ? 3.2 : -3.2), -7.6, 7.6)
+      );
+      desiredLook.set(
+        shuttlePos.x,
+        THREE.MathUtils.clamp(shuttlePos.y * 0.6, 0.35, 2.2),
+        shuttlePos.z
+      );
+      this.setFov(THREE.MathUtils.lerp(44, 38, u));
+    }
+
+    const alpha = 1 - Math.exp(-8.5 * Math.max(0.001, dt));
+    // Hard cut right at angle boundary (around 0.55) for cinematic pacing
+    if (progress > 0.54 && progress < 0.57) {
+      this.currentPos.copy(desiredPos);
+      this.currentLook.copy(desiredLook);
+    } else {
+      this.currentPos.lerp(desiredPos, alpha);
+      this.currentLook.lerp(desiredLook, alpha);
+    }
+    this.camera.position.copy(this.currentPos);
+    this.camera.lookAt(this.currentLook);
+    this.camera.updateMatrixWorld(true);
+  }
+
   public update(
     dt: number,
     playerPos: THREE.Vector3,

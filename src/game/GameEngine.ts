@@ -10,6 +10,7 @@ import {
   EffectiveQualityTier,
   GraphicsQualitySetting,
 } from '../scene/QualityManager';
+import { HighlightCandidate, HighlightReplaySystem } from './ReplaySystem';
 import { SoundEngine } from '../audio/SoundEngine';
 import { CommentaryEngine } from '../audio/CommentaryEngine';
 import { ShuttlePhysics } from '../physics/ShuttlePhysics';
@@ -91,9 +92,17 @@ export type EnginePhase =
   | 'RALLY'
   | 'POINT_PAUSE'
   | 'SET_BREAK'
+  | 'HIGHLIGHT_REPLAY'
   | 'HAWKEYE'
   | 'PAUSED'
   | 'MATCH_OVER';
+
+export interface HighlightReplayOverlayInfo {
+  active: boolean;
+  labelZh: string;
+  detailZh: string;
+  progress: number;
+}
 
 export interface MatchIntroPlayerCard {
   name: string;
@@ -164,6 +173,7 @@ export interface EngineCallbacks {
   onOnlineBanner?: (text: string | null) => void;
   onTrainingHudUpdate?: (state: TrainingHudState | null) => void;
   onDoublesCallout?: (state: DoublesCalloutState | null) => void;
+  onHighlightReplay?: (info: HighlightReplayOverlayInfo | null) => void;
 }
 
 export class GameEngine {
@@ -178,6 +188,15 @@ export class GameEngine {
   public readonly saveManager = new SaveManager();
   public readonly arbiter = new HitAuthorityArbiter();
   public readonly qualityGovernor = new AutoQualityGovernor('auto');
+  public readonly replay = new HighlightReplaySystem();
+  private pendingPostReplay:
+    | { type: 'set_break'; completedSet: SetSummary }
+    | { type: 'match_over' }
+    | null = null;
+  private lastReplayPlayerAction: ActionAnimName | null = null;
+  private lastReplayAiAction: ActionAnimName | null = null;
+  private replayPrevPlayerAction: ActionAnimName | null = null;
+  private replayPrevAiAction: ActionAnimName | null = null;
   public readonly online = new OnlineClient();
   public readonly remoteInterp = new RemoteInterpolator();
   public onlineActive = false;
@@ -798,6 +817,11 @@ export class GameEngine {
     this.clearChallengeOffer();
     this.activeChallengeReplay = null;
     this.pendingPointData = null;
+    this.pendingPostReplay = null;
+    this.replay.resetMatch();
+    this.lastReplayPlayerAction = null;
+    this.lastReplayAiAction = null;
+    this.callbacks.onHighlightReplay?.(null);
     this.callbacks.onSetBreak?.(null);
 
     if (mode === 'training') {
@@ -1335,6 +1359,9 @@ export class GameEngine {
     this.clearChallengeOffer();
     this.activeChallengeReplay = null;
     this.pendingPointData = null;
+    this.pendingPostReplay = null;
+    this.replay.stopPlayback();
+    this.callbacks.onHighlightReplay?.(null);
     this.callbacks.onSetBreak?.(null);
     this.callbacks.onMatchIntro?.(null);
     this.setupDemoRally();
@@ -1381,6 +1408,7 @@ export class GameEngine {
     this.doublesAiOwner = null;
     this.doublesMidlineAlert = false;
     this.lastDoublesCalloutKey = '';
+    this.replay.clearCurrentRally();
     this.emitDoublesCallout();
     this.doublesAssignedShotId = -1;
     this.doublesAiAssignedShotId = -1;
@@ -1751,6 +1779,9 @@ export class GameEngine {
     }
 
     const anim = actor === 'player' ? this.playerAnim : this.aiAnim;
+    this.replay.noteShotSpeed(resolved.speedKmh);
+    if (actor === 'player') this.lastReplayPlayerAction = resolved.animName;
+    else this.lastReplayAiAction = resolved.animName;
     // Start from early kinetic coil (0.20, or 0.14 for jump smash) rather than skipping straight to contact!
     // If player already pre-wound into the swing (between 0.20 and 0.48), keep natural momentum smoothly.
     const alreadyWinding = anim.getCurrentAction() === resolved.animName && anim.getActionNormTime() >= 0.18 && anim.getActionNormTime() <= 0.48;
@@ -2280,12 +2311,68 @@ export class GameEngine {
       } else {
         this.lastMatchRewards = null;
       }
-      this.setPhase('MATCH_OVER');
+      const canReplay =
+        this.match.mode !== 'tutorial' &&
+        this.match.mode !== 'training' &&
+        this.match.mode !== 'online';
+      if (canReplay) {
+        this.replay.finalizeRally({
+          winner,
+          reason,
+          peakSpeedKmh: this.match.stats.maxSmashKmh,
+          rallyHits: rallyHitsCount,
+          hadDivingSave: hadDive,
+          lineMarginCm: verdict ? Math.abs(verdict.marginCm) : undefined,
+        });
+      }
+      if (canReplay && this.replay.bestMatchHighlight && this.replay.startPlayback(this.replay.bestMatchHighlight)) {
+        this.pendingPostReplay = { type: 'match_over' };
+        this.replayPrevPlayerAction = null;
+        this.replayPrevAiAction = null;
+        this.setPhase('HIGHLIGHT_REPLAY');
+      } else {
+        this.setPhase('MATCH_OVER');
+      }
     } else if (result.setWon && result.completedSet) {
       this.arena.setEndsSwapped(this.match.endsSwapped);
-      this.callbacks.onSetBreak?.(result.completedSet);
-      this.setPhase('SET_BREAK');
+      const canReplay =
+        this.match.mode !== 'tutorial' &&
+        this.match.mode !== 'training' &&
+        this.match.mode !== 'online';
+      if (canReplay) {
+        this.replay.finalizeRally({
+          winner,
+          reason,
+          peakSpeedKmh: this.match.stats.maxSmashKmh,
+          rallyHits: rallyHitsCount,
+          hadDivingSave: hadDive,
+          lineMarginCm: verdict ? Math.abs(verdict.marginCm) : undefined,
+        });
+      }
+      if (canReplay && this.replay.bestSetHighlight && this.replay.startPlayback(this.replay.bestSetHighlight)) {
+        this.pendingPostReplay = { type: 'set_break', completedSet: result.completedSet };
+        this.replayPrevPlayerAction = null;
+        this.replayPrevAiAction = null;
+        this.setPhase('HIGHLIGHT_REPLAY');
+      } else {
+        this.callbacks.onSetBreak?.(result.completedSet);
+        this.setPhase('SET_BREAK');
+      }
     } else {
+      if (
+        this.match.mode !== 'tutorial' &&
+        this.match.mode !== 'training' &&
+        this.match.mode !== 'online'
+      ) {
+        this.replay.finalizeRally({
+          winner,
+          reason,
+          peakSpeedKmh: 0,
+          rallyHits: rallyHitsCount,
+          hadDivingSave: hadDive,
+          lineMarginCm: verdict ? Math.abs(verdict.marginCm) : undefined,
+        });
+      }
       if (result.changeEnds) {
         this.arena.setEndsSwapped(this.match.endsSwapped);
         this.callbacks.onChangeEnds?.();
@@ -2295,8 +2382,34 @@ export class GameEngine {
     }
   }
 
+  public getBestMatchHighlight(): HighlightCandidate | null {
+    return this.replay.bestMatchHighlight;
+  }
+
+  public skipHighlightReplay(): void {
+    if (this.phase === 'HIGHLIGHT_REPLAY') {
+      this.finishHighlightReplay();
+    }
+  }
+
+  private finishHighlightReplay(): void {
+    this.replay.stopPlayback();
+    this.callbacks.onHighlightReplay?.(null);
+    this.cameraRig.stopHawkEyeFocus();
+    const pending = this.pendingPostReplay;
+    this.pendingPostReplay = null;
+    if (pending?.type === 'set_break') {
+      this.replay.resetSet();
+      this.callbacks.onSetBreak?.(pending.completedSet);
+      this.setPhase('SET_BREAK');
+    } else {
+      this.setPhase('MATCH_OVER');
+    }
+  }
+
   public continueFromSetBreak(): void {
     if (this.phase !== 'SET_BREAK') return;
+    this.replay.resetSet();
     this.callbacks.onSetBreak?.(null);
     this.beginServe();
   }
@@ -2332,6 +2445,9 @@ export class GameEngine {
       physics: this.shuttle,
     });
     const anim = actor === 'player' ? this.playerAnim : this.aiAnim;
+    this.replay.noteShotSpeed(diveShot.speedKmh);
+    if (actor === 'player') this.lastReplayPlayerAction = diveShot.animName;
+    else this.lastReplayAiAction = diveShot.animName;
     anim.swingToContact('DIVING_SAVE', 0.14, diveShot.contactPoint);
     this.applyShot(actor, diveShot);
 
@@ -2968,6 +3084,60 @@ export class GameEngine {
       return;
     }
 
+    if (this.phase === 'HIGHLIGHT_REPLAY') {
+      const sample = this.replay.advancePlayback(rawDt);
+      const activeCand = this.replay.getActiveCandidate();
+      if (!sample || !activeCand) {
+        this.finishHighlightReplay();
+        return;
+      }
+      const f = sample.frame;
+      this.playerRig.root.position.set(f.playerPos[0], f.playerPos[1], f.playerPos[2]);
+      this.aiRig.root.position.set(f.aiPos[0], f.aiPos[1], f.aiPos[2]);
+      if (this.match.discipline === 'doubles') {
+        if (f.partnerPos) this.partnerRig.root.position.set(f.partnerPos[0], f.partnerPos[1], f.partnerPos[2]);
+        if (f.aiPartnerPos) this.aiPartnerRig.root.position.set(f.aiPartnerPos[0], f.aiPartnerPos[1], f.aiPartnerPos[2]);
+      }
+      if (f.playerAction && f.playerAction !== this.replayPrevPlayerAction) {
+        this.replayPrevPlayerAction = f.playerAction;
+        this.playerAnim.playAction(f.playerAction, undefined, undefined, 0.18);
+      }
+      if (f.aiAction && f.aiAction !== this.replayPrevAiAction) {
+        this.replayPrevAiAction = f.aiAction;
+        this.aiAnim.playAction(f.aiAction, undefined, undefined, 0.18);
+      }
+      const shuttleVec = new THREE.Vector3(f.shuttlePos[0], f.shuttlePos[1], f.shuttlePos[2]);
+      const noseVec = new THREE.Vector3(f.shuttleNose[0], f.shuttleNose[1], f.shuttleNose[2]);
+      this.playerAnim.setShuttleLookTarget(shuttleVec);
+      this.aiAnim.setShuttleLookTarget(shuttleVec);
+      this.playerRig.resetArmBasePositions();
+      const slowDt = rawDt * 0.42;
+      this.playerAnim.update(slowDt, new THREE.Vector3());
+      this.aiAnim.update(slowDt, new THREE.Vector3());
+      if (this.match.discipline === 'doubles') {
+        this.partnerAnim.update(slowDt, new THREE.Vector3());
+        this.aiPartnerAnim.update(slowDt, new THREE.Vector3());
+      }
+      this.arena.updateEffects(slowDt);
+      this.arena.updateShuttleVisual(shuttleVec, noseVec, sample.progress * 40, true, false, false, f.shuttleActive ? 22 : 0);
+      this.arena.setLandingAid(false, 0, 0, true, undefined, null);
+      this.arena.setAimMarker(false, 0, 0);
+      const focusVec = new THREE.Vector3(
+        (f.playerPos[0] + f.aiPos[0]) * 0.5,
+        1.0,
+        (f.playerPos[2] + f.aiPos[2]) * 0.35
+      );
+      this.cameraRig.updateReplayCinematic(rawDt, sample.progress, shuttleVec, focusVec);
+      this.callbacks.onHighlightReplay?.({
+        active: true,
+        labelZh: activeCand.labelZh,
+        detailZh: activeCand.detailZh,
+        progress: sample.progress,
+      });
+      this.arena.render(this.cameraRig.camera);
+      return;
+    }
+
     if (this.hitStopTimer > 0) {
       this.hitStopTimer -= rawDt;
       this.arena.updateEffects(rawDt);
@@ -3275,6 +3445,33 @@ export class GameEngine {
         }
       }
       this.callbacks.onStaminaUpdate?.(this.playerStamina, this.splitStepCooldown <= 0, timingPct);
+    }
+
+    if (
+      this.phase === 'RALLY' &&
+      this.match.mode !== 'tutorial' &&
+      this.match.mode !== 'training' &&
+      this.match.mode !== 'online'
+    ) {
+      this.replay.recordFrame(simDt, {
+        shuttlePos: [this.shuttle.pos.x, this.shuttle.pos.y, this.shuttle.pos.z],
+        shuttleActive: this.shuttle.active,
+        shuttleNose: [this.shuttle.noseDir.x, this.shuttle.noseDir.y, this.shuttle.noseDir.z],
+        playerPos: [this.playerPos.x, this.playerPos.y, this.playerPos.z],
+        playerAction: this.lastReplayPlayerAction,
+        aiPos: [this.aiPos.x, this.aiPos.y, this.aiPos.z],
+        aiAction: this.lastReplayAiAction,
+        partnerPos:
+          this.match.discipline === 'doubles'
+            ? [this.partnerPos.x, this.partnerPos.y, this.partnerPos.z]
+            : undefined,
+        aiPartnerPos:
+          this.match.discipline === 'doubles'
+            ? [this.aiPartnerPos.x, this.aiPartnerPos.y, this.aiPartnerPos.z]
+            : undefined,
+      });
+      this.lastReplayPlayerAction = null;
+      this.lastReplayAiAction = null;
     }
   };
 

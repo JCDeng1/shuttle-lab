@@ -27,7 +27,12 @@ const engine = new GameEngine(canvas, {
   onOnlineBanner: (text) => ui?.showOnlineBanner(text),
   onTrainingHudUpdate: (state) => ui?.updateTrainingHud(state),
   onDoublesCallout: (state) => ui?.updateDoublesCallout(state),
+  onHighlightReplay: (info) => ui?.updateHighlightReplay(info),
 });
 
 ui = new UIManager(hudRoot, engine);
 engine.refreshTutorialPrompt();
+
+if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+  (window as unknown as Record<string, unknown>).__shuttleLab = { engine, ui };
+}

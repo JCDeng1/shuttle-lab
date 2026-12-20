@@ -30,6 +30,7 @@ import { HawkEyeVerdict } from '../game/HawkEyeSystem';
 import {
   DoublesCalloutState,
   GameEngine,
+  HighlightReplayOverlayInfo,
   MatchIntroData,
   PointBannerEvent,
   TelemetryEvent,
@@ -164,6 +165,10 @@ export class UIManager {
   private minimapLegendEl!: HTMLElement;
   private minimapLegendTimer: number | null = null;
   private hawkEyeSkipEl!: HTMLElement;
+  private replayOverlayEl!: HTMLElement;
+  private replayTitleEl!: HTMLElement;
+  private replayDetailEl!: HTMLElement;
+  private replayProgressBarEl!: HTMLElement;
   private touchJoystickEl!: HTMLElement;
   private touchSplitBtnEl!: HTMLElement;
   private doublesHudBarEl!: HTMLElement;
@@ -348,6 +353,21 @@ export class UIManager {
       <!-- Tap-to-skip overlay during suspenseful Hawk-Eye slow-zoom replay -->
       <div id="hawkeye-skip-overlay" class="hawkeye-skip-overlay interactive hidden">
         <div class="hawkeye-skip-pill">鷹眼慢動作重播・點一下跳過</div>
+      </div>
+
+      <!-- Round 16: Automatic Lightweight Cinematic Highlight Replay Overlay -->
+      <div id="replay-overlay" class="replay-overlay hidden">
+        <div class="replay-top-row">
+          <div class="replay-badge">
+            <span class="replay-dot"></span>
+            <span id="replay-title">精彩重播</span>
+            <span id="replay-detail" class="replay-detail"></span>
+          </div>
+          <button id="btn-skip-replay" class="replay-skip-btn interactive" type="button">⏭ 跳過重播</button>
+        </div>
+        <div class="replay-progress-track">
+          <div id="replay-progress-fill" class="replay-progress-fill" style="width:0%"></div>
+        </div>
       </div>
 
       <!-- Broadcast 3s Match Intro Overlay (Skippable) -->
@@ -848,6 +868,10 @@ export class UIManager {
     this.minimapCanvasEl = this.root.querySelector('#minimap-canvas')!;
     this.minimapLegendEl = this.root.querySelector('#minimap-legend')!;
     this.hawkEyeSkipEl = this.root.querySelector('#hawkeye-skip-overlay')!;
+    this.replayOverlayEl = this.root.querySelector('#replay-overlay')!;
+    this.replayTitleEl = this.root.querySelector('#replay-title')!;
+    this.replayDetailEl = this.root.querySelector('#replay-detail')!;
+    this.replayProgressBarEl = this.root.querySelector('#replay-progress-fill')!;
     this.touchJoystickEl = this.root.querySelector('#touch-joystick')!;
     this.touchSplitBtnEl = this.root.querySelector('#touch-split-btn')!;
     this.tutorialOverlayEl = this.root.querySelector('#tutorial-overlay')!;
@@ -2024,7 +2048,15 @@ export class UIManager {
       e.stopPropagation();
       this.engine.toggleYieldToPartner();
     });
+    this.root.querySelector('#btn-skip-replay')?.addEventListener('click', () => {
+      this.engine.skipHighlightReplay();
+    });
     window.addEventListener('keydown', (e) => {
+      if (this.engine.phase === 'HIGHLIGHT_REPLAY' && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) {
+        e.preventDefault();
+        this.engine.skipHighlightReplay();
+        return;
+      }
       if (this.engine.phase === 'HAWKEYE' && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) {
         e.preventDefault();
         this.engine.skipHawkEye();
@@ -3308,6 +3340,20 @@ export class UIManager {
     `;
   }
 
+  public updateHighlightReplay(info: HighlightReplayOverlayInfo | null): void {
+    if (!this.replayOverlayEl) return;
+    if (!info || !info.active) {
+      this.replayOverlayEl.classList.add('hidden');
+      this.root.classList.remove('replay-active');
+      return;
+    }
+    this.root.classList.add('replay-active');
+    this.replayOverlayEl.classList.remove('hidden');
+    this.replayTitleEl.textContent = `精彩重播 · ${info.labelZh}`;
+    this.replayDetailEl.textContent = info.detailZh;
+    this.replayProgressBarEl.style.width = `${Math.round(Math.min(1, Math.max(0, info.progress)) * 100)}%`;
+  }
+
   public updatePhase(phase: string): void {
     const showServeHint = phase === 'SERVING' && this.engine.match.server === 'player';
     this.servePromptEl.classList.toggle('faded', !showServeHint);
@@ -3317,6 +3363,12 @@ export class UIManager {
       if (box) box.innerHTML = this.renderStatsComparisonHtml();
     }
     this.hawkEyeSkipEl?.classList.toggle('hidden', phase !== 'HAWKEYE');
+    if (phase === 'HIGHLIGHT_REPLAY') {
+      this.root.classList.add('replay-active');
+    } else {
+      this.root.classList.remove('replay-active');
+      this.replayOverlayEl?.classList.add('hidden');
+    }
     if (phase !== 'MATCH_INTRO') {
       this.matchIntroEl.classList.add('hidden');
     }

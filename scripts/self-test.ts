@@ -12,6 +12,7 @@ import {
   assignDoublesShotOwner,
   determineFormation,
 } from '../src/game/DoublesCoordinator';
+import { HighlightReplaySystem } from '../src/game/ReplaySystem';
 import { ShuttlePhysics } from '../src/physics/ShuttlePhysics';
 import { ShotSystem } from '../src/game/ShotSystem';
 import { AIDifficulty, BadmintonAI, DIFFICULTY_LABELS_ZH } from '../src/game/BadmintonAI';
@@ -3296,4 +3297,45 @@ console.log('\n[Test 46] 100-Shot Doubles Anti-Poaching, Formations & Legacy Def
   }
 }
 console.log('  - Formation switch, 0/100 poaching, yield override & legacy singles default (PASSED)');
+
+// TEST 47: Lightweight State-Only Highlight Replay System
+console.log('\n[Test 47] Lightweight Cinematic Highlight Replay System:');
+{
+  const rep = new HighlightReplaySystem();
+  const recordSyntheticRally = (steps: number, speedKmh: number) => {
+    rep.noteShotSpeed(speedKmh);
+    for (let i = 0; i < steps; i++) {
+      rep.recordFrame(1 / 30, {
+        shuttlePos: [Math.sin(i * 0.1), 1.8 - i * 0.01, -3 + i * 0.05],
+        shuttleActive: true,
+        shuttleNose: [0, -0.2, 1],
+        playerPos: [0.5, 0, 3.2],
+        playerAction: i === 2 ? 'SMASH_JUMP' : null,
+        aiPos: [-0.4, 0, -3.1],
+        aiAction: i === 18 ? 'DIVING_SAVE' : null,
+      });
+    }
+  };
+
+  // Rally 1: normal smash
+  recordSyntheticRally(45, 250);
+  const c1 = rep.finalizeRally({ winner: 'player', reason: 'winner', peakSpeedKmh: 250, rallyHits: 5, hadDivingSave: false });
+  assert(c1 !== null && c1.durationSec >= 4.0 && c1.durationSec <= 6.0, 'Replay duration must be clamped 4.0-6.0s');
+
+  // Rally 2: diving save winner (should beat normal smash as best match highlight)
+  recordSyntheticRally(55, 180);
+  const c2 = rep.finalizeRally({ winner: 'player', reason: 'winner', peakSpeedKmh: 180, rallyHits: 12, hadDivingSave: true });
+  assert(c2 !== null && c2.category === 'diving_save', 'Diving save winner must be tagged diving_save');
+  assert(rep.bestMatchHighlight === c2, 'Best highlight must promote diving save winner over ordinary smash');
+
+  // Playback interpolation & camera cut boundary
+  assert(rep.startPlayback(c2), 'startPlayback must succeed');
+  const s1 = rep.advancePlayback(0.5);
+  assert(s1 !== null && s1.cameraPhase === 'track_side' && s1.progress > 0 && s1.progress < 0.55, 'Early replay uses track_side');
+  const s2 = rep.advancePlayback(c2.durationSec * 0.65);
+  assert(s2 !== null && s2.cameraPhase === 'low_finish', 'Late replay cuts to low_finish');
+  rep.stopPlayback();
+  assert(!rep.isPlaying() && rep.advancePlayback(0.1) === null, 'stopPlayback/skip must terminate cleanly');
+}
+console.log('  - State sampling, 4-category scoring, 4-6s slow-mo window & skip (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

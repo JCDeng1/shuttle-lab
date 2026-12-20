@@ -1509,6 +1509,7 @@ export class GameEngine {
   }
 
   private beginServe(): void {
+    this.walkBack = null;
     this.input.clearAll();
     this.setAthletesRelaxed(false);
     this.commentary.cancel();
@@ -2603,6 +2604,7 @@ export class GameEngine {
       }
       this.setPhase('POINT_PAUSE');
       this.phaseTimer = result.changeEnds ? 2.1 : 1.35;
+      this.planWalkBack();
     }
   }
 
@@ -2718,6 +2720,52 @@ export class GameEngine {
     for (const rig of [this.playerRig, this.aiRig, this.partnerRig, this.aiPartnerRig]) {
       rig?.getRealisticBody()?.setMocapRelaxed(relaxed);
     }
+  }
+
+  // ---- walking back to the service courts between points (singles) ----
+  private walkBack: { player: THREE.Vector3; ai: THREE.Vector3; elapsed: number } | null = null;
+  private static readonly WALK_REACT_SEC = 0.8;
+  private static readonly WALK_SPEED = 1.8;
+
+  /** Next point's serving / receiving spots, walked to during the pause instead of teleporting. */
+  private planWalkBack(): void {
+    this.walkBack = null;
+    if (this.match.discipline === 'doubles' || this.onlineActive) return;
+    if (this.match.mode === 'training' || this.match.mode === 'tutorial') return;
+    const rightSign = this.match.getServiceCourt() === 'right' ? 1 : -1;
+    const player = new THREE.Vector3(rightSign * 0.95, 0, 2.85);
+    const ai = new THREE.Vector3(-rightSign * 0.95, 0, -2.95);
+    const dist = Math.max(this.playerPos.distanceTo(player), this.aiPos.distanceTo(ai));
+    const need = GameEngine.WALK_REACT_SEC + dist / GameEngine.WALK_SPEED + 0.25;
+    this.phaseTimer = Math.max(this.phaseTimer, Math.min(3.2, need));
+    this.walkBack = { player, ai, elapsed: 0 };
+  }
+
+  private updateWalkBack(dt: number): void {
+    const wb = this.walkBack;
+    if (!wb) return;
+    wb.elapsed += dt;
+    const step = (pos: THREE.Vector3, vel: THREE.Vector3, goal: THREE.Vector3) => {
+      if (wb.elapsed < GameEngine.WALK_REACT_SEC) {
+        vel.set(0, 0, 0);
+        return;
+      }
+      const d = goal.clone().sub(pos);
+      d.y = 0;
+      const len = d.length();
+      if (len < 0.02 || dt <= 0) {
+        vel.set(0, 0, 0);
+        return;
+      }
+      const move = Math.min(len, GameEngine.WALK_SPEED * dt);
+      // ease into the walk and settle on arrival
+      const ease = Math.min(1, (wb.elapsed - GameEngine.WALK_REACT_SEC) / 0.3) * Math.min(1, len / 0.35 + 0.25);
+      const m = move * ease;
+      pos.addScaledVector(d.normalize(), m);
+      vel.copy(d).multiplyScalar(m / dt);
+    };
+    step(this.playerPos, this.playerVel, wb.player);
+    step(this.aiPos, this.aiVel, wb.ai);
   }
 
   /** Never dive for a shuttle that is clearly going out. */
@@ -3673,6 +3721,7 @@ export class GameEngine {
       }
     } else if (this.phase === 'POINT_PAUSE') {
       this.phaseTimer -= rawDt;
+      this.updateWalkBack(rawDt);
       if (this.challengeOfferTimer > 0) {
         this.challengeOfferTimer -= rawDt;
         if (this.challengeOfferTimer <= 0) {

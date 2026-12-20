@@ -332,21 +332,26 @@ export class MocapLayer {
     const legClip = isStroke && !this.reaction ? clip : null;
     const isServe = drive.action === 'SERVE_LOW' || drive.action === 'SERVE_HIGH';
     const isJump = drive.action === 'SMASH_JUMP' || drive.action === 'JUMP_SMASH';
-    let jumpT: number | null = null;
-    if (legClip && (LEG_SWAP.has(legClip) || isServe)) {
+    let subClip: string | null = null;
+    let subT: number | null = null;
+    const isNetBH = drive.action === 'NET_LUNGE_BH';
+    if (legClip && (LEG_SWAP.has(legClip) || isServe || isNetBH)) {
       lower.set(legClip, 0);
-      const jc = this.actions.get('jumpcatch');
-      if (isJump && jc) {
-        const D = jc.getClip().duration;
-        const apex = this.bundle.contact.get('jumpcatch:apex') ?? D * 0.4;
+      // legs from another clip, timed so its key moment (jump apex / lunge contact) meets the hit
+      const sub = isJump ? 'jumpcatch' : isNetBH ? 'net_low' : null;
+      const sa = sub ? this.actions.get(sub) : undefined;
+      if (sub && sa) {
+        const D = sa.getClip().duration;
+        const key = sub === 'jumpcatch' ? this.bundle.contact.get('jumpcatch:apex') ?? D * 0.4 : this.bundle.contact.get(sub) ?? D * 0.5;
         const it = Math.max(0.05, drive.impactT);
-        const pre = Math.min(apex, 0.5);
-        const post = Math.min(D - apex, 0.6);
-        jumpT =
+        const pre = Math.min(key, sub === 'jumpcatch' ? 0.5 : 0.62);
+        const post = Math.min(D - key, sub === 'jumpcatch' ? 0.6 : 0.55);
+        subT =
           drive.normT <= it
-            ? apex - pre * (1 - drive.normT / it)
-            : apex + post * Math.min(1, (drive.normT - it) / Math.max(0.05, 1 - it));
-        lower.set('jumpcatch', 1);
+            ? key - pre * (1 - drive.normT / it)
+            : key + post * Math.min(1, (drive.normT - it) / Math.max(0.05, 1 - it));
+        subClip = sub;
+        lower.set(sub, 1);
       } else {
         this.fillLoco(drive, lower);
       }
@@ -360,9 +365,9 @@ export class MocapLayer {
       const b = this.lowerActions.get(k);
       if (b) b.time = a.time;
     }
-    if (jumpT !== null) {
-      const j = this.lowerActions.get('jumpcatch')!;
-      j.time = THREE.MathUtils.clamp(jumpT, 0, j.getClip().duration - 0.001);
+    if (subClip && subT !== null) {
+      const j = this.lowerActions.get(subClip)!;
+      j.time = THREE.MathUtils.clamp(subT, 0, j.getClip().duration - 0.001);
     }
     this.mixer.update(dt);
     this.root.updateMatrixWorld(true);

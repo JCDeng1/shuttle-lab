@@ -13,6 +13,7 @@ export const CAMERA_PRESET_LABELS: Record<CameraPreset, string> = {
 export class CameraRig {
   public readonly camera: THREE.PerspectiveCamera;
   public preset: CameraPreset = 'pure_wide';
+  public doublesMode = false;
 
   private currentPos = new THREE.Vector3(0, 6.1, 14.3);
   private currentLook = new THREE.Vector3(0, 1.1, 0.2);

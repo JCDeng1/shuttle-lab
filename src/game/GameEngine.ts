@@ -62,6 +62,13 @@ import { RemoteInterpolator } from '../network/RemoteInterpolator';
 import { CareerSaveData, SaveManager, computeMatchRewards, importSaveJson } from '../storage/SaveManager';
 import { HawkEyeSystem, HawkEyeVerdict } from './HawkEyeSystem';
 import { GameMode, MatchFormatOptions, MatchManager, SetSummary, TrainingDrill } from './MatchManager';
+import { getDoublesServePositions } from './DoublesRules';
+import {
+  DoublesFormation,
+  assignDoublesShotOwner,
+  computePartnerHomeTarget,
+  determineFormation,
+} from './DoublesCoordinator';
 import {
   FEEDER_PATTERN_LABELS,
   FEEDER_SPEED_LABELS,
@@ -193,6 +200,26 @@ export class GameEngine {
   private playerAnim: CharacterAnimator;
   private aiAnim: CharacterAnimator;
 
+  // Round 15 Doubles additional rigs (hidden in singles)
+  private partnerRig: HumanRig;
+  private aiPartnerRig: HumanRig;
+  private partnerAnim: CharacterAnimator;
+  private aiPartnerAnim: CharacterAnimator;
+  public partnerPos = new THREE.Vector3(-1.15, 0, 4.1);
+  public partnerVel = new THREE.Vector3(0, 0, 0);
+  public aiPartnerPos = new THREE.Vector3(1.15, 0, -4.1);
+  public aiPartnerVel = new THREE.Vector3(0, 0, 0);
+  private partnerAI = new BadmintonAI();
+  private aiPartnerAI = new BadmintonAI();
+  public yieldToPartner = false;
+  public doublesShotOwner: 'player' | 'partner' | null = null;
+  public doublesAiOwner: 'ai' | 'aiPartner' | null = null;
+  public doublesMidlineAlert = false;
+  public doublesPlayerFormation: DoublesFormation = 'defense_side_by_side';
+  public doublesAiFormation: DoublesFormation = 'defense_side_by_side';
+  private doublesAssignedShotId = -1;
+  private doublesAiAssignedShotId = -1;
+
   // Demo player controller for attract mode
   private demoPlayerAI = new BadmintonAI();
 
@@ -320,8 +347,31 @@ export class GameEngine {
     this.aiRig = new HumanRig(AI_THEME);
     this.aiRig.root.rotation.y = Math.PI; // AI faces +Z
 
+    this.partnerRig = new HumanRig(PLAYER_THEME);
+    this.partnerRig.applyAppearance({
+      jerseyHex: '#10b981',
+      racketHex: '#0284c7',
+      shoeHex: '#0f172a',
+      headbandHex: '#10b981',
+    });
+    this.partnerRig.root.visible = false;
+    this.partnerRig.trailMesh.visible = false;
+
+    this.aiPartnerRig = new HumanRig(AI_THEME);
+    this.aiPartnerRig.root.rotation.y = Math.PI;
+    this.aiPartnerRig.applyAppearance({
+      jerseyHex: '#f59e0b',
+      racketHex: '#b91c1c',
+      shoeHex: '#0f172a',
+      headbandHex: '#f59e0b',
+    });
+    this.aiPartnerRig.root.visible = false;
+    this.aiPartnerRig.trailMesh.visible = false;
+
     this.arena.scene.add(this.playerRig.root, this.playerRig.trailMesh);
     this.arena.scene.add(this.aiRig.root, this.aiRig.trailMesh);
+    this.arena.scene.add(this.partnerRig.root, this.partnerRig.trailMesh);
+    this.arena.scene.add(this.aiPartnerRig.root, this.aiPartnerRig.trailMesh);
 
     this.playerAnim = new CharacterAnimator(this.playerRig, {
       onFootstep: (intensity) => {
@@ -333,6 +383,8 @@ export class GameEngine {
         if (this.phase !== 'MENU_DEMO') this.sound.playShoeSqueak(intensity, this.aiPos.x, true);
       },
     });
+    this.partnerAnim = new CharacterAnimator(this.partnerRig);
+    this.aiPartnerAnim = new CharacterAnimator(this.aiPartnerRig);
 
     this.demoPlayerAI.difficulty = 'pro';
 
@@ -1238,6 +1290,11 @@ export class GameEngine {
     this.arena.showHawkEyeMarker(false);
     this.arena.setFootworkTarget(false);
     this.arena.setEndsSwapped(false);
+    this.partnerRig.root.visible = false;
+    this.partnerRig.trailMesh.visible = false;
+    this.aiPartnerRig.root.visible = false;
+    this.aiPartnerRig.trailMesh.visible = false;
+    this.cameraRig.doublesMode = false;
     this.callbacks.onTrainingHudUpdate?.(null);
     this.cameraRig.stopHawkEyeFocus();
     this.clearChallengeOffer();
@@ -1278,10 +1335,36 @@ export class GameEngine {
 
     const court = this.match.getServiceCourt();
     const rightSign = court === 'right' ? 1 : -1;
+    const isDoubles = this.match.discipline === 'doubles';
+    this.partnerRig.root.visible = isDoubles;
+    this.partnerRig.trailMesh.visible = isDoubles;
+    this.aiPartnerRig.root.visible = isDoubles;
+    this.aiPartnerRig.trailMesh.visible = isDoubles;
+    this.cameraRig.doublesMode = isDoubles;
+    this.yieldToPartner = false;
+    this.doublesShotOwner = null;
+    this.doublesAiOwner = null;
+    this.doublesMidlineAlert = false;
+    this.doublesAssignedShotId = -1;
+    this.doublesAiAssignedShotId = -1;
+    this.partnerVel.set(0, 0, 0);
+    this.aiPartnerVel.set(0, 0, 0);
 
-    // Position both players in diagonal service courts
-    this.playerPos.set(rightSign * 0.95, 0, 2.85);
-    this.aiPos.set(-rightSign * 0.95, 0, -2.95);
+    if (isDoubles) {
+      const pos = getDoublesServePositions(this.match.doublesRotation);
+      this.playerPos.set(pos.p1[0], 0, pos.p1[1]);
+      this.partnerPos.set(pos.p2[0], 0, pos.p2[1]);
+      this.aiPos.set(pos.a1[0], 0, pos.a1[1]);
+      this.aiPartnerPos.set(pos.a2[0], 0, pos.a2[1]);
+      this.partnerAI.difficulty = this.ai.difficulty;
+      this.aiPartnerAI.difficulty = this.ai.difficulty;
+      this.partnerAI.resetToBase();
+      this.aiPartnerAI.resetToBase();
+    } else {
+      // Position both players in diagonal service courts
+      this.playerPos.set(rightSign * 0.95, 0, 2.85);
+      this.aiPos.set(-rightSign * 0.95, 0, -2.95);
+    }
     this.ai.resetToBase();
 
     this.match.rallyHits = 0;
@@ -1297,9 +1380,18 @@ export class GameEngine {
     this.aiDiveEvaluatedShotId = -1;
     this.sound.setRallyTension(0);
     this.setPhase('SERVING');
-    this.phaseTimer = this.match.server === 'ai' ? 0.9 : 999;
+    const partnerAutoServes = isDoubles && this.match.doublesRotation.serverId === 'p2';
+    this.phaseTimer = this.match.server === 'ai' || partnerAutoServes ? 0.9 : 999;
 
-    const serverPos = this.match.server === 'player' ? this.playerPos : this.aiPos;
+    const getActiveServerPos = () => {
+      if (!isDoubles) return this.match.server === 'player' ? this.playerPos : this.aiPos;
+      const sid = this.match.doublesRotation.serverId;
+      if (sid === 'p1') return this.playerPos;
+      if (sid === 'p2') return this.partnerPos;
+      if (sid === 'a1') return this.aiPos;
+      return this.aiPartnerPos;
+    };
+    const serverPos = getActiveServerPos();
     const facingSign = this.match.server === 'player' ? -1 : 1;
     const sideOffset = this.match.server === 'player' ? 0.36 : -0.36;
     this.arena.resetShuttleTrail();
@@ -1513,7 +1605,18 @@ export class GameEngine {
     isFlick = false
   ): void {
     this.clearChallengeOffer();
-    const serverPos = server === 'player' ? this.playerPos : this.aiPos;
+    const serverPos =
+      this.match.discipline === 'doubles'
+        ? this.match.doublesRotation.serverId === 'p1'
+          ? this.playerPos
+          : this.match.doublesRotation.serverId === 'p2'
+            ? this.partnerPos
+            : this.match.doublesRotation.serverId === 'a1'
+              ? this.aiPos
+              : this.aiPartnerPos
+        : server === 'player'
+          ? this.playerPos
+          : this.aiPos;
     const resolved = ShotSystem.resolveServe({
       server,
       serverPos,
@@ -1819,7 +1922,8 @@ export class GameEngine {
       z,
       isServe,
       receiverSide,
-      this.match.getServiceCourt()
+      this.match.getServiceCourt(),
+      this.match.discipline
     );
 
     const winner: 'player' | 'ai' = verdict.isIn ? hitter : receiverSide;
@@ -2620,6 +2724,124 @@ export class GameEngine {
     }
   }
 
+  private moveDoublesToTarget(
+    pos: THREE.Vector3,
+    vel: THREE.Vector3,
+    targetX: number,
+    targetZ: number,
+    dt: number,
+    maxSpeed = 4.9,
+    minZ = -6.5,
+    maxZ = 6.5
+  ): void {
+    const dx = targetX - pos.x;
+    const dz = targetZ - pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 0.14) {
+      const spd = Math.min(maxSpeed, dist * 5.2);
+      vel.x = THREE.MathUtils.lerp(vel.x, (dx / dist) * spd, Math.min(1, dt * 12));
+      vel.z = THREE.MathUtils.lerp(vel.z, (dz / dist) * spd, Math.min(1, dt * 12));
+    } else {
+      vel.x *= Math.max(0, 1 - dt * 12);
+      vel.z *= Math.max(0, 1 - dt * 12);
+    }
+    pos.x = THREE.MathUtils.clamp(pos.x + vel.x * dt, -COURT.DOUBLES_HALF_WIDTH - 0.5, COURT.DOUBLES_HALF_WIDTH + 0.5);
+    pos.z = THREE.MathUtils.clamp(pos.z + vel.z * dt, minZ, maxZ);
+  }
+
+  private updateDoublesTeams(dt: number): void {
+    const lastHitterTeam = this.shuttle.lastHitter;
+    this.doublesPlayerFormation = determineFormation('player', lastHitterTeam, this.shuttle.lastShotType);
+    this.doublesAiFormation = determineFormation('ai', lastHitterTeam, this.shuttle.lastShotType);
+
+    const incomingToPlayer = this.shuttle.active && this.shuttle.vel.z > 0.2;
+    const incomingToAi = this.shuttle.active && this.shuttle.vel.z < -0.2;
+    const pred = this.shuttle.active ? this.shuttle.predictTrajectory() : null;
+
+    // 1. Player Team (p1 = player, p2 = partner AI) — lock single owner per shotCounter
+    if (incomingToPlayer && pred) {
+      if (this.doublesAssignedShotId !== this.shotCounter) {
+        this.doublesAssignedShotId = this.shotCounter;
+        const plan = assignDoublesShotOwner({
+          team: 'player',
+          interceptX: pred.landingX,
+          interceptZ: Math.max(0.8, pred.landingZ),
+          primaryPos: this.playerPos,
+          partnerPos: this.partnerPos,
+          formation: this.doublesPlayerFormation,
+          yieldToPartner: this.yieldToPartner,
+        });
+        this.doublesShotOwner = plan.owner === 'primary' ? 'player' : 'partner';
+        this.doublesMidlineAlert = plan.midlineContested;
+      }
+
+      if (this.doublesShotOwner === 'partner') {
+        this.partnerAI.updateMovement(dt, this.partnerPos, this.partnerVel, this.shuttle, 'player', 95);
+        const pShot = this.partnerAI.tryStrike({
+          aiPos: this.partnerPos,
+          opponentPos: this.aiPos,
+          shuttle: this.shuttle,
+          stamina: 95,
+          actor: 'player',
+        });
+        if (pShot) {
+          this.partnerAnim.playAction(pShot.animName, undefined, pShot.contactPoint, 0.2);
+          this.yieldToPartner = false;
+          this.applyShot('player', pShot);
+        }
+      } else {
+        const home = computePartnerHomeTarget('player', this.doublesPlayerFormation, this.playerPos);
+        this.moveDoublesToTarget(this.partnerPos, this.partnerVel, home.x, home.z, dt, 4.8, 0.75, 6.4);
+      }
+    } else {
+      const home = computePartnerHomeTarget('player', this.doublesPlayerFormation, this.playerPos);
+      this.moveDoublesToTarget(this.partnerPos, this.partnerVel, home.x, home.z, dt, 4.4, 0.75, 6.4);
+    }
+
+    // 2. AI Team (a1 = ai, a2 = aiPartner) — lock single owner per shotCounter
+    if (incomingToAi && pred) {
+      if (this.doublesAiAssignedShotId !== this.shotCounter) {
+        this.doublesAiAssignedShotId = this.shotCounter;
+        const plan = assignDoublesShotOwner({
+          team: 'ai',
+          interceptX: pred.landingX,
+          interceptZ: Math.min(-0.8, pred.landingZ),
+          primaryPos: this.aiPos,
+          partnerPos: this.aiPartnerPos,
+          formation: this.doublesAiFormation,
+        });
+        this.doublesAiOwner = plan.owner === 'primary' ? 'ai' : 'aiPartner';
+      }
+
+      if (this.doublesAiOwner === 'aiPartner') {
+        this.aiPartnerAI.updateMovement(dt, this.aiPartnerPos, this.aiPartnerVel, this.shuttle, 'ai', this.aiStamina);
+        const aShot = this.aiPartnerAI.tryStrike({
+          aiPos: this.aiPartnerPos,
+          opponentPos: this.playerPos,
+          shuttle: this.shuttle,
+          stamina: this.aiStamina,
+          actor: 'ai',
+        });
+        if (aShot) {
+          this.aiPartnerAnim.playAction(aShot.animName, undefined, aShot.contactPoint, 0.2);
+          this.applyShot('ai', aShot);
+        }
+        const homeA1 = computePartnerHomeTarget('ai', this.doublesAiFormation, this.aiPartnerPos);
+        this.moveDoublesToTarget(this.aiPos, this.aiVel, homeA1.x, homeA1.z, dt, 4.6, -6.4, -0.75);
+      } else {
+        this.ai.updateMovement(dt, this.aiPos, this.aiVel, this.shuttle, 'ai', this.aiStamina, this.aiSwing?.point);
+        this.updateAISwingToContact(dt);
+        const homeA2 = computePartnerHomeTarget('ai', this.doublesAiFormation, this.aiPos);
+        this.moveDoublesToTarget(this.aiPartnerPos, this.aiPartnerVel, homeA2.x, homeA2.z, dt, 4.6, -6.4, -0.75);
+      }
+    } else {
+      const homeA1 = computePartnerHomeTarget('ai', this.doublesAiFormation, this.aiPartnerPos);
+      this.moveDoublesToTarget(this.aiPos, this.aiVel, homeA1.x, homeA1.z, dt, 4.2, -6.4, -0.75);
+      const homeA2 = computePartnerHomeTarget('ai', this.doublesAiFormation, this.aiPos);
+      this.moveDoublesToTarget(this.aiPartnerPos, this.aiPartnerVel, homeA2.x, homeA2.z, dt, 4.2, -6.4, -0.75);
+    }
+  }
+
   private loop = (): void => {
     this.rafId = requestAnimationFrame(this.loop);
     const now = performance.now();
@@ -2690,6 +2912,36 @@ export class GameEngine {
         }
       }
       this.input.update(rawDt);
+    const isDoubles = this.match.discipline === 'doubles';
+    if (isDoubles) {
+      const sid = this.match.doublesRotation.serverId;
+      const sPos =
+        sid === 'p1' ? this.playerPos : sid === 'p2' ? this.partnerPos : sid === 'a1' ? this.aiPos : this.aiPartnerPos;
+      const facingSign = this.match.server === 'player' ? -1 : 1;
+      const sideOffset = this.match.server === 'player' ? 0.36 : -0.36;
+      this.shuttle.holdAt(new THREE.Vector3(sPos.x + sideOffset, 1.18, sPos.z + facingSign * 0.48), facingSign);
+
+      if (this.match.server === 'player') {
+        if (sid === 'p2') {
+          this.phaseTimer -= rawDt;
+          if (this.phaseTimer <= 0) {
+            this.executeServe('player', Math.random() < 0.78 ? 'SERVE_LOW' : 'SERVE_HIGH');
+          }
+        } else {
+          const ev = this.input.consumeQueuedShot(350);
+          if (ev) {
+            const isFlickServe = ev.intent === 'clear' && this.input.aimTargetZ < -0.45;
+            const serveType = ev.intent === 'clear' ? 'SERVE_HIGH' : 'SERVE_LOW';
+            this.executeServe('player', serveType, isFlickServe);
+          }
+        }
+      } else {
+        this.phaseTimer -= rawDt;
+        if (!this.onlineActive && this.phaseTimer <= 0) {
+          this.executeServe('ai', Math.random() < 0.78 ? 'SERVE_LOW' : 'SERVE_HIGH');
+        }
+      }
+    } else {
       const serverPos = this.match.server === 'player' ? this.playerPos : this.aiPos;
       const facingSign = this.match.server === 'player' ? -1 : 1;
       const sideOffset = this.match.server === 'player' ? 0.36 : -0.36;
@@ -2711,6 +2963,7 @@ export class GameEngine {
           this.executeServe('ai', Math.random() < 0.72 ? 'SERVE_LOW' : 'SERVE_HIGH');
         }
       }
+    }
     } else if (this.phase === 'RALLY') {
       if (this.match.mode === 'tutorial') {
         this.updateTutorialLoop(rawDt);
@@ -2758,10 +3011,14 @@ export class GameEngine {
       if (this.aiDiveCooldown > 0) this.aiDiveCooldown = Math.max(0, this.aiDiveCooldown - simDt);
       this.updatePlayerMovement(simDt);
       if (this.playerDiveRecoveryTimer <= 0) {
-        this.tryPlayerShot(simDt);
+        if (this.match.discipline !== 'doubles' || this.doublesShotOwner !== 'partner') {
+          this.tryPlayerShot(simDt);
+        }
       }
 
-        if (this.onlineActive) {
+      if (this.match.discipline === 'doubles' && !this.onlineActive) {
+        this.updateDoublesTeams(simDt);
+      } else if (this.onlineActive) {
           // Interpolate remote opponent movement smoothly & broadcast local position at 20Hz
           const sample = this.remoteInterp.sample(this.online.clock.getServerNowMs(), this.onlineSelfRttMs);
           if (sample) {
@@ -2820,6 +3077,12 @@ export class GameEngine {
     // Sync Rig transforms & Biomechanical Animators
     this.playerRig.root.position.copy(this.playerPos);
     this.aiRig.root.position.copy(this.aiPos);
+    if (this.match.discipline === 'doubles') {
+      this.partnerRig.root.position.copy(this.partnerPos);
+      this.aiPartnerRig.root.position.copy(this.aiPartnerPos);
+      this.partnerAnim.setShuttleLookTarget(this.shuttle.pos);
+      this.aiPartnerAnim.setShuttleLookTarget(this.shuttle.pos);
+    }
 
     this.updateAnticipationPoses();
     this.playerAnim.setShuttleLookTarget(this.shuttle.pos);
@@ -2832,6 +3095,10 @@ export class GameEngine {
     this.playerRig.resetArmBasePositions();
     this.playerAnim.update(simPoseDt, this.playerVel);
     this.aiAnim.update(simPoseDt, this.aiVel);
+    if (this.match.discipline === 'doubles') {
+      this.partnerAnim.update(simPoseDt, this.partnerVel);
+      this.aiPartnerAnim.update(simPoseDt, this.aiPartnerVel);
+    }
 
     // Sync Shuttle & Visual Aids
     this.arena.updateNetRipple(simDt);

@@ -544,6 +544,12 @@ export class GameEngine {
     const charge = this.input.getChargeState();
     if (charge && this.sincePlayerHit > 0.25) this.preselected = { intent: 'attack', jump: charge.heldMs >= 130 };
 
+    if (this.shuttle.active && this.shuttle.lastHitter === 'ai' && this.shuttle.vel.z <= 0.1) {
+      // A shuttle falls almost vertically at the end of its flight: still a dive candidate.
+      this.swing = null;
+      this.tryPlayerDive();
+      return;
+    }
     if (!this.shuttle.active || this.shuttle.vel.z <= 0.1 || this.shuttle.lastHitter !== 'ai') {
       this.swing = null;
       return;
@@ -567,6 +573,7 @@ export class GameEngine {
         physics: this.shuttle,
       });
 
+    if (this.swing && this.shuttle.vel.y < 0 && this.tryPlayerDive()) return;
     if (this.swing) {
       this.swing.t -= dt;
       if (this.swing.t > dt * 0.5 || !pre) return;
@@ -579,30 +586,11 @@ export class GameEngine {
       }
       return;
     }
-    if (!pre) return;
+    if (this.tryPlayerDive()) return;
     const speed = caps.maxSpeed * computeStaminaSpeedFactor(this.playerStamina);
     const pred = this.shuttle.predictTrajectory();
     const plan = InterceptPlanner.planIntercept('player', this.playerPos, speed, pred);
-
-    // Strict diving save fallback when player genuinely cannot reach in time and ball is just out of reach
-    const distNow = Math.hypot(this.shuttle.pos.x - this.playerPos.x, this.shuttle.pos.z - this.playerPos.z);
-    if (
-      this.shuttle.pos.z > 0.6 &&
-      ShotSystem.shouldTriggerDivingSave({
-        reachable: plan.reachable,
-        distToShuttle: distNow,
-        reachRadius: caps.reachRadius,
-        shuttleY: this.shuttle.pos.y,
-        shuttleVelY: this.shuttle.vel.y,
-        timeToFloor: Math.max(0.05, pred.flightTime),
-        stamina: this.playerStamina,
-        recoveryTimer: this.playerDiveRecoveryTimer,
-        cooldown: this.playerDiveCooldown,
-      })
-    ) {
-      this.triggerDivingSave('player', caps.reachRadius);
-      return;
-    }
+    if (!pre) return;
 
     const lead = plan.zone === 'overhead' ? (pre.intent === 'attack' ? 0.32 : 0.26) : 0.20;
     if (plan.timeToImpact > lead) return;
@@ -2658,6 +2646,40 @@ export class GameEngine {
     this.callbacks.onPhaseChange?.(p);
   }
 
+  /** Player desperate dive: works without a preselected shot, including while the shuttle drops vertically. */
+  private tryPlayerDive(): boolean {
+    const caps = computeDerivedCaps(this.careerData.stats, this.careerData.fatigue);
+    const speed = caps.maxSpeed * computeStaminaSpeedFactor(this.playerStamina);
+    const pred = this.shuttle.predictTrajectory();
+    const plan = InterceptPlanner.planIntercept('player', this.playerPos, speed, pred);
+    const distNow = Math.hypot(this.shuttle.pos.x - this.playerPos.x, this.shuttle.pos.z - this.playerPos.z);
+    if (
+      this.shuttle.pos.z > 0.6 &&
+      this.landsInForDive(pred) &&
+      ShotSystem.shouldTriggerDivingSave({
+        reachable: plan.reachable,
+        distToShuttle: distNow,
+        reachRadius: caps.reachRadius,
+        shuttleY: this.shuttle.pos.y,
+        shuttleVelY: this.shuttle.vel.y,
+        timeToFloor: Math.max(0.05, pred.flightTime),
+        stamina: this.playerStamina,
+        recoveryTimer: this.playerDiveRecoveryTimer,
+        cooldown: this.playerDiveCooldown,
+      })
+    ) {
+      this.triggerDivingSave('player', caps.reachRadius);
+      return true;
+    }
+    return false;
+  }
+
+  /** Never dive for a shuttle that is clearly going out. */
+  private landsInForDive(pred: { landingX: number; landingZ: number }): boolean {
+    const halfW = this.match.discipline === 'doubles' ? COURT.DOUBLES_HALF_WIDTH : COURT.SINGLES_HALF_WIDTH;
+    return Math.abs(pred.landingX) <= halfW + 0.05 && Math.abs(pred.landingZ) <= COURT.HALF_LENGTH + 0.05;
+  }
+
   private triggerDivingSave(actor: 'player' | 'ai', _reachRadius: number): void {
     this.rallyHadDivingSave = true;
     if (this.phase !== 'MENU_DEMO') {
@@ -2667,7 +2689,8 @@ export class GameEngine {
     const dx = this.shuttle.pos.x - pos.x;
     const dz = this.shuttle.pos.z - pos.z;
     const d = Math.max(0.01, Math.hypot(dx, dz));
-    const lunge = actor === 'player' ? 0.45 : 0.42;
+    // Slide most of the way to the shuttle so the dive actually covers ground (capped at 1.3 m).
+    const lunge = THREE.MathUtils.clamp(d - _reachRadius * 0.7, 0.42, 1.3);
     pos.x = THREE.MathUtils.clamp(pos.x + (dx / d) * lunge, -COURT.DOUBLES_HALF_WIDTH - 0.5, COURT.DOUBLES_HALF_WIDTH + 0.5);
     if (actor === 'player') {
       pos.z = THREE.MathUtils.clamp(pos.z + (dz / d) * lunge, 0.45, COURT.HALF_LENGTH + 0.8);
@@ -3901,7 +3924,44 @@ export class GameEngine {
     }
   }
 
+  private tryAIDive(reachRadius: number, reachable: boolean, pred: ReturnType<ShuttlePhysics['predictTrajectory']>): boolean {
+    if (this.aiDiveEvaluatedShotId === this.shotCounter || this.shuttle.pos.z >= -0.6 || !this.landsInForDive(pred)) return false;
+    const distAI = Math.hypot(this.shuttle.pos.x - this.aiPos.x, this.shuttle.pos.z - this.aiPos.z);
+    if (
+      !ShotSystem.shouldTriggerDivingSave({
+        reachable,
+        distToShuttle: distAI,
+        reachRadius,
+        shuttleY: this.shuttle.pos.y,
+        shuttleVelY: this.shuttle.vel.y,
+        timeToFloor: Math.max(0.05, pred.flightTime),
+        stamina: this.aiStamina,
+        recoveryTimer: this.aiDiveRecoveryTimer,
+        cooldown: this.aiDiveCooldown,
+      })
+    ) return false;
+    this.aiDiveEvaluatedShotId = this.shotCounter;
+    if (Math.random() >= ShotSystem.AI_DIVE_PROBABILITY[this.ai.difficulty]) return false;
+    this.triggerDivingSave('ai', reachRadius);
+    return true;
+  }
+
   private updateAISwingToContact(dt: number): void {
+    if (
+      this.shuttle.active &&
+      this.shuttle.lastHitter === 'player' &&
+      this.shuttle.vel.z >= -0.2 &&
+      this.ai.hasReacted() &&
+      this.aiDiveRecoveryTimer <= 0
+    ) {
+      // Shuttle dropping almost vertically on the AI side: still a dive candidate.
+      this.aiSwing = null;
+      const aiCaps = computeDerivedCaps(this.ai.getEffectiveStats(), 0);
+      const sp = aiCaps.maxSpeed * computeStaminaSpeedFactor(this.aiStamina);
+      const pr = this.shuttle.predictTrajectory();
+      this.tryAIDive(aiCaps.reachRadius, InterceptPlanner.planIntercept('ai', this.aiPos, sp, pr).reachable, pr);
+      return;
+    }
     if (!this.shuttle.active || this.shuttle.vel.z >= -0.2 || this.shuttle.lastHitter !== 'player') {
       this.aiSwing = null;
       return;
@@ -3910,6 +3970,14 @@ export class GameEngine {
     const aiStats = this.ai.getEffectiveStats();
     const caps = computeDerivedCaps(aiStats, 0);
 
+    if (this.aiSwing && this.shuttle.vel.y < 0 && this.ai.hasReacted() && this.aiDiveRecoveryTimer <= 0) {
+      const sp = caps.maxSpeed * computeStaminaSpeedFactor(this.aiStamina);
+      const pr = this.shuttle.predictTrajectory();
+      if (this.tryAIDive(caps.reachRadius, InterceptPlanner.planIntercept('ai', this.aiPos, sp, pr).reachable, pr)) {
+        this.aiSwing = null;
+        return;
+      }
+    }
     if (this.aiSwing) {
       this.aiSwing.t -= dt;
       if (this.aiSwing.t > dt * 0.5) return;
@@ -3937,28 +4005,7 @@ export class GameEngine {
     const pred = this.shuttle.predictTrajectory();
     const plan = InterceptPlanner.planIntercept('ai', this.aiPos, speed, pred);
 
-    if (this.aiDiveEvaluatedShotId !== this.shotCounter && this.shuttle.pos.z < -0.6) {
-      const distAI = Math.hypot(this.shuttle.pos.x - this.aiPos.x, this.shuttle.pos.z - this.aiPos.z);
-      if (
-        ShotSystem.shouldTriggerDivingSave({
-          reachable: plan.reachable,
-          distToShuttle: distAI,
-          reachRadius: caps.reachRadius,
-          shuttleY: this.shuttle.pos.y,
-          shuttleVelY: this.shuttle.vel.y,
-          timeToFloor: Math.max(0.05, pred.flightTime),
-          stamina: this.aiStamina,
-          recoveryTimer: this.aiDiveRecoveryTimer,
-          cooldown: this.aiDiveCooldown,
-        })
-      ) {
-        this.aiDiveEvaluatedShotId = this.shotCounter;
-        if (Math.random() < ShotSystem.AI_DIVE_PROBABILITY[this.ai.difficulty]) {
-          this.triggerDivingSave('ai', caps.reachRadius);
-          return;
-        }
-      }
-    }
+    if (this.tryAIDive(caps.reachRadius, plan.reachable, pred)) return;
 
     const lead = plan.zone === 'overhead' ? 0.32 : 0.20;
     if (plan.timeToImpact > lead || !plan.reachable) return;

@@ -1900,7 +1900,7 @@ const baseDiveParams = {
   cooldown: 0,
 };
 assert(ShotSystem.shouldTriggerDivingSave(baseDiveParams) === true, 'Just-out-of-reach descending low ball must trigger dive');
-assert(ShotSystem.shouldTriggerDivingSave({ ...baseDiveParams, reachable: true }) === false, 'Reachable ball must NEVER trigger dive');
+assert(ShotSystem.shouldTriggerDivingSave({ ...baseDiveParams, reachable: true, timeToFloor: 0.42 }) === false, 'Reachable ball with time left must NOT trigger dive');
 assert(ShotSystem.shouldTriggerDivingSave({ ...baseDiveParams, distToShuttle: 2.6 }) === false, 'Way-too-far ball must NOT trigger dive');
 assert(ShotSystem.shouldTriggerDivingSave({ ...baseDiveParams, recoveryTimer: 0.5 }) === false, 'Must NOT dive during recovery');
 assert(ShotSystem.shouldTriggerDivingSave({ ...baseDiveParams, cooldown: 1.0 }) === false, 'Must NOT dive during cooldown');

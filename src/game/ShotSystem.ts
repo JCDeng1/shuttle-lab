@@ -665,9 +665,9 @@ export class ShotSystem {
   }
 
   public static readonly AI_DIVE_PROBABILITY: Record<'amateur' | 'club' | 'pro', number> = {
-    amateur: 0.12,
-    club: 0.30,
-    pro: 0.45,
+    amateur: 0.35,
+    club: 0.6,
+    pro: 0.8,
   };
 
   /** Strict trigger: ONLY when genuinely unreachable at full run speed, just barely out of normal reach. */
@@ -693,10 +693,13 @@ export class ShotSystem {
       recoveryTimer,
       cooldown,
     } = params;
-    if (reachable || recoveryTimer > 0 || cooldown > 0 || stamina < 18) return false;
-    if (shuttleVelY >= 0 || shuttleY < 0.25 || shuttleY > 1.28) return false;
-    if (timeToFloor > 0.30) return false;
-    return distToShuttle > reachRadius && distToShuttle <= reachRadius + 0.92;
+    // The intercept planner assumes instant top speed, so it is very optimistic. Only trust it while
+    // there is still time; once the shuttle is about to land out of racket reach, it is a dive.
+    if (recoveryTimer > 0 || cooldown > 0 || stamina < 18) return false;
+    if (reachable && timeToFloor > 0.34) return false;
+    if (shuttleVelY >= 0 || shuttleY < 0.2 || shuttleY > 1.6) return false;
+    if (timeToFloor > 0.48) return false;
+    return distToShuttle > reachRadius && distToShuttle <= reachRadius + 1.3;
   }
 
   /** Desperate diving save return: ONLY weak defensive LIFT or floaty BLOCK_NET with wide error scatter. */

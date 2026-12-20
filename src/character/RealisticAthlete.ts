@@ -718,7 +718,10 @@ export class RealisticAthlete {
     pelvis.position.set(this.mhPelvisBindPos.x, this.mhPelvisBindPos.y, this.mhPelvisBindPos.z);
     const ratio = hipsY / Math.max(0.01, layer.hipsBindY);
     // vertical offset in rig-root space, converted into the pelvis' parent space
-    const dyRs = (ratio - 1) * this.mocapPelvisBindY;
+    let dyRs = (ratio - 1) * this.mocapPelvisBindY;
+    // split step: a quick light hop as the opponent strikes (both feet just leave the floor)
+    const d = this.rig.drive;
+    if (d.action === 'SPLIT_STEP') dyRs += 0.055 * Math.sin(Math.PI * THREE.MathUtils.clamp(d.normT, 0, 1));
     const up = new THREE.Vector3(0, dyRs, 0).applyQuaternion(this.baseQuat.clone().invert()).divideScalar(this.scale);
     pelvis.position.add(up);
 

@@ -427,6 +427,24 @@ export class SoundEngine {
     this.umpireBus.connect(this.reverbSendGain);
     this.shoutBus.connect(this.reverbSendGain);
     this.reverbSendGain.connect(this.reverbNode);
+    // Big-hall tail for the (already roomy) recorded hits: long, dark, quiet, after a short pre-delay.
+    {
+      const tailSend = this.ctx.createGain();
+      tailSend.gain.value = 0.22;
+      const pre = this.ctx.createDelay(0.2);
+      pre.delayTime.value = 0.025;
+      const tail = this.ctx.createConvolver();
+      tail.buffer = this.buildArenaTailIR(1.6);
+      const tailTone = this.ctx.createBiquadFilter();
+      tailTone.type = 'highpass';
+      tailTone.frequency.value = 220; // keep the low end clean
+      this.hitsDryBus.connect(tailSend);
+      this.hitsBus.connect(tailSend);
+      tailSend.connect(pre);
+      pre.connect(tail);
+      tail.connect(tailTone);
+      tailTone.connect(this.masterGain);
+    }
     this.reverbNode.connect(this.masterGain);
 
     this.masterGain.connect(this.compressor);
@@ -463,6 +481,27 @@ export class SoundEngine {
       crispData[i] = (Math.random() * 2 - 1) * env;
     }
     this.crispNoiseBuffer = crispBuf;
+  }
+
+  /** Stereo arena tail: exponential decay with high frequencies dying faster (air absorption). */
+  private buildArenaTailIR(seconds: number): AudioBuffer {
+    const ctx = this.ctx!;
+    const rate = ctx.sampleRate;
+    const length = Math.floor(rate * seconds);
+    const ir = ctx.createBuffer(2, length, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = ir.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / length;
+        // one-pole low-pass whose cutoff falls over the tail
+        const a = 0.55 - 0.47 * t;
+        lp += a * ((Math.random() * 2 - 1) - lp);
+        const env = Math.exp(-6.2 * t) * Math.min(1, i / (rate * 0.012));
+        data[i] = lp * env * 0.9;
+      }
+    }
+    return ir;
   }
 
   private buildReverbIR(): void {

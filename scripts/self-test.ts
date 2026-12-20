@@ -22,7 +22,25 @@ import {
 } from '../src/game/AchievementSystem';
 import { ShuttlePhysics } from '../src/physics/ShuttlePhysics';
 import { ShotSystem } from '../src/game/ShotSystem';
-import { AIDifficulty, BadmintonAI, DIFFICULTY_LABELS_ZH } from '../src/game/BadmintonAI';
+import {
+  AIDifficulty,
+  BadmintonAI,
+  DIFFICULTY_LABELS_ZH,
+  computeLongRallyFatigue,
+  enforceRallyPacing,
+  getClutchPersonality,
+} from '../src/game/BadmintonAI';
+import { PlayerScout } from '../src/game/PlayerScout';
+import {
+  ADAPTIVE_ERROR_MAX,
+  ADAPTIVE_ERROR_MIN,
+  ADAPTIVE_REACTION_MAX,
+  ADAPTIVE_REACTION_MIN,
+  createDefaultAdaptiveDifficulty,
+  formatAdaptiveStatusZh,
+  recordAdaptiveMatchResult,
+  sanitizeAdaptiveDifficulty,
+} from '../src/game/AdaptiveDifficulty';
 import {
   CAREER_TIERS,
   DEFAULT_APPEARANCE,
@@ -3497,4 +3515,300 @@ console.log('\n[Test 50] Achievement Persistence, Legacy v3 Migration & JSON Rou
   }
 }
 console.log('  - Legacy v3 backfill, v4 reload & JSON export/import round-trip (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 51: Adaptive Difficulty 30-Match Convergence (40-60%) & Persistence
+// ---------------------------------------------------------------------------
+console.log('\n[Test 51] Adaptive Difficulty 30-Match Convergence (40-60%) & Persistence:');
+{
+  const runAdaptiveSim = (seedOffset: number, baseWinProb: number): { wins: number; rate: number; finalState: ReturnType<typeof createDefaultAdaptiveDifficulty> } => {
+    seedRandom(BASE_SEED + seedOffset);
+    let state = { ...createDefaultAdaptiveDifficulty(), enabled: true };
+    let wins = 0;
+    for (let m = 0; m < 30; m++) {
+      const rxEffect = state.reactionOffsetSec < 0 ? state.reactionOffsetSec * 3.8 : state.reactionOffsetSec * 1.0;
+      const errEffect = state.errorOffset < 0 ? state.errorOffset * 6.0 : state.errorOffset * 1.1;
+      const pWin = THREE.MathUtils.clamp(baseWinProb + rxEffect + errEffect, 0.08, 0.92);
+      const won = Math.random() < pWin;
+      if (won) wins++;
+      state = recordAdaptiveMatchResult(state, won);
+      assert(
+        state.reactionOffsetSec >= ADAPTIVE_REACTION_MIN - 1e-9 && state.reactionOffsetSec <= ADAPTIVE_REACTION_MAX + 1e-9,
+        `Adaptive reaction offset out of bounds: ${state.reactionOffsetSec}`
+      );
+      assert(
+        state.errorOffset >= ADAPTIVE_ERROR_MIN - 1e-9 && state.errorOffset <= ADAPTIVE_ERROR_MAX + 1e-9,
+        `Adaptive error offset out of bounds: ${state.errorOffset}`
+      );
+    }
+    return { wins, rate: wins / 30, finalState: state };
+  };
+
+  const weakSim = runAdaptiveSim(5100, 0.28);
+  const strongSim = runAdaptiveSim(5101, 0.72);
+  console.log(
+    `  - Lower-skill (base 28%): ${weakSim.wins}/30 (${(weakSim.rate * 100).toFixed(1)}%) | Higher-skill (base 72%): ${strongSim.wins}/30 (${(strongSim.rate * 100).toFixed(1)}%)`
+  );
+  assert(
+    weakSim.rate >= 0.40 && weakSim.rate <= 0.60,
+    `Lower-skill 30-match adaptive win rate out of [40%, 60%]: ${(weakSim.rate * 100).toFixed(1)}%`
+  );
+  assert(
+    strongSim.rate >= 0.40 && strongSim.rate <= 0.60,
+    `Higher-skill 30-match adaptive win rate out of [40%, 60%]: ${(strongSim.rate * 100).toFixed(1)}%`
+  );
+
+  // Status text formatting & sanitization
+  const sDisabled = formatAdaptiveStatusZh(createDefaultAdaptiveDifficulty());
+  const sEnabled0 = formatAdaptiveStatusZh({ ...createDefaultAdaptiveDifficulty(), enabled: true });
+  const sEnabledHist = formatAdaptiveStatusZh({
+    enabled: true,
+    recentMatchWins: [true, false, true],
+    reactionOffsetSec: -0.035,
+    errorOffset: -0.028,
+  });
+  assert(sDisabled.includes('關閉') && sEnabled0.includes('已開啟') && sEnabledHist.includes('2勝1敗'), 'Adaptive status zh mismatch');
+  const clamped = sanitizeAdaptiveDifficulty({
+    enabled: 1,
+    recentMatchWins: [true, false, true, false],
+    reactionOffsetSec: 99,
+    errorOffset: -99,
+  });
+  assert(
+    clamped.enabled === true &&
+      clamped.recentMatchWins.length === 3 &&
+      clamped.reactionOffsetSec === ADAPTIVE_REACTION_MAX &&
+      clamped.errorOffset === ADAPTIVE_ERROR_MIN,
+    `sanitizeAdaptiveDifficulty failed to clamp: ${JSON.stringify(clamped)}`
+  );
+
+  // Adaptive offsets must never change shared physical caps
+  const capAI = new BadmintonAI();
+  capAI.difficulty = 'club';
+  const capsBefore = computeDerivedCaps(capAI.getEffectiveStats(), 0);
+  capAI.setAdaptiveOffsets(-0.07, -0.012);
+  const capsAfter = computeDerivedCaps(capAI.getEffectiveStats(), 0);
+  assert(
+    capsBefore.maxSpeed === capsAfter.maxSpeed && capsBefore.reachRadius === capsAfter.reachRadius,
+    'Adaptive offsets must not modify physical caps'
+  );
+
+  // Legacy v3 migration & v4 JSON round-trip
+  const adPrev = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const legacyV3 = {
+    version: 3 as const,
+    playerName: '老玩家',
+    stats: { ...DEFAULT_PLAYER_STATS },
+    trainingPoints: 1,
+    fatigue: 0,
+    wins: 2,
+    losses: 2,
+    selectedRivalId: 'chen_yuxiang',
+    rivalWins: {},
+    settings: {
+      cameraPreset: 'immersive' as CameraPreset,
+      controlScheme: 'mouse_wasd' as const,
+      assistFootwork: true,
+      showLandingAid: true,
+      touchPreview: false,
+    },
+    savedAtIso: new Date().toISOString(),
+  };
+  let h = 0x811c9dc5;
+  const js = JSON.stringify(legacyV3);
+  for (let i = 0; i < js.length; i++) { h ^= js.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  mem.set('shuttlelab_v3_save_0', JSON.stringify({ checksum: h >>> 0, payload: legacyV3 }));
+  (globalThis as unknown as { localStorage: Partial<Storage> }).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  };
+  try {
+    const sm = new SaveManager();
+    const migrated = sm.load();
+    assert(
+      migrated.adaptiveDifficulty?.enabled === false &&
+        migrated.adaptiveDifficulty.recentMatchWins.length === 0 &&
+        migrated.adaptiveDifficulty.reactionOffsetSec === 0 &&
+        migrated.adaptiveDifficulty.errorOffset === 0,
+      `Legacy adaptiveDifficulty default invalid: ${JSON.stringify(migrated.adaptiveDifficulty)}`
+    );
+    migrated.adaptiveDifficulty = {
+      enabled: true,
+      recentMatchWins: [true, false, true],
+      reactionOffsetSec: -0.035,
+      errorOffset: -0.008,
+    };
+    sm.save(migrated);
+    const reloaded = sm.load();
+    assert(
+      reloaded.adaptiveDifficulty?.enabled === true &&
+        reloaded.adaptiveDifficulty.recentMatchWins.join(',') === 'true,false,true' &&
+        Math.abs(reloaded.adaptiveDifficulty.reactionOffsetSec - -0.035) < 1e-6,
+      `Reloaded adaptiveDifficulty mismatch: ${JSON.stringify(reloaded.adaptiveDifficulty)}`
+    );
+    const imp = importSaveJson(exportSaveJson(reloaded));
+    assert(
+      imp.ok &&
+        imp.data.adaptiveDifficulty?.enabled === true &&
+        imp.data.adaptiveDifficulty.recentMatchWins.join(',') === 'true,false,true' &&
+        Math.abs(imp.data.adaptiveDifficulty.errorOffset - -0.008) < 1e-6,
+      `JSON export/import lost adaptiveDifficulty: ${JSON.stringify(imp.ok ? imp.data.adaptiveDifficulty : imp.error)}`
+    );
+  } finally {
+    if (adPrev) (globalThis as { localStorage?: Storage }).localStorage = adPrev;
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
+}
+console.log('  - Both 30-match adaptive sims in [40%, 60%], caps unchanged & legacy/v4 save verified (PASSED)');
+
+// ---------------------------------------------------------------------------
+// TEST 52: Player Scouting, Weak-Side Targeting, Fatigue, Clutch & Pacing
+// ---------------------------------------------------------------------------
+console.log('\n[Test 52] Player Scouting, Weak-Side Targeting, Fatigue, Clutch & Pacing:');
+{
+  // 1) 20-shot zone anticipation vs balanced wide spread
+  const scout = new PlayerScout();
+  for (let i = 0; i < 20; i++) {
+    scout.recordShot('CLEAR', -1.6 + (i % 3) * 0.08, -5.6 + (i % 2) * 0.08);
+  }
+  const biased = scout.getAnticipatedZoneOffset();
+  assert(
+    scout.getHistoryLength() === 20 && biased.x < -0.15 && biased.z < -0.15,
+    `Expected concentrated zone offset < (-0.15, -0.15), got len=${scout.getHistoryLength()}, offset=(${biased.x.toFixed(3)}, ${biased.z.toFixed(3)})`
+  );
+  const spreadScout = new PlayerScout();
+  for (let i = 0; i < 20; i++) {
+    const cornerX = i % 2 === 0 ? -2.0 : 2.0;
+    const cornerZ = i % 2 === 0 ? -5.8 : -1.2;
+    spreadScout.recordShot('CLEAR', cornerX, cornerZ);
+  }
+  const balanced = spreadScout.getAnticipatedZoneOffset();
+  assert(
+    balanced.x === 0 && balanced.z === 0,
+    `Expected balanced wide spread offset (0, 0), got (${balanced.x}, ${balanced.z})`
+  );
+
+  // 2) Weak-side targeting (> random 50% baseline across alternating opponent positions)
+  const weakAI = new BadmintonAI();
+  weakAI.difficulty = 'club';
+  weakAI.rival = RIVALS[0];
+  for (let i = 0; i < 8; i++) weakAI.recordPlayerSideOutcome(-1.4, i < 6);
+  for (let i = 0; i < 8; i++) weakAI.recordPlayerSideOutcome(1.4, i < 1);
+  assert(weakAI.scout.getPlayerWeakSide() === 'left', `Expected weak side 'left', got ${weakAI.scout.getPlayerWeakSide()}`);
+  seedRandom(BASE_SEED + 5201);
+  let leftTargets = 0;
+  for (let i = 0; i < 200; i++) {
+    const ch = weakAI.chooseTacticalShot({
+      aiPos: new THREE.Vector3(0, 0, -4.2),
+      opponentPos: new THREE.Vector3(i % 2 === 0 ? 1.0 : -1.0, 0, 3.6),
+      shuttlePos: new THREE.Vector3(0, 2.15, -4.1),
+      stamina: 85,
+      rallyHits: i + 1,
+    });
+    if (ch.aimX < 0) leftTargets++;
+  }
+  const leftRate = leftTargets / 200;
+  assert(leftRate > 0.58, `Expected club AI to target weak left side > 58%, got ${(leftRate * 100).toFixed(1)}%`);
+
+  // 3) Long-rally fatigue slowdown & extra error chance
+  const tired = computeLongRallyFatigue(18, 35);
+  const fresh = computeLongRallyFatigue(2, 90);
+  assert(
+    tired.recoveryScale < fresh.recoveryScale && tired.extraErrorChance > 0 && fresh.extraErrorChance === 0,
+    `Expected long-rally fatigue penalty: tired=${JSON.stringify(tired)}, fresh=${JSON.stringify(fresh)}`
+  );
+
+  // 4) Clutch Game/Match Point personality shift
+  const ctrlRival = RIVALS.find((r) => r.archetype === 'control_rally')!;
+  const pwrRival = RIVALS.find((r) => r.archetype === 'power_attack')!;
+  assert(getClutchPersonality(ctrlRival.archetype) === 'conservative', 'control_rally must be conservative');
+  assert(getClutchPersonality(pwrRival.archetype) === 'aggressive', 'power_attack must be aggressive');
+  const sampleClutch = (rival: (typeof RIVALS)[number], state: 'NORMAL' | 'MATCH_POINT') => {
+    const ai = new BadmintonAI();
+    ai.difficulty = 'club';
+    ai.rival = rival;
+    let clears = 0;
+    let attacks = 0;
+    seedRandom(BASE_SEED + 5202);
+    for (let i = 0; i < 200; i++) {
+      const ch = ai.chooseTacticalShot({
+        aiPos: new THREE.Vector3(0, 0, -4.2),
+        opponentPos: new THREE.Vector3(0, 0, 3.6),
+        shuttlePos: new THREE.Vector3(0, 2.15, -4.1),
+        stamina: 80,
+        rallyHits: 1,
+        clutchState: state,
+      });
+      if (ch.intent === 'clear') clears++;
+      if (ch.intent === 'attack') attacks++;
+    }
+    return { clears, attacks };
+  };
+  const ctrlNormal = sampleClutch(ctrlRival, 'NORMAL');
+  const ctrlClutch = sampleClutch(ctrlRival, 'MATCH_POINT');
+  const pwrNormal = sampleClutch(pwrRival, 'NORMAL');
+  const pwrClutch = sampleClutch(pwrRival, 'MATCH_POINT');
+  assert(
+    ctrlClutch.clears > ctrlNormal.clears,
+    `Expected control_rally MATCH_POINT clears (${ctrlClutch.clears}) > NORMAL (${ctrlNormal.clears})`
+  );
+  assert(
+    pwrClutch.attacks > pwrNormal.attacks,
+    `Expected power_attack MATCH_POINT attacks (${pwrClutch.attacks}) > NORMAL (${pwrNormal.attacks})`
+  );
+
+  // 5) Rally pacing (< 5 consecutive identical shots & natural front/back mix)
+  const paceAI = new BadmintonAI();
+  paceAI.difficulty = 'club';
+  paceAI.rival = ctrlRival;
+  seedRandom(BASE_SEED + 5203);
+  let maxStreak = 0;
+  let curStreak = 0;
+  let prevIntent = '';
+  let frontCount = 0;
+  let backCount = 0;
+  for (let i = 0; i < 200; i++) {
+    const ch = paceAI.chooseTacticalShot({
+      aiPos: new THREE.Vector3(0, 0, -4.2),
+      opponentPos: new THREE.Vector3(0, 0, 3.6),
+      shuttlePos: new THREE.Vector3(0, 2.15, -4.1),
+      stamina: 85,
+      rallyHits: i + 1,
+    });
+    if (ch.intent === prevIntent) curStreak++;
+    else {
+      curStreak = 1;
+      prevIntent = ch.intent;
+    }
+    if (curStreak > maxStreak) maxStreak = curStreak;
+    if (ch.intent === 'finesse') frontCount++;
+    else if (ch.intent === 'clear' || ch.intent === 'attack') backCount++;
+  }
+  const frontShare = frontCount / 200;
+  const backShare = backCount / 200;
+  assert(
+    maxStreak < 5,
+    `AI played ${maxStreak} consecutive identical shots (must be < 5)`
+  );
+  assert(
+    frontShare >= 0.15 && backShare >= 0.15,
+    `Expected front/back shares >= 15%, got front=${(frontShare * 100).toFixed(1)}%, back=${(backShare * 100).toFixed(1)}%`
+  );
+  // Direct unit check on enforceRallyPacing helper
+  assert(
+    enforceRallyPacing('clear', ['clear', 'clear', 'clear', 'clear'], ['back', 'back', 'back', 'back'], {
+      isHigh: true,
+      distNet: 4.0,
+      oppCrowdingNet: false,
+      oppFarBack: false,
+      rallyHits: 6,
+    }) !== 'clear',
+    'enforceRallyPacing must break 5th consecutive clear'
+  );
+  console.log(
+    `  - Zone bias=(${biased.x.toFixed(2)}, ${biased.z.toFixed(2)}), weak-left=${(leftRate * 100).toFixed(1)}%, clutch ctrl clears ${ctrlNormal.clears}->${ctrlClutch.clears} / pwr atk ${pwrNormal.attacks}->${pwrClutch.attacks}, maxStreak=${maxStreak}, front=${(frontShare * 100).toFixed(0)}% / back=${(backShare * 100).toFixed(0)}% (PASSED)`
+  );
+}
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

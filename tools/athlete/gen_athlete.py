@@ -204,12 +204,6 @@ def arm_only_copy(src, name, min_w=0.5):
     return dup
 
 
-fp_body = arm_only_copy(xbody, "fp_arms_body")
-fp_suit = arm_only_copy(xsuit, "fp_arms_suit")
-for o in (fp_body, fp_suit):
-    o.parent = xbody.parent
-print("FP arms", len(fp_body.data.vertices), len(fp_suit.data.vertices))
-
 # ---- rename for the web ----
 names = {xbody: "body", xsuit: "suit", find(objs, "." + SHOES): "shoes",
          find(objs, ".low-poly"): "eyes", find(objs, ".eyebrow001"): "brows", find(objs, ".eyelashes01"): "lashes"}
@@ -293,7 +287,7 @@ for sk in ("young_asian_male", "young_caucasian_male", "young_african_male"):
     print("SKIN", sk, diff[0])
 
 # ---- strip the suit/skin diffuse from the glTF (runtime textures) ----
-for o in (xbody, xsuit, fp_body, fp_suit):
+for o in (xbody, xsuit):
     for m in o.data.materials:
         if m and m.use_nodes:
             for n in list(m.node_tree.nodes):
@@ -302,7 +296,7 @@ for o in (xbody, xsuit, fp_body, fp_suit):
 
 # ---- export ----
 bpy.ops.object.select_all(action="DESELECT")
-keep = [rig] + list(names) + [fp_body, fp_suit]
+keep = [rig] + list(names)
 for o in keep:
     o.select_set(True)
 bpy.context.view_layer.objects.active = rig

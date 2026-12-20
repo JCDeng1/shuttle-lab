@@ -1,0 +1,5 @@
+Shuttle Lab — crowd & officials model credits
+
+- Spectator / official bodies: MakeHuman system assets low-poly proxies (male1591, female1605) — CC0 1.0 —
+  https://static.makehumancommunity.org/ ; posed (seated / standing-cheer) with MPFB2 by tools/athlete/gen_crowd.py.
+  Clothing, skin and hair colours are mixed per spectator at runtime from baked region masks.

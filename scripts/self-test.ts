@@ -1,3 +1,4 @@
+import { PRODUCTION_ONLINE_SERVER_URL, resolveOnlineServerUrl } from '../src/network/OnlineProtocol';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
@@ -3025,7 +3026,9 @@ console.log('\n[Test 40] Online Server URL Setting Default & v3->v4 Preservation
   try {
     const sm = new SaveManager();
     const loaded = sm.load();
-    assert(loaded.settings.onlineServerUrl === 'ws://localhost:8787', `Expected default ws://localhost:8787, got ${loaded.settings.onlineServerUrl}`);
+    assert(loaded.settings.onlineServerUrl === PRODUCTION_ONLINE_SERVER_URL, `Expected public relay default, got ${loaded.settings.onlineServerUrl}`);
+    assert(resolveOnlineServerUrl('ws://localhost:8787') === PRODUCTION_ONLINE_SERVER_URL, 'Legacy localhost default should migrate to the public relay off a local page');
+    assert(resolveOnlineServerUrl(' wss://my-relay.example.dev ') === 'wss://my-relay.example.dev', 'Custom relay URL must be kept');
     loaded.settings.onlineServerUrl = 'wss://relay.example.invalid';
     sm.save(loaded);
     const reloaded = sm.load();
@@ -3035,7 +3038,7 @@ console.log('\n[Test 40] Online Server URL Setting Default & v3->v4 Preservation
     else delete (globalThis as { localStorage?: Storage }).localStorage;
   }
 }
-console.log('  - onlineServerUrl default (ws://localhost:8787), migration & persistence (PASSED)');
+console.log('  - onlineServerUrl default (public relay; legacy localhost migrated), persistence (PASSED)');
 
 // TEST 41: Training Modes (Feeder, Footwork Timer, Smash Challenge) & Best Records
 console.log('\n[Test 41] Training Modes (Feeder, Footwork, Smash Challenge) & Best Records:');

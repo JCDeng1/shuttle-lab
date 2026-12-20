@@ -1,3 +1,4 @@
+import { DEFAULT_ONLINE_SERVER_URL, resolveOnlineServerUrl } from '../network/OnlineProtocol';
 import { MatchDiscipline } from '../constants/court';
 import {
   AthleteStats,
@@ -154,7 +155,7 @@ export function createDefaultSave(): CareerSaveData {
       hitEffects: true,
       matchPoints: 21,
       matchBestOf: 3,
-      onlineServerUrl: 'ws://localhost:8787',
+      onlineServerUrl: DEFAULT_ONLINE_SERVER_URL,
       graphicsQuality: 'auto',
       buttonSize: 'standard',
       leftHandMirror: false,
@@ -245,10 +246,7 @@ export function migrateSaveData(raw: unknown): CareerSaveData | null {
     hitEffects: newest.settings?.hitEffects ?? true,
     matchPoints: newest.settings?.matchPoints ?? 21,
     matchBestOf: newest.settings?.matchBestOf ?? 3,
-    onlineServerUrl:
-      typeof newest.settings?.onlineServerUrl === 'string' && newest.settings.onlineServerUrl.trim()
-        ? newest.settings.onlineServerUrl.trim()
-        : 'ws://localhost:8787',
+    onlineServerUrl: resolveOnlineServerUrl(newest.settings?.onlineServerUrl),
     graphicsQuality:
       newest.settings?.graphicsQuality === 'low' ||
       newest.settings?.graphicsQuality === 'medium' ||

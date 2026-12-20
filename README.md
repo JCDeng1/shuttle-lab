@@ -15,11 +15,17 @@
 
 ## 聯機對戰
 
-聯機需要另外架設中繼伺服器（`server/`，Cloudflare Workers + Durable Objects）。尚未部署公開伺服器前，網頁版的聯機只能連到自己架的伺服器（設定 → 聯機伺服器網址）。本機測試：
+網頁版直接就能聯機：一人「建立房間」，把 5 碼房號給朋友「加入房間」即可。
+中繼伺服器在 `server/`（Cloudflare Workers + Durable Objects），網址 `wss://shuttle-lab-relay.alex-2020-kellen.workers.dev`；修改 `server/` 推到 `main` 時，GitHub Actions 會自動重新部署（需要倉庫的 `CLOUDFLARE_API_TOKEN` secret）。
+
+測試：
 
 ```bash
-npm run test:online
+npm run test:online                                     # 本機 wrangler dev
+E2E_SERVER_URL=https://shuttle-lab-relay.alex-2020-kellen.workers.dev npm run test:online   # 線上伺服器
 ```
+
+在 `localhost` 開發時，遊戲會自動改連本機的 `ws://localhost:8787`。
 
 ## 開發
 
@@ -30,7 +36,7 @@ npm test         # 自動測試
 npm run build    # 輸出到 dist/
 ```
 
-推送到 `main` 時，GitHub Actions 會自動測試並部署到 GitHub Pages。
+推送到 `main` 時，GitHub Actions 會自動測試並部署網頁到 GitHub Pages。
 
 ## 素材
 

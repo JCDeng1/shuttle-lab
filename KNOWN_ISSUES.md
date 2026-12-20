@@ -5,6 +5,7 @@
 ## 1. 聯機與部署
 - **中繼伺服器尚未部署**：`server/`（Cloudflare Workers + Durable Objects）僅於本機 `wrangler dev` 驗證通過，尚未部署至正式環境，也未建立任何雲端資源。部署步驟請參考 [server/README.md](server/README.md)。
 - **本機聯機測試已可在 Linux/macOS 執行**：`npm run test:online` 不再寫死 Windows 的 `npx.cmd`，測試結束後會停掉 wrangler 並自動結束程式。
+- **公開中繼伺服器已上線**（Cloudflare Workers）：自動化聯機測試已對線上伺服器跑完整場 11 分比賽（含斷線重連），通過。
 - **未經真實網際網路（WAN）實測**：`npm run test:online` 已驗證本機雙無頭用戶端 11 分制對戰、40–110ms 模擬延遲、斷線重連與 `0.000 cm` 軌跡誤差，但尚未在真實跨裝置（手機 4G/5G ↔ 平板／電腦 Wi-Fi）與 150–200ms 實網抖動環境下長時間測試。
 - **觀戰模式無獨立轉播介面**：伺服器與大廳已支援觀戰席位（最多 6 人）與封包接收，但尚未提供獨立的觀戰者專屬轉播鏡頭與比分側邊欄。
 

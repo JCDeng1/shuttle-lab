@@ -17,8 +17,11 @@ import {
 } from '../src/network/OnlineProtocol';
 
 const PORT = 8799;
-const HTTP_BASE = `http://127.0.0.1:${PORT}`;
-const WS_BASE = `ws://127.0.0.1:${PORT}`;
+// E2E_SERVER_URL=https://<relay>.workers.dev runs the same match against a deployed relay
+// instead of a local `wrangler dev`.
+const REMOTE = (process.env.E2E_SERVER_URL || '').trim().replace(/\/+$/, '');
+const HTTP_BASE = REMOTE ? REMOTE.replace(/^ws/, 'http') : `http://127.0.0.1:${PORT}`;
+const WS_BASE = REMOTE ? HTTP_BASE.replace(/^http/, 'ws') : `ws://127.0.0.1:${PORT}`;
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(`ASSERTION FAILED: ${msg}`);
@@ -118,7 +121,7 @@ async function waitForHealth(timeoutMs = 20_000): Promise<void> {
     } catch { /* retry */ }
     await sleep(300);
   }
-  throw new Error('Local wrangler dev did not become healthy in time');
+  throw new Error(REMOTE ? `Relay ${HTTP_BASE} is not healthy` : 'Local wrangler dev did not become healthy in time');
 }
 
 function killProcessTree(proc: ChildProcess): void {
@@ -140,21 +143,23 @@ async function run(): Promise<void> {
   console.log('=== SHUTTLE LAB LOCAL ONLINE E2E TEST (11-PT MATCH) ===');
   const serverDir = path.resolve('server');
   const isWin = process.platform === 'win32';
-  const srv = spawn(isWin ? 'npx.cmd' : 'npx', ['wrangler', 'dev', '--port', String(PORT)], {
-    cwd: serverDir,
-    shell: true,
-    detached: !isWin,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const srv: ChildProcess | null = REMOTE
+    ? null
+    : spawn(isWin ? 'npx.cmd' : 'npx', ['wrangler', 'dev', '--port', String(PORT)], {
+        cwd: serverDir,
+        shell: true,
+        detached: !isWin,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
   let serverStderr = '';
-  srv.stderr?.on('data', (d) => { serverStderr += String(d); });
+  srv?.stderr?.on('data', (d) => { serverStderr += String(d); });
 
   const host = new HeadlessClient();
   const guest = new HeadlessClient();
 
   try {
     await waitForHealth();
-    console.log('  - Local wrangler dev ready on port', PORT);
+    console.log(REMOTE ? `  - Remote relay healthy: ${HTTP_BASE}` : `  - Local wrangler dev ready on port ${PORT}`);
 
     // 1. Create room via REST
     const roomRes = await fetch(`${HTTP_BASE}/api/rooms`, { method: 'POST' });
@@ -416,7 +421,7 @@ async function run(): Promise<void> {
   } finally {
     host.close();
     guest.close();
-    killProcessTree(srv);
+    if (srv) killProcessTree(srv);
   }
 }
 

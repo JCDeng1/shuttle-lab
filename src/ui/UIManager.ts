@@ -718,7 +718,7 @@ export class UIManager {
             </div>
             <div class="save-io-box">
               <div class="save-io-head">🌐 聯機伺服器位址</div>
-              <input id="setting-online-url" class="save-json-textarea" type="text" style="min-height:36px;padding:7px 9px;" placeholder="ws://localhost:8787" value="${this.engine.online.serverUrl}" />
+              <input id="setting-online-url" class="save-json-textarea" type="text" style="min-height:36px;padding:7px 9px;" placeholder="wss://…workers.dev 或 ws://localhost:8787" value="${this.engine.online.serverUrl}" />
               <div class="save-io-actions">
                 <button id="btn-save-online-url" type="button" class="mini-btn">套用位址</button>
                 <button id="btn-reset-online-url" type="button" class="mini-btn">重設本機</button>

@@ -2,7 +2,33 @@ import { ShotType } from '../constants/court';
 
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const ROOM_CODE_LENGTH = 5;
-export const DEFAULT_ONLINE_SERVER_URL = 'ws://localhost:8787';
+/** Public relay (Cloudflare Workers, deployed from server/ by GitHub Actions). */
+export const PRODUCTION_ONLINE_SERVER_URL = 'wss://shuttle-lab-relay.alex-2020-kellen.workers.dev';
+/** `npm run dev` in server/ (wrangler dev). */
+export const LOCAL_ONLINE_SERVER_URL = 'ws://localhost:8787';
+
+function isLocalDevPage(): boolean {
+  try {
+    const host = typeof location !== 'undefined' ? location.hostname : '';
+    return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+  } catch {
+    return false;
+  }
+}
+
+/** Local dev pages talk to wrangler dev; everything else (GitHub Pages, previews) uses the public relay. */
+export const DEFAULT_ONLINE_SERVER_URL = isLocalDevPage() ? LOCAL_ONLINE_SERVER_URL : PRODUCTION_ONLINE_SERVER_URL;
+
+/**
+ * Resolve a saved server URL. Older saves stored the local default even when the player never chose it;
+ * outside a local dev page that value can never work, so it falls back to the public relay.
+ */
+export function resolveOnlineServerUrl(saved: unknown): string {
+  if (typeof saved !== 'string' || !saved.trim()) return DEFAULT_ONLINE_SERVER_URL;
+  const trimmed = saved.trim();
+  if (trimmed === LOCAL_ONLINE_SERVER_URL && !isLocalDevPage()) return DEFAULT_ONLINE_SERVER_URL;
+  return trimmed;
+}
 
 export type OnlineRole = 'host' | 'guest' | 'spectator';
 export type OnlineSide = 'host' | 'guest';

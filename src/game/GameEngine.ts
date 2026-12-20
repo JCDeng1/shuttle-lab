@@ -1,3 +1,4 @@
+import { resolveOnlineServerUrl } from '../network/OnlineProtocol';
 import * as THREE from 'three';
 import { COURT, MatchDiscipline, SHOT_LABELS_ZH, ShotType } from '../constants/court';
 import { ActionAnimName, AnticipationType } from '../character/BiomechPoses';
@@ -370,7 +371,7 @@ export class GameEngine {
     this.commentary.setVolume(this.careerData.settings.commentaryVolume ?? 0.85);
     this.commentary.setMasterVolume(this.careerData.settings.masterVolume ?? 0.85);
     this.commentary.setMuted(this.sound.muted);
-    this.online.setServerUrl(this.careerData.settings.onlineServerUrl ?? 'ws://localhost:8787');
+    this.online.setServerUrl(resolveOnlineServerUrl(this.careerData.settings.onlineServerUrl));
     this.wireOnlineCallbacks();
     const savedRival = RIVALS.find((r) => r.id === this.careerData.selectedRivalId) ?? RIVALS[0];
     this.ai.rival = savedRival;

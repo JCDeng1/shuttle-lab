@@ -372,6 +372,8 @@ export class RealisticAthlete {
   /** Meshes shown only in first person (realistic forearms/hands + sleeves). */
   private readonly fpMeshes: THREE.SkinnedMesh[] = [];
   private readonly fullMeshes: THREE.Object3D[] = [];
+  /** eyes / brows / lashes: hidden in first person (hair is handled per style). */
+  private readonly headOnlyMeshes: THREE.Object3D[] = [];
   private readonly hairMeshes = new Map<string, THREE.SkinnedMesh>();
   private readonly morphMeshes: THREE.SkinnedMesh[] = [];
   private readonly bones = new Map<string, THREE.Bone>();
@@ -451,6 +453,7 @@ export class RealisticAthlete {
         if (meshName === 'shoes') mat.roughness = 0.6;
         m.material = mat;
       }
+      if (meshName === 'eyes' || meshName === 'brows' || meshName === 'lashes') this.headOnlyMeshes.push(m);
       if (meshName.startsWith('fp_arms')) {
         this.fpMeshes.push(m);
         m.visible = false;
@@ -774,11 +777,18 @@ export class RealisticAthlete {
     }
   }
 
+  /**
+   * First person keeps the whole body (so the player sees their own realistic arms, racket hand and
+   * legs) but collapses the head bone so the camera never looks out through the face or hair.
+   */
   public setFirstPerson(enabled: boolean): void {
     this.firstPerson = enabled;
-    for (const m of this.fullMeshes) m.visible = !enabled;
-    for (const m of this.fpMeshes) m.visible = enabled;
+    for (const m of this.fpMeshes) m.visible = false;
+    for (const m of this.headOnlyMeshes) m.visible = !enabled;
     if (this.look) for (const [id, mesh] of this.hairMeshes) mesh.visible = !enabled && id === this.look.hairStyle;
+    const head = this.bones.get('head');
+    if (head) head.scale.setScalar(enabled ? 0.001 : 1);
+    for (const m of this.fullMeshes) if ((m as THREE.SkinnedMesh).isSkinnedMesh) m.castShadow = true;
   }
 
   public getBone(name: string): THREE.Bone | undefined {

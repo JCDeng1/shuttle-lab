@@ -21,6 +21,11 @@ import {
   backfillLegacyAchievements,
   sanitizeAchievementMap,
 } from '../game/AchievementSystem';
+import {
+  AdaptiveDifficultyState,
+  createDefaultAdaptiveDifficulty,
+  sanitizeAdaptiveDifficulty,
+} from '../game/AdaptiveDifficulty';
 import { ArenaThemeId } from '../scene/ArenaScene';
 import { CameraPreset } from '../scene/CameraRig';
 import { GraphicsQualitySetting } from '../scene/QualityManager';
@@ -79,6 +84,7 @@ export interface CareerSaveData {
   activeTournament?: TournamentState | null;
   trainingRecords?: TrainingRecords;
   achievements?: AchievementProgressMap;
+  adaptiveDifficulty?: AdaptiveDifficultyState;
 }
 
 export function computeMatchRewards(
@@ -161,6 +167,7 @@ export function createDefaultSave(): CareerSaveData {
     activeTournament: null,
     trainingRecords: createDefaultTrainingRecords(),
     achievements: {},
+    adaptiveDifficulty: createDefaultAdaptiveDifficulty(),
   };
 }
 
@@ -310,6 +317,7 @@ export function migrateSaveData(raw: unknown): CareerSaveData | null {
       footworkBestTimeSec: newest.trainingRecords?.footworkBestTimeSec ?? null,
     }
   );
+  newest.adaptiveDifficulty = sanitizeAdaptiveDifficulty(candidate.adaptiveDifficulty);
   return newest;
 }
 

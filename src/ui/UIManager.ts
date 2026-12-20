@@ -31,6 +31,10 @@ import {
   getAchievementIconSvg,
 } from '../game/AchievementSystem';
 import {
+  createDefaultAdaptiveDifficulty,
+  formatAdaptiveStatusZh,
+} from '../game/AdaptiveDifficulty';
+import {
   formatShareCardSummary,
   renderShareCardCanvas,
 } from './ShareCardGenerator';
@@ -532,6 +536,12 @@ export class UIManager {
                   <button class="seg-btn ${this.selectedDiff === 'amateur' ? 'selected' : ''}" data-diff="amateur">業餘新手</button>
                   <button class="seg-btn ${this.selectedDiff === 'club' ? 'selected' : ''}" data-diff="club">球館進階</button>
                   <button class="seg-btn ${this.selectedDiff === 'pro' ? 'selected' : ''}" data-diff="pro">職業聯賽</button>
+                </div>
+                <div class="adaptive-diff-row">
+                  <button id="btn-adaptive-diff" class="seg-btn ${this.engine.careerData.adaptiveDifficulty?.enabled ? 'selected' : ''}" type="button">
+                    🎯 自適應難度：${this.engine.careerData.adaptiveDifficulty?.enabled ? '開' : '關'}
+                  </button>
+                  <div id="adaptive-diff-hint" class="adaptive-diff-hint">${formatAdaptiveStatusZh(this.engine.careerData.adaptiveDifficulty)}</div>
                 </div>
               </div>
 
@@ -1986,6 +1996,20 @@ export class UIManager {
       this.renderOnlinePanel();
       this.menuModalEl.classList.remove('hidden');
       this.engine.returnToMenu();
+    });
+
+    this.root.querySelector('#btn-adaptive-diff')?.addEventListener('click', () => {
+      const ad = this.engine.careerData.adaptiveDifficulty ?? createDefaultAdaptiveDifficulty();
+      ad.enabled = !ad.enabled;
+      this.engine.careerData.adaptiveDifficulty = ad;
+      this.engine.saveManager.save(this.engine.careerData);
+      const btn = this.root.querySelector('#btn-adaptive-diff') as HTMLButtonElement | null;
+      const hint = this.root.querySelector('#adaptive-diff-hint') as HTMLElement | null;
+      if (btn) {
+        btn.classList.toggle('selected', ad.enabled);
+        btn.textContent = `🎯 自適應難度：${ad.enabled ? '開' : '關'}`;
+      }
+      if (hint) hint.textContent = formatAdaptiveStatusZh(ad);
     });
 
     this.root.querySelector('#btn-open-achievements')?.addEventListener('click', () => {

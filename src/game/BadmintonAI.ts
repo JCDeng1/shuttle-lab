@@ -68,6 +68,13 @@ const DIFFICULTY_MODS: Record<AIDifficulty, DifficultyModifiers> = {
 export class BadmintonAI {
   public difficulty: AIDifficulty = 'club';
   public rival: RivalProfile = RIVALS[0];
+  public adaptiveReactionOffset = 0;
+  public adaptiveErrorOffset = 0;
+
+  public setAdaptiveOffsets(reactionOffsetSec: number, errorOffset: number): void {
+    this.adaptiveReactionOffset = Number.isFinite(reactionOffsetSec) ? reactionOffsetSec : 0;
+    this.adaptiveErrorOffset = Number.isFinite(errorOffset) ? errorOffset : 0;
+  }
 
   private targetPos = new THREE.Vector3(0, 0, -3.5);
   private reactionTimer = 0;
@@ -110,7 +117,7 @@ export class BadmintonAI {
 
   public notifyPlayerHit(): void {
     this.hasReactedToCurrentShot = false;
-    let reactionDelay = DIFFICULTY_MODS[this.difficulty].reactionDelay;
+    let reactionDelay = Math.max(0.03, DIFFICULTY_MODS[this.difficulty].reactionDelay + this.adaptiveReactionOffset);
 
     // Anti-exploit check: if player repeated same shot type or corner >= 2 times recently,
     // anticipate earlier and lean base toward that zone (same physical speed cap!)
@@ -519,8 +526,9 @@ export class BadmintonAI {
             ? -0.008
             : 0;
     const effectiveErrorChance = Math.max(
-      0,
+      0.004,
       mod.errorChance +
+        this.adaptiveErrorOffset +
         (stamina < 30 ? ((30 - Math.max(0, stamina)) / 30) * 0.08 : 0) +
         rallyFatigue.extraErrorChance +
         clutchErrDelta

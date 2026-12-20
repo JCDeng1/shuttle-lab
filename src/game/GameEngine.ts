@@ -18,6 +18,10 @@ import {
   applyAchievementEvent,
   sanitizeAchievementMap,
 } from './AchievementSystem';
+import {
+  createDefaultAdaptiveDifficulty,
+  recordAdaptiveMatchResult,
+} from './AdaptiveDifficulty';
 import { SoundEngine } from '../audio/SoundEngine';
 import { CommentaryEngine } from '../audio/CommentaryEngine';
 import { ShuttlePhysics } from '../physics/ShuttlePhysics';
@@ -812,6 +816,16 @@ export class GameEngine {
     this.tutorialFrozen = false;
     this.callbacks.onTutorialUpdate?.(null);
     this.ai.difficulty = difficulty;
+    const isAdaptiveQuick =
+      (mode === 'pro21' || mode === 'quick7') &&
+      !this.tournamentMatchActive &&
+      Boolean(this.careerData.adaptiveDifficulty?.enabled);
+    if (isAdaptiveQuick) {
+      const ad = this.careerData.adaptiveDifficulty!;
+      this.ai.setAdaptiveOffsets(ad.reactionOffsetSec, ad.errorOffset);
+    } else {
+      this.ai.setAdaptiveOffsets(0, 0);
+    }
     this.ai.resetMatchMemory();
     this.match.startNewMatch(mode, drill, format);
     const isDoubles = this.match.discipline === 'doubles';
@@ -2397,6 +2411,12 @@ export class GameEngine {
         }
 
         this.careerData.fatigue = Math.min(100, this.careerData.fatigue + (this.match.mode === 'pro21' ? 22 : 12));
+        if ((this.match.mode === 'pro21' || this.match.mode === 'quick7') && !this.tournamentMatchActive && this.careerData.adaptiveDifficulty?.enabled) {
+          this.careerData.adaptiveDifficulty = recordAdaptiveMatchResult(
+            this.careerData.adaptiveDifficulty ?? createDefaultAdaptiveDifficulty(),
+            won
+          );
+        }
         this.saveManager.save(this.careerData);
       } else {
         this.lastMatchRewards = null;

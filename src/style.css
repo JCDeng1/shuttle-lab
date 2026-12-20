@@ -3391,3 +3391,22 @@ body,
   color: #6ee7b7;
   margin-top: 3px;
 }
+
+/* Round 17: Quick Match Adaptive Difficulty Row */
+.adaptive-diff-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.adaptive-diff-row .seg-btn {
+  width: 100%;
+}
+
+.adaptive-diff-hint {
+  font-size: 11px;
+  color: rgba(186, 230, 253, 0.82);
+  padding-left: 2px;
+  line-height: 1.35;
+}

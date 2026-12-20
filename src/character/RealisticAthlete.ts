@@ -727,6 +727,13 @@ export class RealisticAthlete {
     // split step: a quick light hop as the opponent strikes (both feet just leave the floor)
     const d = this.rig.drive;
     if (d.action === 'SPLIT_STEP') dyRs += 0.055 * Math.sin(Math.PI * THREE.MathUtils.clamp(d.normT, 0, 1));
+    // light bounce on the toes while waiting in the ready stance (not between points, not moving)
+    {
+      const still = 1 - THREE.MathUtils.smoothstep(Math.hypot(d.localVel.x, d.localVel.z), 0.1, 0.5);
+      const w = still * (1 - layer.strokeWeight) * (1 - layer.relaxWeight);
+      this.bouncePhase += dt * Math.PI * 2 * 2.1;
+      if (w > 0.02) dyRs += 0.011 * w * (0.5 + 0.5 * Math.sin(this.bouncePhase));
+    }
     const up = new THREE.Vector3(0, dyRs, 0).applyQuaternion(this.baseQuat.clone().invert()).divideScalar(this.scale);
     pelvis.position.add(up);
 
@@ -786,6 +793,7 @@ export class RealisticAthlete {
   public serveHoldWorld: THREE.Vector3 | null = null;
   private serveW = 0;
   private tiredW = 0;
+  private bouncePhase = Math.random() * Math.PI * 2;
 
   /** After a long rally: bend forward and rest both hands on the knees while catching breath. */
   private handsOnKnees(layer: MocapLayer, dt: number): void {

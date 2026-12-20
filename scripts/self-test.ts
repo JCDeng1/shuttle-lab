@@ -1945,19 +1945,19 @@ const manifestJson = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
   slots?: Record<string, string[]>;
 };
 const expectedSlots: Record<string, number> = {
-  comm_smash_win: 4,
-  comm_net_win: 4,
-  comm_long_rally: 4,
-  comm_opp_error: 4,
-  comm_my_error: 4,
-  comm_out: 4,
-  comm_net_cord: 4,
-  comm_dive_save: 4,
-  comm_game_point: 4,
-  comm_match_point: 4,
-  comm_tie: 4,
-  comm_streak: 4,
-  comm_match_end: 4,
+  comm_smash_win: 8,
+  comm_net_win: 8,
+  comm_long_rally: 8,
+  comm_opp_error: 8,
+  comm_my_error: 8,
+  comm_out: 8,
+  comm_net_cord: 8,
+  comm_dive_save: 8,
+  comm_game_point: 8,
+  comm_match_point: 8,
+  comm_tie: 8,
+  comm_streak: 8,
+  comm_match_end: 8,
   hit_smash: 4,
   hit_clear: 4,
   hit_drive: 4,
@@ -1980,7 +1980,7 @@ for (const [slot, expectedCount] of Object.entries(expectedSlots)) {
     manifestTotalFiles++;
   }
 }
-assert(manifestTotalFiles === 92, `Expected 92 registered MP3 files (incl. 52 comm_*), got ${manifestTotalFiles}`);
+assert(manifestTotalFiles === 144, `Expected 144 registered MP3 files (incl. 104 comm_*), got ${manifestTotalFiles}`);
 assert(manifestTotalBytes <= 2621440, `Total manifest audio bytes (${manifestTotalBytes}) exceeds 2.5 MB cap`);
 assert(Object.keys(manifestJson.slots ?? {})[0]?.startsWith('comm_'), 'manifest.json must list comm_* slots first for priority loading');
 
@@ -2036,7 +2036,7 @@ const allCommEvents: CommentaryEvent[] = [
 const commEngine = new CommentaryEngine();
 for (const ev of allCommEvents) {
   const lines = COMMENTARY_LINES[ev];
-  assert(lines.length === 4, `Commentary event ${ev} must have 4 English lines, got ${lines.length}`);
+  assert(lines.length === 8, `Commentary event ${ev} must have 8 English lines, got ${lines.length}`);
   for (const line of lines) {
     assert(line.length >= 8 && /[A-Za-z]/.test(line), `Commentary line "${line}" (${ev}) must be English broadcast text`);
   }

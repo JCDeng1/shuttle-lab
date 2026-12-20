@@ -13,6 +13,7 @@ import {
   determineFormation,
 } from '../src/game/DoublesCoordinator';
 import { HighlightReplaySystem } from '../src/game/ReplaySystem';
+import { formatShareCardSummary } from '../src/ui/ShareCardGenerator';
 import { ShuttlePhysics } from '../src/physics/ShuttlePhysics';
 import { ShotSystem } from '../src/game/ShotSystem';
 import { AIDifficulty, BadmintonAI, DIFFICULTY_LABELS_ZH } from '../src/game/BadmintonAI';
@@ -3338,4 +3339,46 @@ console.log('\n[Test 47] Lightweight Cinematic Highlight Replay System:');
   assert(!rep.isPlaying() && rep.advancePlayback(0.1) === null, 'stopPlayback/skip must terminate cleanly');
 }
 console.log('  - State sampling, 4-category scoring, 4-6s slow-mo window & skip (PASSED)');
+
+// TEST 48: Post-Match Share Card Data Formatting
+console.log('\n[Test 48] Post-Match Canvas Share Card Data Builder:');
+{
+  const f1 = formatShareCardSummary({
+    playerName: '這是一個非常非常長的玩家名稱測試超過十四個字元',
+    opponentName: '',
+    won: true,
+    discipline: 'doubles',
+    setScoresText: '21-18 · 21-15',
+    finalScoreText: '21-15',
+    bestShotLabel: '',
+    bestShotDetail: '',
+    maxSmashKmh: 338.6,
+    longestRally: 24,
+    winners: 11,
+    dateStr: '2026-12-20',
+  });
+  assert(f1.playerName.length <= 14 && f1.playerName.endsWith('…'), 'Long player name must truncate safely');
+  assert(f1.opponentName === '競技場對手', 'Empty opponent name must default safely');
+  assert(f1.disciplineBadge === '雙打 2v2', 'Doubles badge mismatch');
+  assert(f1.resultBadge.includes('VICTORY'), 'Victory badge mismatch');
+  assert(f1.bestShotLabel === '全場穩定發揮', 'Missing highlight label must fallback safely');
+  assert(f1.maxSmashText === '339 km/h' && f1.longestRallyText === '24 拍' && f1.winnersText === '11 分', 'Stat formatting mismatch');
+
+  const f2 = formatShareCardSummary({
+    playerName: '小明',
+    opponentName: '陳宇翔',
+    won: false,
+    discipline: 'singles',
+    setScoresText: '',
+    finalScoreText: '15-21',
+    bestShotLabel: '極速殺球致勝',
+    bestShotDetail: '312 km/h',
+    maxSmashKmh: 0,
+    longestRally: 0,
+    winners: 0,
+    dateStr: '2026-12-20',
+  });
+  assert(f2.resultBadge.includes('COMPLETE') && f2.scoreLine === '15-21' && f2.maxSmashText === '—', 'Defeat / zero-stat formatting mismatch');
+}
+console.log('  - Victory/defeat, truncation, fallbacks & zero-stat handling (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

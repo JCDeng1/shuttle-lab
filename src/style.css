@@ -3081,3 +3081,82 @@ body,
     min-height: 36px;
   }
 }
+
+/* Round 16: Post-Match Canvas Share Card Modal */
+.share-card-launch-btn {
+  padding: 10px;
+  border-color: rgba(250, 204, 21, 0.55) !important;
+  color: #fef08a !important;
+  white-space: nowrap;
+}
+
+.share-card-modal-card {
+  width: min(460px, 94vw);
+  max-height: 92dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.share-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.share-card-preview-wrap {
+  display: flex;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  padding: 8px;
+}
+
+.share-card-img {
+  width: 100%;
+  max-width: 310px;
+  max-height: 52dvh;
+  object-fit: contain;
+  border-radius: 10px;
+  -webkit-touch-callout: default;
+  user-select: auto;
+}
+
+.share-card-status {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #7dd3fc;
+}
+
+.share-card-longpress-hint {
+  text-align: center;
+  font-size: 11px;
+  color: rgba(226, 232, 240, 0.72);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.share-card-longpress-hint.highlight {
+  color: #fef3c7;
+  background: rgba(146, 64, 14, 0.78);
+  border: 1px solid #fbbf24;
+  font-weight: 800;
+}
+
+.share-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+@media (max-height: 500px) {
+  .share-card-img {
+    max-height: 44dvh;
+    max-width: 210px;
+  }
+}

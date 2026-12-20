@@ -22,6 +22,10 @@ import {
   CosmeticCategory,
   DEFAULT_OWNED_COSMETICS,
 } from '../game/CosmeticShop';
+import {
+  formatShareCardSummary,
+  renderShareCardCanvas,
+} from './ShareCardGenerator';
 import { getNextPlayerMatch, getRoundLabelZh } from '../game/TournamentSystem';
 import { DOUBLES_PLAYER_LABELS_ZH } from '../game/DoublesRules';
 import { computeWorldRankings } from '../game/WorldRankings';
@@ -785,9 +789,31 @@ export class UIManager {
             <button id="btn-view-bracket" class="seg-btn hidden" style="width:100%;margin-bottom:8px;padding:9px;border-color:#38bdf8;color:#7dd3fc;">🗓 查看賽程圖</button>
             <button id="btn-train-weakness" class="primary-btn hidden" style="background:linear-gradient(135deg,#facc15,#f59e0b);">🎯 練這個</button>
             <div class="report-footer-btns">
+              <button id="btn-share-card" class="seg-btn share-card-launch-btn" type="button">📸 分享戰績卡</button>
               <button id="btn-rematch" class="primary-btn">再來一局</button>
               <button id="btn-back-menu" class="seg-btn" style="padding:10px;">返回主選單</button>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Round 16: Post-Match Canvas Share Card Modal -->
+      <div id="share-card-modal" class="modal-backdrop interactive hidden" style="z-index:110;">
+        <div class="modal-card share-card-modal-card">
+          <div class="share-card-header">
+            <h2 style="margin:0;font-size:18px;">📸 賽後分享卡</h2>
+            <button id="btn-share-close" class="seg-btn" style="padding:6px 12px;" type="button">✕</button>
+          </div>
+          <div class="share-card-preview-wrap">
+            <img id="share-card-img" class="share-card-img" alt="Shuttle Lab Match Share Card" />
+          </div>
+          <div id="share-card-status" class="share-card-status">可複製圖片或下載儲存至相簿</div>
+          <div id="share-card-longpress-hint" class="share-card-longpress-hint">
+            若裝置無法自動複製或下載，請直接長按上方圖片儲存。
+          </div>
+          <div class="share-card-actions">
+            <button id="btn-share-copy" class="primary-btn" type="button">📋 複製圖片</button>
+            <button id="btn-share-download" class="seg-btn" style="padding:12px;" type="button">⬇ 下載圖片</button>
           </div>
         </div>
       </div>
@@ -1918,6 +1944,19 @@ export class UIManager {
       this.renderOnlinePanel();
       this.menuModalEl.classList.remove('hidden');
       this.engine.returnToMenu();
+    });
+
+    this.root.querySelector('#btn-share-card')?.addEventListener('click', () => {
+      this.openShareCardModal();
+    });
+    this.root.querySelector('#btn-share-close')?.addEventListener('click', () => {
+      this.root.querySelector('#share-card-modal')?.classList.add('hidden');
+    });
+    this.root.querySelector('#btn-share-copy')?.addEventListener('click', async () => {
+      await this.copyShareCardImage();
+    });
+    this.root.querySelector('#btn-share-download')?.addEventListener('click', () => {
+      this.downloadShareCardImage();
     });
 
     this.root.querySelector('#btn-rematch')!.addEventListener('click', () => {
@@ -3452,6 +3491,98 @@ export class UIManager {
     const fpOn = this.engine.cameraRig.preset === 'first_person';
     this.settingFpBtnEl.textContent = fpOn ? '開啟' : '關閉';
     this.settingFpBtnEl.classList.toggle('off', !fpOn);
+  }
+
+  private lastShareCanvas: HTMLCanvasElement | null = null;
+  private shareCopyFailed = false;
+  private shareDownloadFailed = false;
+
+  public openShareCardModal(): void {
+    const modal = this.root.querySelector('#share-card-modal') as HTMLElement | null;
+    const img = this.root.querySelector('#share-card-img') as HTMLImageElement | null;
+    const statusEl = this.root.querySelector('#share-card-status') as HTMLElement | null;
+    const hintEl = this.root.querySelector('#share-card-longpress-hint') as HTMLElement | null;
+    if (!modal || !img) return;
+
+    const m = this.engine.match;
+    const hl = this.engine.getBestMatchHighlight();
+    const setScoresText =
+      m.setHistory.length > 0
+        ? m.setHistory.map((s) => `${s.playerScore}-${s.aiScore}`).join(' · ')
+        : `${m.playerScore}-${m.aiScore}`;
+
+    const canvas = renderShareCardCanvas({
+      playerName: this.engine.careerData.playerName,
+      opponentName: m.mode === 'online' ? this.engine.onlineOpponentName : this.engine.ai.rival.name,
+      won: m.matchWinner === 'player' || (m.matchWinner === null && m.playerScore >= m.aiScore),
+      discipline: m.discipline,
+      setScoresText,
+      finalScoreText: `${m.playerScore}-${m.aiScore}`,
+      bestShotLabel: hl?.labelZh ?? formatShareCardSummary({
+        playerName: '', opponentName: '', won: true, discipline: 'singles',
+        setScoresText: '', finalScoreText: '', bestShotLabel: '', bestShotDetail: '',
+        maxSmashKmh: m.stats.maxSmashKmh, longestRally: m.stats.longestRally, winners: m.stats.winners, dateStr: '',
+      }).bestShotLabel,
+      bestShotDetail: hl?.detailZh ?? `最高殺球 ${Math.round(m.stats.maxSmashKmh)} km/h`,
+      maxSmashKmh: m.stats.maxSmashKmh,
+      longestRally: m.stats.longestRally,
+      winners: m.stats.winners,
+      dateStr: new Date().toISOString().slice(0, 10),
+    });
+
+    this.lastShareCanvas = canvas;
+    this.shareCopyFailed = false;
+    this.shareDownloadFailed = false;
+    img.src = canvas.toDataURL('image/png');
+    if (statusEl) statusEl.textContent = '已生成專屬戰績圖，可複製或下載';
+    hintEl?.classList.remove('highlight');
+    modal.classList.remove('hidden');
+  }
+
+  private async copyShareCardImage(): Promise<void> {
+    const statusEl = this.root.querySelector('#share-card-status') as HTMLElement | null;
+    const hintEl = this.root.querySelector('#share-card-longpress-hint') as HTMLElement | null;
+    if (!this.lastShareCanvas) return;
+    try {
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        this.lastShareCanvas!.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png');
+      });
+      const Ctor = (window as unknown as { ClipboardItem?: typeof ClipboardItem }).ClipboardItem;
+      if (!navigator.clipboard?.write || !Ctor) {
+        throw new Error('ClipboardItem unsupported');
+      }
+      await navigator.clipboard.write([new Ctor({ 'image/png': blob })]);
+      this.shareCopyFailed = false;
+      if (statusEl) statusEl.textContent = '✅ 已複製圖片到剪貼簿！';
+    } catch {
+      this.shareCopyFailed = true;
+      if (statusEl) statusEl.textContent = '⚠ 瀏覽器不支援直接複製圖片，請試試下載或長按圖片';
+      hintEl?.classList.add('highlight');
+    }
+  }
+
+  private downloadShareCardImage(): void {
+    const statusEl = this.root.querySelector('#share-card-status') as HTMLElement | null;
+    const hintEl = this.root.querySelector('#share-card-longpress-hint') as HTMLElement | null;
+    if (!this.lastShareCanvas) return;
+    try {
+      const url = this.lastShareCanvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `shuttle-lab-${new Date().toISOString().slice(0, 10)}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      this.shareDownloadFailed = false;
+      if (statusEl) statusEl.textContent = '✅ 已觸發圖片下載！';
+    } catch {
+      this.shareDownloadFailed = true;
+      if (statusEl) statusEl.textContent = '⚠ 自動下載失敗，請直接長按上方圖片儲存';
+      hintEl?.classList.add('highlight');
+    }
+    if (this.shareCopyFailed && this.shareDownloadFailed) {
+      hintEl?.classList.add('highlight');
+    }
   }
 
   private showAnalyticsModal(): void {

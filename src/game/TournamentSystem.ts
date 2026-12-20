@@ -1,3 +1,4 @@
+import { MatchDiscipline } from '../constants/court';
 import { FictionalRegion, PLAYER_REGION, RIVALS } from './AthleteProfile';
 import { AIDifficulty } from './BadmintonAI';
 import { CareerTierId, getCareerTier } from './CareerSystem';
@@ -38,6 +39,7 @@ export interface TournamentState {
   status: 'IN_PROGRESS' | 'CHAMPION' | 'ELIMINATED';
   eliminatedRound: number | null;
   pointsAwarded: number;
+  discipline?: MatchDiscipline;
 }
 
 const FICTIONAL_AI_PREFIXES = [
@@ -107,6 +109,7 @@ export function createTournament(opts: {
   playerName: string;
   playerRating: number;
   seed?: number;
+  discipline?: MatchDiscipline;
 }): TournamentState {
   const tier = getCareerTier(opts.tierId);
   const size: 8 | 16 = opts.size ?? tier.drawSize;
@@ -196,6 +199,7 @@ export function createTournament(opts: {
     status: 'IN_PROGRESS',
     eliminatedRound: null,
     pointsAwarded: 0,
+    discipline: opts.discipline ?? 'singles',
   };
 }
 

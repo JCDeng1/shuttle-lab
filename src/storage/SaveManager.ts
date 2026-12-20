@@ -1,3 +1,4 @@
+import { MatchDiscipline } from '../constants/court';
 import {
   AthleteStats,
   DEFAULT_PLAYER_STATS,
@@ -44,6 +45,7 @@ export interface SaveSettings {
   graphicsQuality?: GraphicsQualitySetting;
   buttonSize?: 'standard' | 'large';
   leftHandMirror?: boolean;
+  matchDiscipline?: MatchDiscipline;
 }
 
 export const CURRENT_SAVE_VERSION = 4;
@@ -138,6 +140,7 @@ export function createDefaultSave(): CareerSaveData {
       graphicsQuality: 'auto',
       buttonSize: 'standard',
       leftHandMirror: false,
+      matchDiscipline: 'singles',
     },
     savedAtIso: new Date().toISOString(),
     tutorialCompleted: false,
@@ -232,6 +235,7 @@ export function migrateSaveData(raw: unknown): CareerSaveData | null {
         : 'auto',
     buttonSize: newest.settings?.buttonSize === 'large' ? 'large' : 'standard',
     leftHandMirror: Boolean(newest.settings?.leftHandMirror),
+    matchDiscipline: newest.settings?.matchDiscipline === 'doubles' ? 'doubles' : 'singles',
   };
   if (typeof candidate.tutorialCompleted !== 'boolean') {
     newest.tutorialCompleted = (newest.wins + newest.losses) > 0;

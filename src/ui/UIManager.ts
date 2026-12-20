@@ -1,4 +1,4 @@
-import { COURT, SHOT_LABELS_ZH } from '../constants/court';
+import { COURT, MatchDiscipline, SHOT_LABELS_ZH } from '../constants/court';
 import {
   FictionalRegion,
   PLAYER_REGION,
@@ -65,6 +65,8 @@ export class UIManager {
   private selectedMode: GameMode = 'pro21';
   private selectedPoints: 7 | 11 | 15 | 21 = 21;
   private selectedBestOf: 1 | 3 = 3;
+  private selectedDiscipline: MatchDiscipline = 'singles';
+  private selectedTourneyDiscipline: MatchDiscipline = 'singles';
   private selectedArena: ArenaThemeId = 'shuttle_lab_arena';
   private selectedDiff: AIDifficulty = 'club';
   private selectedDrill: TrainingDrill = 'mixed';
@@ -199,6 +201,8 @@ export class UIManager {
     this.selectedDiff = engine.careerData.defaultDifficulty ?? 'amateur';
     this.selectedPoints = engine.careerData.settings.matchPoints ?? 21;
     this.selectedBestOf = engine.careerData.settings.matchBestOf ?? 3;
+    this.selectedDiscipline = engine.careerData.settings.matchDiscipline ?? 'singles';
+    this.selectedTourneyDiscipline = this.selectedDiscipline;
     this.selectedArena = engine.careerData.settings.arenaTheme ?? 'shuttle_lab_arena';
     this.selectedScheme = engine.careerData.settings.controlScheme;
     this.selectedAssist = engine.careerData.settings.assistFootwork;
@@ -440,6 +444,10 @@ export class UIManager {
                 <div class="segmented" id="bestof-seg" style="grid-template-columns:1fr 1fr;margin-top:6px;">
                   <button class="seg-btn ${this.selectedBestOf === 1 ? 'selected' : ''}" data-bestof="1">一局決勝</button>
                   <button class="seg-btn ${this.selectedBestOf === 3 ? 'selected' : ''}" data-bestof="3">三戰兩勝</button>
+                </div>
+                <div class="segmented" id="discipline-seg" style="grid-template-columns:1fr 1fr;margin-top:6px;">
+                  <button class="seg-btn ${this.selectedDiscipline === 'singles' ? 'selected' : ''}" data-discipline="singles">單打 1v1</button>
+                  <button class="seg-btn ${this.selectedDiscipline === 'doubles' ? 'selected' : ''}" data-discipline="doubles">雙打 2v2</button>
                 </div>
               </div>
 
@@ -1178,7 +1186,7 @@ export class UIManager {
       ? `
         <div class="hub-info-card" style="border-color:rgba(56,189,248,0.55);margin-bottom:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <b>進行中：${active.tierName}（${active.size} 人）</b>
+            <b>進行中：${active.tierName}（${active.size} 人・${(active.discipline ?? 'singles') === 'doubles' ? '雙打' : '單打'}）</b>
             <span style="font-size:11px;color:#fde047;">${active.status === 'CHAMPION' ? '已奪冠' : active.status === 'ELIMINATED' ? '已淘汰' : `第 ${active.currentRound + 1} 輪`}</span>
           </div>
           <button type="button" id="btn-open-active-bracket" class="primary-btn" style="margin-top:8px;padding:9px;font-size:14px;">🗓 查看賽程圖 / 繼續比賽</button>
@@ -1188,7 +1196,11 @@ export class UIManager {
 
     panel.innerHTML = `
       ${activeCardHtml}
-      <div class="option-label">開新錦標賽（選擇級別與 8／16 人籤表）</div>
+      <div class="option-label">開新錦標賽（選擇項目、級別與 8／16 人籤表）</div>
+      <div class="segmented" id="tourney-discipline-seg" style="grid-template-columns:1fr 1fr;margin-top:6px;margin-bottom:8px;">
+        <button class="seg-btn ${this.selectedTourneyDiscipline === 'singles' ? 'selected' : ''}" data-t-discipline="singles" type="button">單打 1v1</button>
+        <button class="seg-btn ${this.selectedTourneyDiscipline === 'doubles' ? 'selected' : ''}" data-t-discipline="doubles" type="button">雙打 2v2</button>
+      </div>
       <div class="career-tier-grid" style="margin-top:6px;">
         ${CAREER_TIERS.map((tier, idx) => {
           const unlocked = idx <= career.unlockedTierIndex;
@@ -1211,11 +1223,19 @@ export class UIManager {
     panel.querySelector('#btn-open-active-bracket')?.addEventListener('click', () => {
       this.showBracketModal();
     });
+    panel.querySelectorAll('[data-t-discipline]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedTourneyDiscipline = ((btn as HTMLElement).dataset.tDiscipline === 'doubles'
+          ? 'doubles'
+          : 'singles') as MatchDiscipline;
+        this.renderTournamentPanel();
+      });
+    });
     panel.querySelectorAll('[data-launch-t]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tierId = (btn as HTMLElement).dataset.launchT as CareerTierId;
         const size = Number((btn as HTMLElement).dataset.launchSize) as 8 | 16;
-        this.engine.startTournament(tierId, size);
+        this.engine.startTournament(tierId, size, this.selectedTourneyDiscipline);
         this.renderTournamentPanel();
         this.showBracketModal();
       });
@@ -1758,6 +1778,19 @@ export class UIManager {
       });
     });
 
+    const discBtns = this.root.querySelectorAll('#discipline-seg .seg-btn');
+    discBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        discBtns.forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        this.selectedDiscipline = ((btn as HTMLElement).dataset.discipline === 'doubles'
+          ? 'doubles'
+          : 'singles') as MatchDiscipline;
+        this.engine.careerData.settings.matchDiscipline = this.selectedDiscipline;
+        this.engine.saveManager.save(this.engine.careerData);
+      });
+    });
+
     // Original Arena Theme live switcher
     const arenaBtns = this.root.querySelectorAll('#arena-seg .seg-btn');
     arenaBtns.forEach((btn) => {
@@ -1837,7 +1870,11 @@ export class UIManager {
         this.selectedMode,
         this.selectedDiff,
         this.selectedDrill,
-        { pointsPerSet: this.selectedPoints, bestOf: this.selectedBestOf }
+        {
+          pointsPerSet: this.selectedPoints,
+          bestOf: this.selectedBestOf,
+          discipline: this.selectedDiscipline,
+        }
       );
       this.syncHUDVisibility(true);
     });
@@ -1874,7 +1911,11 @@ export class UIManager {
         this.selectedMode,
         this.selectedDiff,
         this.selectedDrill,
-        { pointsPerSet: this.selectedPoints, bestOf: this.selectedBestOf }
+        {
+          pointsPerSet: this.selectedPoints,
+          bestOf: this.selectedBestOf,
+          discipline: this.selectedDiscipline,
+        }
       );
       this.syncHUDVisibility(true);
     });

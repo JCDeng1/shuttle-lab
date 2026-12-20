@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COURT, SHOT_LABELS_ZH, ShotType } from '../constants/court';
+import { COURT, MatchDiscipline, SHOT_LABELS_ZH, ShotType } from '../constants/court';
 import { ActionAnimName, AnticipationType } from '../character/BiomechPoses';
 import { HumanRig, PLAYER_THEME, AI_THEME } from '../character/HumanRig';
 import { CharacterAnimator } from '../character/CharacterAnimator';
@@ -670,7 +670,11 @@ export class GameEngine {
     this.saveManager.save(this.careerData);
   }
 
-  public startTournament(tierId: CareerTierId, sizeOverride?: 8 | 16): TournamentState {
+  public startTournament(
+    tierId: CareerTierId,
+    sizeOverride?: 8 | 16,
+    discipline: MatchDiscipline = 'singles'
+  ): TournamentState {
     const stats = this.careerData.stats;
     const avgRating = Math.round((stats.power + stats.control + stats.footwork + stats.stamina) / 4);
     const t = createTournament({
@@ -678,6 +682,7 @@ export class GameEngine {
       size: sizeOverride,
       playerName: this.careerData.playerName,
       playerRating: avgRating,
+      discipline,
     });
     this.careerData.activeTournament = t;
     this.saveManager.save(this.careerData);
@@ -697,6 +702,7 @@ export class GameEngine {
     this.startGame('pro21', nextMatch.difficulty, 'mixed', {
       pointsPerSet: t.pointsPerSet,
       bestOf: t.bestOf,
+      discipline: t.discipline ?? 'singles',
     });
     return true;
   }
@@ -773,6 +779,15 @@ export class GameEngine {
     this.callbacks.onTutorialUpdate?.(null);
     this.ai.difficulty = difficulty;
     this.match.startNewMatch(mode, drill, format);
+    const isDoubles = this.match.discipline === 'doubles';
+    this.cameraRig.doublesMode = isDoubles;
+    this.partnerRig.root.visible = isDoubles;
+    this.aiPartnerRig.root.visible = isDoubles;
+    if (mode !== 'tutorial' && mode !== 'training' && mode !== 'online') {
+      this.careerData.settings.matchDiscipline = isDoubles ? 'doubles' : 'singles';
+      this.saveManager.save(this.careerData);
+    }
+    this.emitDoublesCallout(true);
     this.timeScale = 1.0;
     this.preselected = null;
     this.swing = null;
@@ -799,10 +814,19 @@ export class GameEngine {
   }
 
   private startMatchIntro(): void {
+    const isDoubles = this.match.discipline === 'doubles';
     this.playerPos.set(0.95, 0, 2.85);
     this.aiPos.set(-0.95, 0, -2.95);
     this.playerVel.set(0, 0, 0);
     this.aiVel.set(0, 0, 0);
+    if (isDoubles) {
+      this.partnerPos.set(-1.15, 0, 3.85);
+      this.aiPartnerPos.set(1.15, 0, -3.85);
+      this.partnerVel.set(0, 0, 0);
+      this.aiPartnerVel.set(0, 0, 0);
+      this.partnerAnim.playAction('ENTRANCE_WAVE');
+      this.aiPartnerAnim.playAction('ENTRANCE_WAVE');
+    }
     this.ai.resetToBase();
     this.arena.resetShuttleTrail();
     this.shuttle.holdAt(new THREE.Vector3(0.95 + 0.36, 1.18, 2.85 - 0.48), -1);
@@ -818,7 +842,7 @@ export class GameEngine {
     this.callbacks.onMatchIntro?.({
       tournamentName: themeSpec.tournamentName,
       arenaName: themeSpec.venueLabel,
-      formatLabel: `${this.match.targetPoints} 分制・${this.match.bestOf === 3 ? '三戰兩勝' : '一局決勝'}`,
+      formatLabel: `${this.match.targetPoints} 分制${isDoubles ? '雙打' : '單打'}・${this.match.bestOf === 3 ? '三戰兩勝' : '一局決勝'}`,
       player: {
         name: cd.playerName,
         region: PLAYER_REGION,
@@ -1305,6 +1329,7 @@ export class GameEngine {
     this.aiPartnerRig.root.visible = false;
     this.aiPartnerRig.trailMesh.visible = false;
     this.cameraRig.doublesMode = false;
+    this.emitDoublesCallout(true);
     this.callbacks.onTrainingHudUpdate?.(null);
     this.cameraRig.stopHawkEyeFocus();
     this.clearChallengeOffer();

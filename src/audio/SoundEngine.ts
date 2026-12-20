@@ -1294,6 +1294,11 @@ export class SoundEngine {
       src.start(at);
     };
     playLayer(sample, now, baseVol);
+    // a fair crowd still applauds the opponent's great points (long rally / big winner), after the groan
+    if (winner === 'ai' && level > 0.6) {
+      const applause = this.pickVariant('crowd_cheer');
+      if (applause) playLayer(applause, now + 0.55, (0.16 + level * 0.14));
+    }
     if (winner === 'player' && level > 0.7) {
       const second = this.pickVariant(slot);
       if (second) playLayer(second, now + 0.16, baseVol * 0.55 * level);

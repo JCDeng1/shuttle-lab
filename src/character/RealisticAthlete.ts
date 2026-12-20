@@ -3,6 +3,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { HumanRig } from './HumanRig';
+import { assetUrl } from '../assets/assetUrl';
 import type { HairStyle } from './AthleticMeshBuilder';
 import type { BodyTypeId } from '../game/CareerSystem';
 
@@ -59,13 +60,13 @@ export function getLoadedRealisticBundle(): RealisticAssetBundle | null {
   return loadedBundle;
 }
 
-export function loadRealisticAthleteAssets(baseUrl = './models/athlete/'): Promise<RealisticAssetBundle> {
+export function loadRealisticAthleteAssets(baseUrl = 'models/athlete/'): Promise<RealisticAssetBundle> {
   if (bundlePromise) return bundlePromise;
   const texLoader = new THREE.TextureLoader();
   const tex = (url: string, srgb: boolean) =>
     new Promise<THREE.Texture>((res, rej) =>
       texLoader.load(
-        baseUrl + url,
+        assetUrl(baseUrl + url),
         (t) => {
           t.flipY = false; // glTF UV convention
           t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -88,12 +89,12 @@ export function loadRealisticAthleteAssets(baseUrl = './models/athlete/'): Promi
         res(ctx.getImageData(0, 0, c.width, c.height));
       };
       img.onerror = rej;
-      img.src = baseUrl + url;
+      img.src = assetUrl(baseUrl + url);
     });
   bundlePromise = (async () => {
     const [gltf, meta, suitNormal, suitAO, suitRegions, ...skinTex] = await Promise.all([
-      new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(baseUrl + 'athlete.glb'),
-      fetch(baseUrl + 'athlete_meta.json').then((r) => r.json() as Promise<AthleteMeta>),
+      new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(assetUrl(baseUrl + 'athlete.glb')),
+      fetch(assetUrl(baseUrl + 'athlete_meta.json')).then((r) => r.json() as Promise<AthleteMeta>),
       tex('suit_normal.webp', false),
       tex('suit_ao.webp', false),
       image('suit_regions.png'),

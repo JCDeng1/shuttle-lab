@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { assetUrl } from '../assets/assetUrl';
 
 /**
  * Tiered stands, molded seats and an instanced crowd of realistic seated people
@@ -261,10 +262,10 @@ export class StadiumCrowd {
   // People
   // -------------------------------------------------------------------------------------------
 
-  public load(baseUrl = './models/crowd/'): Promise<void> {
+  public load(baseUrl = 'models/crowd/'): Promise<void> {
     return Promise.all([
-      new GLTFLoader().loadAsync(baseUrl + 'crowd.glb'),
-      fetch(baseUrl + 'crowd_meta.json').then((r) => r.json()),
+      new GLTFLoader().loadAsync(assetUrl(baseUrl + 'crowd.glb')),
+      fetch(assetUrl(baseUrl + 'crowd_meta.json')).then((r) => r.json()),
     ]).then(([gltf, meta]) => {
       const geos = new Map<string, THREE.BufferGeometry>();
       gltf.scene.traverse((o) => {

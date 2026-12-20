@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { COURT, netHeightAt } from '../constants/court';
 import { EffectiveQualityTier, QUALITY_PRESETS } from './QualityManager';
 import { StadiumCrowd } from './StadiumCrowd';
+import { assetUrl } from '../assets/assetUrl';
 
 export type ArenaThemeId = 'shuttle_lab_arena' | 'azure_sky_dome' | 'amber_classic_hall';
 
@@ -233,13 +234,13 @@ export class ArenaScene {
     this.buildFootworkTarget();
   }
 
-  private static readonly ARENA_TEX = './textures/arena/';
+  private static readonly ARENA_TEX = 'textures/arena/';
 
   /** Real indoor-court HDRI (Poly Haven "Squash Court", CC0) for reflections and skin/fabric lighting. */
   private loadHallEnvironment(): void {
     if (typeof document === 'undefined') return;
     new RGBELoader().load(
-      ArenaScene.ARENA_TEX + 'hall_env.hdr',
+      assetUrl(ArenaScene.ARENA_TEX + 'hall_env.hdr'),
       (hdr) => {
         hdr.mapping = THREE.EquirectangularReflectionMapping;
         const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -300,7 +301,7 @@ export class ArenaScene {
   }
 
   private loadArenaTexture(file: string, srgb: boolean, repeatX = 1, repeatY = 1): THREE.Texture {
-    const tex = new THREE.TextureLoader().load(ArenaScene.ARENA_TEX + file);
+    const tex = new THREE.TextureLoader().load(assetUrl(ArenaScene.ARENA_TEX + file));
     tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;

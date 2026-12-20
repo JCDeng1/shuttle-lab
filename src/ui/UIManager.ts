@@ -3801,11 +3801,38 @@ export class UIManager {
     const statusEl = this.root.querySelector('#share-card-status') as HTMLElement | null;
     const hintEl = this.root.querySelector('#share-card-longpress-hint') as HTMLElement | null;
     if (!this.lastShareCanvas) return;
+    const filename = `shuttle-lab-${new Date().toISOString().slice(0, 10)}.png`;
+    // 在 Claude 試玩頁面裡，<a download> 會被沙盒擋掉，改用平台的下載功能。
+    const hostDownloads = getHostDownloads();
+    if (hostDownloads) {
+      try {
+        const bytes = dataUrlToBytes(this.lastShareCanvas.toDataURL('image/png'));
+        if (statusEl) statusEl.textContent = '⏳ 請在跳出的視窗確認下載…';
+        hostDownloads.save({ filename, data: bytes }).then(
+          () => {
+            this.shareDownloadFailed = false;
+            if (statusEl) statusEl.textContent = '✅ 圖片已下載！';
+          },
+          (err: { code?: string }) => {
+            this.shareDownloadFailed = true;
+            if (statusEl) {
+              statusEl.textContent = err?.code === 'declined'
+                ? '已取消下載。也可以直接長按上方圖片儲存'
+                : '⚠ 這裡無法下載，請直接長按上方圖片儲存';
+            }
+            hintEl?.classList.add('highlight');
+          },
+        );
+        return;
+      } catch {
+        // 退回一般下載方式
+      }
+    }
     try {
       const url = this.lastShareCanvas.toDataURL('image/png');
       const a = document.createElement('a');
       a.href = url;
-      a.download = `shuttle-lab-${new Date().toISOString().slice(0, 10)}.png`;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -3929,4 +3956,34 @@ export class UIManager {
       ctx.stroke();
     }
   }
+}
+
+// ── 試玩頁（Claude artifact）下載支援 ─────────────────────────────
+type HostDownloads = { save(req: { filename: string; data: Uint8Array }): Promise<unknown> };
+let hostDownloadsNs: HostDownloads | null = null;
+let hostDownloadsRequested = false;
+function requestHostDownloads(): void {
+  if (hostDownloadsRequested) return;
+  try {
+    const host = (window as unknown as { claude?: { use?: (n: string) => Promise<unknown> } }).claude;
+    if (host && typeof host.use === 'function') {
+      hostDownloadsRequested = true;
+      host.use('downloads').then((ns) => { hostDownloadsNs = (ns as HostDownloads | null) ?? null; }, () => {});
+    }
+  } catch {
+    // 一般網頁沒有這個功能
+  }
+}
+requestHostDownloads();
+if (!hostDownloadsRequested) window.addEventListener('load', requestHostDownloads, { once: true });
+function getHostDownloads(): HostDownloads | null {
+  requestHostDownloads();
+  return hostDownloadsNs;
+}
+function dataUrlToBytes(dataUrl: string): Uint8Array {
+  const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }

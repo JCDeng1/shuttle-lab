@@ -2769,23 +2769,46 @@ export class GameEngine {
   }
 
   // ---- walking back to the service courts between points (singles) ----
-  private walkBack: { player: THREE.Vector3; ai: THREE.Vector3; elapsed: number } | null = null;
+  private walkBack: {
+    player: THREE.Vector3;
+    ai: THREE.Vector3;
+    partner?: THREE.Vector3;
+    aiPartner?: THREE.Vector3;
+    elapsed: number;
+  } | null = null;
   private static readonly WALK_REACT_SEC = 1.4;
   private static readonly WALK_SPEED = 1.8;
 
   /** Next point's serving / receiving spots, walked to during the pause instead of teleporting. */
   private planWalkBack(): void {
     this.walkBack = null;
-    if (this.match.discipline === 'doubles' || this.onlineActive) return;
+    if (this.onlineActive) return;
     if (this.match.mode === 'training' || this.match.mode === 'tutorial') return;
-    const rightSign = this.match.getServiceCourt() === 'right' ? 1 : -1;
-    const player = new THREE.Vector3(rightSign * 0.95, 0, 2.85);
-    const ai = new THREE.Vector3(-rightSign * 0.95, 0, -2.95);
-    const dist = Math.max(this.playerPos.distanceTo(player), this.aiPos.distanceTo(ai));
+    let player: THREE.Vector3;
+    let ai: THREE.Vector3;
+    let partner: THREE.Vector3 | undefined;
+    let aiPartner: THREE.Vector3 | undefined;
+    if (this.match.discipline === 'doubles') {
+      const pos = getDoublesServePositions(this.match.doublesRotation);
+      player = new THREE.Vector3(pos.p1[0], 0, pos.p1[1]);
+      partner = new THREE.Vector3(pos.p2[0], 0, pos.p2[1]);
+      ai = new THREE.Vector3(pos.a1[0], 0, pos.a1[1]);
+      aiPartner = new THREE.Vector3(pos.a2[0], 0, pos.a2[1]);
+    } else {
+      const rightSign = this.match.getServiceCourt() === 'right' ? 1 : -1;
+      player = new THREE.Vector3(rightSign * 0.95, 0, 2.85);
+      ai = new THREE.Vector3(-rightSign * 0.95, 0, -2.95);
+    }
+    const dist = Math.max(
+      this.playerPos.distanceTo(player),
+      this.aiPos.distanceTo(ai),
+      partner ? this.partnerPos.distanceTo(partner) : 0,
+      aiPartner ? this.aiPartnerPos.distanceTo(aiPartner) : 0,
+    );
     const downExtra = this.playerRig.getRealisticBody()?.isDown || this.aiRig.getRealisticBody()?.isDown ? 1.0 : 0;
     const need = GameEngine.WALK_REACT_SEC + downExtra + dist / GameEngine.WALK_SPEED + 0.25;
     this.phaseTimer = Math.max(this.phaseTimer, Math.min(3.6, need));
-    this.walkBack = { player, ai, elapsed: 0 };
+    this.walkBack = { player, ai, partner, aiPartner, elapsed: 0 };
   }
 
   private updateWalkBack(dt: number): void {
@@ -2814,6 +2837,8 @@ export class GameEngine {
     };
     step(this.playerPos, this.playerVel, wb.player, this.playerRig);
     step(this.aiPos, this.aiVel, wb.ai, this.aiRig);
+    if (wb.partner) step(this.partnerPos, this.partnerVel, wb.partner, this.partnerRig);
+    if (wb.aiPartner) step(this.aiPartnerPos, this.aiPartnerVel, wb.aiPartner, this.aiPartnerRig);
   }
 
   /** Never dive for a shuttle that is clearly going out. */

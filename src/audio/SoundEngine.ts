@@ -339,6 +339,12 @@ export class SoundEngine {
         }
         if (decodedList.length > 0) {
           this.sampleBuffers.set(slot, decodedList);
+          // The ambience loop starts at unlock (before files arrive) on the synthetic
+          // hum; swap it for the recorded hall murmur as soon as that loads.
+          if (slot === 'crowd_ambience' && this.ambienceSrc && this.ambienceSrc.buffer !== decodedList[0]) {
+            this.stopAmbienceLoop();
+            this.startAmbienceLoop();
+          }
         }
       }
     } catch {
@@ -633,7 +639,7 @@ export class SoundEngine {
     filter.Q.value = 0.5;
 
     const gain = this.ctx.createGain();
-    gain.gain.value = custom ? 0.025 : 0.005;
+    gain.gain.value = custom ? 0.035 : 0.005;
 
     src.connect(filter);
     filter.connect(gain);
@@ -681,7 +687,10 @@ export class SoundEngine {
     if (!this.ctx || !this.ambienceGain) return;
     const norm = Math.max(0, Math.min(1, rallyHits / 14));
     const hasCustom = (this.sampleBuffers.get('crowd_ambience')?.length ?? 0) > 0;
-    const target = hasCustom ? 0.025 + norm * 0.06 : 0.005 + norm * 0.007;
+    // Eased curve: the hall murmur stays calm for short exchanges and swells audibly
+    // once a rally passes ~6 shots (recorded walla loop ~-48 dBFS → ~-38 dBFS at peak).
+    const eased = norm * norm * (3 - 2 * norm);
+    const target = hasCustom ? 0.035 + eased * 0.075 : 0.005 + eased * 0.007;
     this.ambienceGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.25);
   }
 
@@ -1034,26 +1043,38 @@ export class SoundEngine {
     });
   }
 
-  public playPointReaction(winner: 'player' | 'ai', isBigPoint = false): void {
+  /**
+   * Crowd reaction after a point. `intensity` (0..1) scales with how exciting the
+   * point was (rally length, smash winner, diving save, game/match point): bigger
+   * moments get a louder cheer and, above 0.7, a second layered cheer for depth.
+   */
+  public playPointReaction(winner: 'player' | 'ai', isBigPoint = false, intensity?: number): void {
     if (this.muted || !this.ctx || !this.crowdBus) return;
     if (this.ctx.state === 'suspended') return;
     const slot = winner === 'player' ? 'crowd_cheer' : 'crowd_ohh';
     const sample = this.pickVariant(slot);
     if (!sample) return; // No synthetic noise sweep ("咻") fallback
 
+    const level = Math.max(0, Math.min(1, intensity ?? (isBigPoint ? 0.75 : 0.3)));
     const now = this.ctx.currentTime;
-    const src = this.ctx.createBufferSource();
-    src.buffer = sample;
-    src.playbackRate.value = 0.97 + Math.random() * 0.06; // +/- 3%
-
-    const baseVol = winner === 'player' ? (isBigPoint ? 0.62 : 0.42) : 0.38;
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(baseVol * (0.94 + Math.random() * 0.12), now);
-
-    src.connect(gain);
-    gain.connect(this.crowdBus);
-    this.trackNodes(src, [gain]);
-    src.start(now);
+    const baseVol = winner === 'player' ? 0.34 + level * 0.38 : 0.30 + level * 0.16;
+    const playLayer = (buf: AudioBuffer, at: number, vol: number) => {
+      if (!this.ctx || !this.crowdBus) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = 0.97 + Math.random() * 0.06; // +/- 3%
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(vol * (0.94 + Math.random() * 0.12), at);
+      src.connect(gain);
+      gain.connect(this.crowdBus);
+      this.trackNodes(src, [gain]);
+      src.start(at);
+    };
+    playLayer(sample, now, baseVol);
+    if (winner === 'player' && level > 0.7) {
+      const second = this.pickVariant(slot);
+      if (second) playLayer(second, now + 0.16, baseVol * 0.55 * level);
+    }
   }
 
   public playPointCheer(): void {

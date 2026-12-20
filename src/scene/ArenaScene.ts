@@ -6,6 +6,32 @@ import { EffectiveQualityTier, QUALITY_PRESETS } from './QualityManager';
 
 export type ArenaThemeId = 'shuttle_lab_arena' | 'azure_sky_dome' | 'amber_classic_hall';
 
+export type ArenaLightingMode = 'evening' | 'day';
+
+export const ARENA_LIGHTING_MODES: Record<ArenaLightingMode, { nameZh: string }> = {
+  evening: { nameZh: '晚場燈光' },
+  day: { nameZh: '白天場' },
+};
+
+/** Light rig values per mode; colors come from the arena theme, these are intensities. */
+interface LightingLevels {
+  hemi: number;
+  key: number;
+  fill: number;
+  spot: number;
+  exposure: number;
+  fogDensity: number;
+  /** How far background / upper walls / skylights are lifted toward daylight (0..1). */
+  daylightLift: number;
+}
+
+const LIGHTING_LEVELS: Record<ArenaLightingMode, LightingLevels> = {
+  // Theatrical night session: bright court pool, dim stands
+  evening: { hemi: 0.5, key: 1.38, fill: 0.46, spot: 34, exposure: 0.98, fogDensity: 0.011, daylightLift: 0 },
+  // Afternoon session: daylight through clerestories, flatter and brighter hall
+  day: { hemi: 0.95, key: 1.5, fill: 0.72, spot: 20, exposure: 1.05, fogDensity: 0.0055, daylightLift: 0.55 },
+};
+
 export interface ArenaThemeSpec {
   id: ArenaThemeId;
   nameZh: string;
@@ -152,6 +178,18 @@ export class ArenaScene {
   private totalSpectatorCount = 0;
   private activeSpectatorCount = 0;
   private spectatorSwayEnabled = true;
+  private lightingMode: ArenaLightingMode = 'evening';
+  /** Match-start "lights up" sequence: null when idle, else elapsed seconds. */
+  private lightsUpElapsed: number | null = null;
+  private readonly lightsUpDuration = 1.7;
+  /** While true the hall stays dimmed (match intro cards on screen) until playLightsUp(). */
+  private lightsHeldDown = false;
+  // Crowd reactions: lean-in during long rallies, stand & wave on a home point, slump on a lost point
+  private spectatorArmsMesh: THREE.InstancedMesh | null = null;
+  private crowdTension = 0;
+  private crowdTensionTarget = 0;
+  private crowdReaction: { kind: 'cheer' | 'groan'; intensity: number; startTime: number } | null = null;
+  private readonly crowdReactionDuration = 2.4;
   private currentPixelRatioCap = 2.0;
   private readonly specDummy = new THREE.Object3D();
 
@@ -871,6 +909,32 @@ export class ArenaScene {
       if (torsoInst.instanceColor) torsoInst.instanceColor.needsUpdate = true;
       if (headInst.instanceColor) headInst.instanceColor.needsUpdate = true;
 
+      // Raised-arms "V" (two thin forearms) shown only while a fan is cheering: +1 draw call
+      const armL = new THREE.CylinderGeometry(0.028, 0.032, 0.34, 6, 1);
+      armL.translate(0, 0.17, 0);
+      armL.rotateZ(0.42);
+      armL.translate(-0.12, 0, 0);
+      const armR = new THREE.CylinderGeometry(0.028, 0.032, 0.34, 6, 1);
+      armR.translate(0, 0.17, 0);
+      armR.rotateZ(-0.42);
+      armR.translate(0.12, 0, 0);
+      const armsGeo = mergeGeometries([armL, armR], false);
+      armL.dispose();
+      armR.dispose();
+      const armsInst = new THREE.InstancedMesh(armsGeo, torsoMat, specList.length);
+      armsInst.castShadow = false;
+      armsInst.receiveShadow = false;
+      const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+      for (let i = 0; i < specList.length; i++) {
+        armsInst.setMatrixAt(i, zero);
+        torsoInst.getColorAt(i, color);
+        armsInst.setColorAt(i, color);
+      }
+      armsInst.instanceMatrix.needsUpdate = true;
+      if (armsInst.instanceColor) armsInst.instanceColor.needsUpdate = true;
+      this.spectatorArmsMesh = armsInst;
+      this.scene.add(armsInst);
+
       this.spectatorTorsoMesh = torsoInst;
       this.spectatorHeadMesh = headInst;
       this.totalSpectatorCount = specList.length;
@@ -1134,6 +1198,24 @@ export class ArenaScene {
     this.scene.add(this.hawkEyeGroup);
   }
 
+  /** Stands lean in as a rally grows (0..1). */
+  public setCrowdTension(t: number): void {
+    this.crowdTensionTarget = Math.max(0, Math.min(1, t));
+  }
+
+  /** Fans stand & wave (cheer) or slump (groan) after a point; intensity 0..1. */
+  public triggerCrowdReaction(kind: 'cheer' | 'groan', intensity: number): void {
+    this.crowdReaction = {
+      kind,
+      intensity: Math.max(0, Math.min(1, intensity)),
+      startTime: this.spectatorTime,
+    };
+  }
+
+  public getCrowdReactionState(): { kind: 'cheer' | 'groan'; intensity: number } | null {
+    return this.crowdReaction ? { kind: this.crowdReaction.kind, intensity: this.crowdReaction.intensity } : null;
+  }
+
   public triggerNetRipple(x: number, y: number, intensity: number): void {
     this.netRipple = { active: true, x, y, intensity: Math.max(0.25, intensity), time: 0 };
   }
@@ -1175,6 +1257,11 @@ export class ArenaScene {
   }
 
   public updateEffects(dt: number): void {
+    if (this.lightsUpElapsed !== null && !this.lightsHeldDown) {
+      this.lightsUpElapsed += dt;
+      if (this.lightsUpElapsed >= this.lightsUpDuration) this.lightsUpElapsed = null;
+      this.applyLightsUpFactor();
+    }
     if (
       this.spectatorSwayEnabled &&
       this.spectatorTorsoMesh &&
@@ -1184,24 +1271,71 @@ export class ArenaScene {
       this.spectatorTime += dt;
       const d = this.specDummy;
       const count = Math.min(this.activeSpectatorCount, this.spectatorData.length);
+      // Ease rally tension toward its target so the lean-in builds and releases smoothly
+      this.crowdTension += (this.crowdTensionTarget - this.crowdTension) * Math.min(1, dt * 1.6);
+      const tension = this.crowdTension;
+      const react = this.crowdReaction;
+      const reactAge = react ? this.spectatorTime - react.startTime : 0;
+      if (react && reactAge > this.crowdReactionDuration + 0.6) this.crowdReaction = null;
+      const arms = this.spectatorArmsMesh;
+      let armsDirty = false;
       for (let i = 0; i < count; i++) {
         const sp = this.spectatorData[i];
         const wave = Math.sin(this.spectatorTime * sp.freq + sp.phase);
-        const bob = Math.abs(wave) * 0.014;
+        let bob = Math.abs(wave) * 0.014;
         const swayZ = wave * 0.045;
-        const nodX = Math.cos(this.spectatorTime * sp.freq * 0.8 + sp.phase) * 0.025;
+        let nodX = Math.cos(this.spectatorTime * sp.freq * 0.8 + sp.phase) * 0.025;
+        // Lean toward the court (local -X tilt reads as leaning forward for every stand side)
+        nodX -= tension * 0.12;
+        let lift = 0;
+        let headDrop = 0;
+        let armAmt = 0;
+        if (react) {
+          // Each fan joins with a small delay; more fans join for bigger moments
+          const seed = (Math.sin(i * 12.9898) * 43758.5453) % 1;
+          const pick = seed < 0 ? seed + 1 : seed;
+          const joins = pick < 0.3 + react.intensity * 0.65;
+          if (joins) {
+            const local = reactAge - pick * 0.35;
+            const dur = this.crowdReactionDuration * (0.75 + pick * 0.25);
+            if (local > 0 && local < dur) {
+              const u = local / dur;
+              const env = Math.min(1, u / 0.12) * Math.min(1, (1 - u) / 0.3);
+              if (react.kind === 'cheer') {
+                lift = 0.2 * env;
+                bob += Math.abs(Math.sin(local * 9.5 + sp.phase)) * 0.06 * env * react.intensity;
+                armAmt = env;
+              } else {
+                nodX += 0.16 * env; // slump back in the seat
+                headDrop = 0.32 * env;
+              }
+            }
+          }
+        }
 
-        d.position.set(sp.x, sp.y + 0.28 + bob, sp.z);
+        d.position.set(sp.x, sp.y + 0.28 + bob + lift, sp.z);
         d.rotation.set(nodX, sp.rotY, swayZ);
         d.scale.set(1, 1, 1);
         d.updateMatrix();
         this.spectatorTorsoMesh.setMatrixAt(i, d.matrix);
 
-        d.position.set(sp.x, sp.y + 0.58 + bob * 1.35, sp.z);
-        d.rotation.set(nodX * 1.3, sp.rotY, swayZ * 1.15);
+        d.position.set(sp.x, sp.y + 0.58 + bob * 1.35 + lift, sp.z);
+        d.rotation.set(nodX * 1.3 + headDrop, sp.rotY, swayZ * 1.15);
         d.updateMatrix();
         this.spectatorHeadMesh.setMatrixAt(i, d.matrix);
+
+        if (arms && (armAmt > 0.001 || react)) {
+          const waveZ = Math.sin(this.spectatorTime * 8 + sp.phase) * 0.28 * armAmt;
+          d.position.set(sp.x, sp.y + 0.44 + bob + lift, sp.z);
+          d.rotation.set(nodX, sp.rotY, waveZ);
+          const sc = armAmt > 0.001 ? 0.35 + armAmt * 0.65 : 0;
+          d.scale.set(sc, sc, sc);
+          d.updateMatrix();
+          arms.setMatrixAt(i, d.matrix);
+          armsDirty = true;
+        }
       }
+      if (arms && armsDirty) arms.instanceMatrix.needsUpdate = true;
       this.spectatorTorsoMesh.instanceMatrix.needsUpdate = true;
       this.spectatorHeadMesh.instanceMatrix.needsUpdate = true;
     }
@@ -1411,6 +1545,84 @@ export class ArenaScene {
     this.courtMatMaterial.map = this.createCourtTexture(9.2, 16.6, spec.courtColor, spec.surroundColor);
     this.courtMatMaterial.needsUpdate = true;
     oldMap?.dispose();
+    this.applyLighting();
+  }
+
+  public setLightingMode(mode: ArenaLightingMode): void {
+    this.lightingMode = mode === 'day' ? 'day' : 'evening';
+    this.applyLighting();
+  }
+
+  public getLightingMode(): ArenaLightingMode {
+    return this.lightingMode;
+  }
+
+  /** Re-applies intensities and daylight-tinted surfaces for the current theme + mode. */
+  private applyLighting(): void {
+    const spec = ARENA_THEMES[this.currentTheme] ?? ARENA_THEMES.shuttle_lab_arena;
+    const lv = LIGHTING_LEVELS[this.lightingMode];
+    const lift = (hex: number, amt: number) => {
+      const c = new THREE.Color(hex);
+      const sky = new THREE.Color(0xdbe7f3);
+      return c.lerp(sky, amt);
+    };
+    const bg = lift(spec.bgColor, lv.daylightLift * 0.55);
+    (this.scene.background as THREE.Color).copy(bg);
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.copy(bg);
+      this.scene.fog.density = lv.fogDensity;
+    }
+    this.wallUpperMat.color.copy(lift(spec.wallUpper, lv.daylightLift * 0.45));
+    this.wallLowerMat.color.copy(lift(spec.wallLower, lv.daylightLift * 0.2));
+    this.skylightMat.color.copy(lift(spec.skylight, lv.daylightLift));
+    this.hemiLight.intensity = lv.hemi;
+    this.keyLight.intensity = lv.key;
+    this.fillLight.intensity = lv.fill;
+    this.applyLightsUpFactor();
+  }
+
+  /** Dim the hall (court banks off) and hold it there, e.g. while intro cards show. */
+  public holdLightsDown(): void {
+    this.lightsHeldDown = true;
+    this.lightsUpElapsed = 0;
+    this.applyLightsUpFactor();
+  }
+
+  /** Bring the court lights up over ~1.7 s (match start). */
+  public playLightsUp(): void {
+    this.lightsHeldDown = false;
+    this.lightsUpElapsed = 0;
+    this.applyLightsUpFactor();
+  }
+
+  /** Cancel any lights sequence and snap to full lighting (leaving a match, menus). */
+  public releaseLights(): void {
+    this.lightsHeldDown = false;
+    this.lightsUpElapsed = null;
+    this.applyLightsUpFactor();
+  }
+
+  public isLightsUpActive(): boolean {
+    return this.lightsUpElapsed !== null;
+  }
+
+  private applyLightsUpFactor(): void {
+    const lv = LIGHTING_LEVELS[this.lightingMode];
+    if (this.lightsUpElapsed === null) {
+      this.renderer.toneMappingExposure = lv.exposure;
+      this.spot1.intensity = lv.spot;
+      this.spot2.intensity = lv.spot;
+      return;
+    }
+    const t = this.lightsUpElapsed / this.lightsUpDuration;
+    const ease = (x: number) => {
+      const c = Math.max(0, Math.min(1, x));
+      return c * c * (3 - 2 * c);
+    };
+    // House lights fade up; the two court banks "clunk" on one after another
+    this.renderer.toneMappingExposure = lv.exposure * (0.22 + 0.78 * ease(t));
+    this.spot1.intensity = lv.spot * ease((t - 0.12) / 0.3);
+    this.spot2.intensity = lv.spot * ease((t - 0.34) / 0.3);
   }
 
   private buildFootworkTarget(): void {
@@ -1482,6 +1694,7 @@ export class ArenaScene {
     if (this.spectatorTorsoMesh && this.spectatorHeadMesh) {
       this.spectatorTorsoMesh.count = this.activeSpectatorCount;
       this.spectatorHeadMesh.count = this.activeSpectatorCount;
+      if (this.spectatorArmsMesh) this.spectatorArmsMesh.count = this.activeSpectatorCount;
     }
   }
 

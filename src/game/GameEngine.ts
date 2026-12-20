@@ -3,7 +3,8 @@ import { COURT, MatchDiscipline, SHOT_LABELS_ZH, ShotType } from '../constants/c
 import { ActionAnimName, AnticipationType } from '../character/BiomechPoses';
 import { HumanRig, PLAYER_THEME, AI_THEME } from '../character/HumanRig';
 import { CharacterAnimator } from '../character/CharacterAnimator';
-import { ARENA_THEMES, ArenaScene, ArenaThemeId } from '../scene/ArenaScene';
+import { ARENA_THEMES, ArenaLightingMode, ArenaScene, ArenaThemeId } from '../scene/ArenaScene';
+import { computePointExcitement, rallyTension } from './CrowdExcitement';
 import { CameraPreset, CameraRig, CAMERA_PRESET_LABELS } from '../scene/CameraRig';
 import {
   AutoQualityGovernor,
@@ -318,6 +319,8 @@ export class GameEngine {
   private tmpHeadPos = new THREE.Vector3();
   private lastPlayerShotType: ShotType = 'SERVE_LOW';
   private rallyHadDivingSave = false;
+  /** 0..1 excitement of the last finished point (crowd audio + stands animation). */
+  public lastPointExcitement = 0;
   private rallyHadNetClip = false;
   private lastPointWinner: 'player' | 'ai' | null = null;
   private winStreakCount = 0;
@@ -338,6 +341,7 @@ export class GameEngine {
     this.careerData = this.saveManager.load();
     this.achievements = sanitizeAchievementMap(this.careerData.achievements);
     this.arena.setArenaTheme(this.careerData.settings.arenaTheme ?? 'shuttle_lab_arena');
+    this.arena.setLightingMode(this.careerData.settings.lightingMode ?? 'evening');
     const initialTier = this.qualityGovernor.setSetting(
       this.careerData.settings.graphicsQuality ?? 'auto'
     );
@@ -752,6 +756,7 @@ export class GameEngine {
     this.saveManager.save(this.careerData);
     this.playerRig.applyAppearance(this.careerData.appearance ?? DEFAULT_APPEARANCE);
     this.arena.setArenaTheme(this.careerData.settings.arenaTheme ?? 'shuttle_lab_arena');
+    this.arena.setLightingMode(this.careerData.settings.lightingMode ?? 'evening');
     this.sound.setMasterVolume(this.careerData.settings.masterVolume ?? 0.85);
     this.sound.setSfxVolume(this.careerData.settings.sfxVolume ?? 0.90);
     this.sound.setCrowdVolume(this.careerData.settings.crowdVolume ?? 0.70);
@@ -890,6 +895,7 @@ export class GameEngine {
     this.phaseTimer = 3.0;
     this.playerAnim.playAction('ENTRANCE_WAVE');
     this.aiAnim.playAction('ENTRANCE_WAVE');
+    this.arena.holdLightsDown();
     this.setPhase('MATCH_INTRO');
 
     const cd = this.careerData;
@@ -927,7 +933,14 @@ export class GameEngine {
 
   private finishMatchIntro(): void {
     this.callbacks.onMatchIntro?.(null);
+    this.arena.playLightsUp();
     this.beginServe();
+  }
+
+  public setLightingMode(mode: ArenaLightingMode): void {
+    this.arena.setLightingMode(mode);
+    this.careerData.settings.lightingMode = this.arena.getLightingMode();
+    this.saveManager.save(this.careerData);
   }
 
   private getLocalPerspectiveSide(): OnlineSide {
@@ -1183,6 +1196,8 @@ export class GameEngine {
     if (score.lastPointWinner && !immediateServe) {
       const winnerLocal: 'player' | 'ai' = score.lastPointWinner === localSide ? 'player' : 'ai';
       this.sound.playPointReaction(winnerLocal, false);
+      this.arena.setCrowdTension(0);
+      this.arena.triggerCrowdReaction(winnerLocal === 'player' ? 'cheer' : 'groan', 0.4);
       this.triggerHaptic(winnerLocal === 'player' ? [18, 40, 28] : 20);
       const reasonText =
         score.reason === 'net'
@@ -1397,6 +1412,7 @@ export class GameEngine {
     this.callbacks.onHighlightReplay?.(null);
     this.callbacks.onSetBreak?.(null);
     this.callbacks.onMatchIntro?.(null);
+    this.arena.releaseLights();
     this.setupDemoRally();
   }
 
@@ -1477,6 +1493,7 @@ export class GameEngine {
     this.aiDiveCooldown = 0;
     this.aiDiveEvaluatedShotId = -1;
     this.sound.setRallyTension(0);
+    this.arena.setCrowdTension(0);
     this.setPhase('SERVING');
     const partnerAutoServes = isDoubles && this.match.doublesRotation.serverId === 'p2';
     this.phaseTimer = this.match.server === 'ai' || partnerAutoServes ? 0.9 : 999;
@@ -1870,6 +1887,7 @@ export class GameEngine {
     this.match.isFirstShotOfRally = false;
     if (this.phase !== 'MENU_DEMO') {
       this.sound.setRallyTension(this.match.rallyHits);
+      this.arena.setCrowdTension(rallyTension(this.match.rallyHits));
     }
 
     // Record deterministic shot event packet for P2P event-sync readiness
@@ -2226,7 +2244,18 @@ export class GameEngine {
         isGamePoint &&
         ((pLead && this.match.playerSets >= setsToWin - 1) ||
           (aLead && this.match.aiSets >= setsToWin - 1));
-      this.sound.playPointReaction(winner, isSmashWinner || rallyHitsCount >= 10);
+      const excitement = computePointExcitement({
+        rallyHits: rallyHitsCount,
+        isSmashWinner,
+        hadDivingSave: hadDive,
+        isGamePoint,
+        isMatchPoint,
+        matchWon: result.matchWon,
+      });
+      this.lastPointExcitement = excitement;
+      this.sound.playPointReaction(winner, isSmashWinner || rallyHitsCount >= 10, excitement);
+      this.arena.setCrowdTension(0);
+      this.arena.triggerCrowdReaction(winner === 'player' ? 'cheer' : 'groan', excitement);
       this.triggerHaptic(winner === 'player' ? [18, 40, 28] : 20);
       this.sound.playPlayerShout(winner, isSmashWinner);
       this.sound.playUmpireCall(

@@ -26,7 +26,7 @@ import {
   createDefaultAdaptiveDifficulty,
   sanitizeAdaptiveDifficulty,
 } from '../game/AdaptiveDifficulty';
-import { ArenaThemeId } from '../scene/ArenaScene';
+import { ArenaLightingMode, ArenaThemeId } from '../scene/ArenaScene';
 import { CameraPreset } from '../scene/CameraRig';
 import { GraphicsQualitySetting } from '../scene/QualityManager';
 
@@ -49,6 +49,8 @@ export interface SaveSettings {
   commentaryVolume?: number;
   commentarySubtitles?: boolean;
   arenaTheme?: ArenaThemeId;
+  lightingMode?: ArenaLightingMode;
+  hitEffects?: boolean;
   matchPoints?: 7 | 11 | 15 | 21;
   matchBestOf?: 1 | 3;
   onlineServerUrl?: string;
@@ -146,6 +148,8 @@ export function createDefaultSave(): CareerSaveData {
       commentaryVolume: 0.85,
       commentarySubtitles: false,
       arenaTheme: 'shuttle_lab_arena',
+      lightingMode: 'evening',
+      hitEffects: true,
       matchPoints: 21,
       matchBestOf: 3,
       onlineServerUrl: 'ws://localhost:8787',
@@ -235,6 +239,8 @@ export function migrateSaveData(raw: unknown): CareerSaveData | null {
     commentaryVolume: typeof newest.settings?.commentaryVolume === 'number' ? newest.settings.commentaryVolume : 0.85,
     commentarySubtitles: newest.settings?.commentarySubtitles ?? false,
     arenaTheme: newest.settings?.arenaTheme ?? 'shuttle_lab_arena',
+    lightingMode: newest.settings?.lightingMode === 'day' ? 'day' : 'evening',
+    hitEffects: newest.settings?.hitEffects ?? true,
     matchPoints: newest.settings?.matchPoints ?? 21,
     matchBestOf: newest.settings?.matchBestOf ?? 3,
     onlineServerUrl:

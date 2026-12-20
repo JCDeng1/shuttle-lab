@@ -70,7 +70,7 @@ import {
   isValidRoomCode,
   normalizeRoomCode,
 } from '../network/OnlineProtocol';
-import { ARENA_THEMES, ArenaThemeId } from '../scene/ArenaScene';
+import { ARENA_LIGHTING_MODES, ARENA_THEMES, ArenaLightingMode, ArenaThemeId } from '../scene/ArenaScene';
 import { CAMERA_PRESET_LABELS } from '../scene/CameraRig';
 import { GraphicsQualitySetting, QUALITY_PRESETS } from '../scene/QualityManager';
 
@@ -521,11 +521,17 @@ export class UIManager {
               </div>
 
               <div class="option-group" id="arena-group">
-                <span class="option-label">比賽場館（即時切換燈光與地墊配色）</span>
+                <span class="option-label">比賽場館與燈光（即時預覽）</span>
                 <div class="segmented" id="arena-seg" style="grid-template-columns:repeat(3,1fr);">
                   ${(Object.values(ARENA_THEMES)).map(
                     (t) =>
                       `<button class="seg-btn ${this.selectedArena === t.id ? 'selected' : ''}" data-arena="${t.id}">${t.nameZh}</button>`
+                  ).join('')}
+                </div>
+                <div class="segmented" id="lighting-seg" style="grid-template-columns:1fr 1fr;margin-top:6px;">
+                  ${(Object.keys(ARENA_LIGHTING_MODES) as ArenaLightingMode[]).map(
+                    (m) =>
+                      `<button class="seg-btn ${(this.engine.careerData.settings.lightingMode ?? 'evening') === m ? 'selected' : ''}" data-lighting="${m}">${ARENA_LIGHTING_MODES[m].nameZh}</button>`
                   ).join('')}
                 </div>
               </div>
@@ -1901,6 +1907,16 @@ export class UIManager {
         btn.classList.add('selected');
         this.selectedArena = (btn as HTMLElement).dataset.arena as ArenaThemeId;
         this.engine.setArenaTheme(this.selectedArena);
+      });
+    });
+
+    // Day / evening lighting switcher (applies live behind the menu)
+    const lightingBtns = this.root.querySelectorAll('#lighting-seg .seg-btn');
+    lightingBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        lightingBtns.forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        this.engine.setLightingMode((btn as HTMLElement).dataset.lighting as ArenaLightingMode);
       });
     });
 

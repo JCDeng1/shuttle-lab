@@ -731,6 +731,7 @@ export class RealisticAthlete {
     pelvis.position.add(up);
 
     this.trackShuttleWithHead(layer, dt);
+    this.handsOnKnees(layer, dt);
 
     // Badminton ready position: between strokes keep the racket up in front of the chest
     // (mocap stances are generic athletic poses with the hands low).
@@ -784,6 +785,34 @@ export class RealisticAthlete {
   /** world position of the held shuttle while this athlete is serving (set by the game), else null */
   public serveHoldWorld: THREE.Vector3 | null = null;
   private serveW = 0;
+  private tiredW = 0;
+
+  /** After a long rally: bend forward and rest both hands on the knees while catching breath. */
+  private handsOnKnees(layer: MocapLayer, dt: number): void {
+    const goal = layer.reactionActive === 'tired' ? 1 : 0;
+    this.tiredW += (goal - this.tiredW) * (1 - Math.exp(-5 * dt));
+    if (this.tiredW < 0.02) return;
+    const axis = new THREE.Vector3(1, 0, 0);
+    for (const name of ['spine_01', 'spine_02', 'spine_03']) {
+      const b = this.bones.get(name);
+      if (!b || !b.parent) continue;
+      const wq = this.mhRootQuat(b, new THREE.Quaternion());
+      const bend = new THREE.Quaternion().setFromAxisAngle(axis, -0.27 * this.tiredW);
+      const parentQ = this.mhRootQuat(b.parent, new THREE.Quaternion());
+      b.quaternion.copy(parentQ.invert().multiply(bend.multiply(wq)));
+    }
+    for (const side of ['l', 'r'] as const) {
+      const c = this.chains.find((ch) => ch.upper.name === `upperarm_${side}`);
+      const calf = this.bones.get(`calf_${side}`);
+      if (!c || !calf) continue;
+      const knee = this.mhRootPos(calf, new THREE.Vector3()).add(new THREE.Vector3(0, 0.1, -0.07));
+      const hand = this.mhRootPos(c.end, new THREE.Vector3());
+      const shoulder = this.mhRootPos(c.upper, new THREE.Vector3());
+      const pole = shoulder.add(new THREE.Vector3(side === 'l' ? -0.45 : 0.45, -0.25, 0.1));
+      this.solveTwoBone(c, hand.lerp(knee, this.tiredW), pole, null);
+    }
+  }
+
   private headLookW = 0;
   private restHeadRootQ: THREE.Quaternion | null = null;
   private headFwdLocal: THREE.Vector3 | null = null;

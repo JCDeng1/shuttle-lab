@@ -1,7 +1,22 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-export type HairStyle = 'swept_crop' | 'high_ponytail';
+export type HairStyle =
+  | 'swept_crop'
+  | 'high_ponytail'
+  | 'buzz_cut'
+  | 'side_part'
+  | 'curly_top'
+  | 'short_bob';
+
+export const HAIR_STYLE_IDS: HairStyle[] = [
+  'swept_crop',
+  'high_ponytail',
+  'buzz_cut',
+  'side_part',
+  'curly_top',
+  'short_bob',
+];
 
 export interface AthletePalette {
   jerseyMain: string;
@@ -82,7 +97,9 @@ export function buildSkinnedLoft(
   rings: LoftRing[],
   radialSegments: number,
   materials: THREE.Material[],
-  skeleton: THREE.Skeleton
+  skeleton: THREE.Skeleton,
+  /** Body-type girth: scales cross-section radii only (bone lengths/offsets untouched). */
+  radiusScale = 1
 ): THREE.SkinnedMesh {
   const cols = radialSegments + 1;
   const rows = rings.length;
@@ -103,8 +120,8 @@ export function buildSkinnedLoft(
     for (let c = 0; c < cols; c++) {
       const uCoord = c / radialSegments;
       const theta = uCoord * Math.PI * 2;
-      let rx = ring.rx;
-      let rz = ring.rz;
+      let rx = ring.rx * radiusScale;
+      let rz = ring.rz * radiusScale;
       if (ring.shape) {
         [rx, rz] = ring.shape(theta, rx, rz);
       }
@@ -335,7 +352,8 @@ export function buildTorsoSkinnedMesh(
   matSkin: THREE.Material,
   matShorts: THREE.Material,
   matJersey: THREE.Material,
-  skeleton: THREE.Skeleton
+  skeleton: THREE.Skeleton,
+  girth = 1
 ): THREE.SkinnedMesh {
   const bPelvis = boneMap.pelvis;
   const bSpine = boneMap.spine;
@@ -382,7 +400,7 @@ export function buildTorsoSkinnedMesh(
 
   // Note: palette unused directly here because matJersey already holds the texture
   void palette;
-  return buildSkinnedLoft(rings, 22, [matShorts, matJersey, matSkin], skeleton);
+  return buildSkinnedLoft(rings, 22, [matShorts, matJersey, matSkin], skeleton, girth);
 }
 
 export function buildArmSkinnedMesh(
@@ -391,7 +409,8 @@ export function buildArmSkinnedMesh(
   matSkin: THREE.Material,
   matJersey: THREE.Material,
   matBand: THREE.Material,
-  skeleton: THREE.Skeleton
+  skeleton: THREE.Skeleton,
+  girth = 1
 ): THREE.SkinnedMesh {
   const sSign = side === 'R' ? 1 : -1;
   const cx = sSign * 0.205;
@@ -431,7 +450,7 @@ export function buildArmSkinnedMesh(
     { y: 1.442, rx: 0.024, rz: 0.027, offsetX: cx - sSign * 0.048, weights: [boneMap.chest, 0.86, bUpper, 0.14], matIndex: 1 },
   ];
 
-  const armMesh = buildSkinnedLoft(rings, 14, [matSkin, matJersey, matBand], skeleton);
+  const armMesh = buildSkinnedLoft(rings, 14, [matSkin, matJersey, matBand], skeleton, girth);
 
   // Build sculpted hand geometry rigidly weighted to bWrist (0 extra draw calls)
   const handParts: THREE.BufferGeometry[] = [];
@@ -533,7 +552,8 @@ export function buildLegSkinnedMesh(
   matSkin: THREE.Material,
   matShorts: THREE.Material,
   matSock: THREE.Material,
-  skeleton: THREE.Skeleton
+  skeleton: THREE.Skeleton,
+  girth = 1
 ): THREE.SkinnedMesh {
   const sSign = side === 'R' ? 1 : -1;
   const cx = sSign * 0.115;
@@ -574,7 +594,7 @@ export function buildLegSkinnedMesh(
     { y: 0.92, rx: 0.078, rz: 0.085, offsetX: cx * 0.6, weights: [boneMap.pelvis, 0.75, bThigh, 0.25], matIndex: 1 },
   ];
 
-  return buildSkinnedLoft(rings, 16, [matSkin, matShorts, matSock], skeleton);
+  return buildSkinnedLoft(rings, 16, [matSkin, matShorts, matSock], skeleton, girth);
 }
 
 /**
@@ -800,7 +820,8 @@ export function buildAthleticHead(palette: AthletePalette, matSkin: THREE.Materi
     );
   }
 
-  if (palette.hairStyle === 'swept_crop') {
+  const style = palette.hairStyle;
+  if (style === 'swept_crop') {
     // Player Style: dynamic layered swept crown locks + spiky bangs + textured V-cut nape strands
     const frontCrown: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3, number]> = [
       [v3(0.0, 0.205, -0.015), v3(-0.006, 0.214, -0.068), v3(-0.012, 0.168, -0.112), 0.032],
@@ -832,7 +853,7 @@ export function buildAthleticHead(palette: AthletePalette, matSkin: THREE.Materi
     for (const [a, m, t, r] of backLayers) {
       addHairStrand(hairParts, a, m, t, r, r * 0.72, 0.003, 0.60);
     }
-  } else {
+  } else if (style === 'high_ponytail') {
     // AI Style: sleek swept-back athletic updo + hair tie + cascading high ponytail (distinct from rear)
     const tieAnchor = v3(0, 0.148, 0.106);
 
@@ -869,6 +890,88 @@ export function buildAthleticHead(palette: AthletePalette, matSkin: THREE.Materi
     ];
     for (const [a, m, t, r] of tailStrands) {
       addHairStrand(hairParts, a, m, t, r, r * 0.85, 0.004, 0.78);
+    }
+  } else if (style === 'buzz_cut') {
+    // Close-cropped buzz: one smooth shell hugging the cranium from hairline to nape
+    // Cap spans 92 deg from the crown; tilting it 37 deg back puts the front edge at the
+    // hairline (~55 deg) and the back edge down at the nape (~129 deg).
+    const shell = new THREE.SphereGeometry(0.1085, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.51);
+    shell.scale(0.92, 1.05, 1.0);
+    shell.rotateX(0.65);
+    shell.translate(0, 0.098, 0.006);
+    hairParts.push(normalizeStaticGeo(shell));
+  } else if (style === 'side_part') {
+    // Neat side part: crown strands comb from a part line on the left over to the right and forward
+    const partX = -0.036;
+    const combed: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3, number]> = [
+      [v3(partX, 0.21, 0.02), v3(partX + 0.03, 0.222, -0.04), v3(partX + 0.07, 0.19, -0.098), 0.031],
+      [v3(partX + 0.012, 0.212, 0.045), v3(partX + 0.06, 0.218, -0.01), v3(partX + 0.11, 0.172, -0.075), 0.03],
+      [v3(partX + 0.02, 0.205, 0.07), v3(partX + 0.08, 0.205, 0.03), v3(partX + 0.128, 0.15, -0.035), 0.028],
+      [v3(partX, 0.205, -0.03), v3(partX + 0.012, 0.21, -0.075), v3(partX + 0.035, 0.172, -0.108), 0.026],
+      [v3(partX - 0.01, 0.2, 0.0), v3(partX - 0.04, 0.19, -0.05), v3(partX - 0.058, 0.15, -0.088), 0.025],
+      [v3(partX - 0.012, 0.198, 0.04), v3(partX - 0.05, 0.18, 0.02), v3(partX - 0.07, 0.13, -0.02), 0.024],
+    ];
+    for (const [a, m, t, r] of combed) {
+      addHairStrand(hairParts, a, m, t, r, r * 0.75, 0.004, 0.6);
+    }
+    const back: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3, number]> = [
+      [v3(0.0, 0.19, 0.03), v3(0.0, 0.15, 0.098), v3(0.0, 0.07, 0.098), 0.03],
+      [v3(-0.045, 0.18, 0.025), v3(-0.058, 0.14, 0.085), v3(-0.05, 0.065, 0.088), 0.027],
+      [v3(0.045, 0.18, 0.025), v3(0.058, 0.14, 0.085), v3(0.05, 0.065, 0.088), 0.027],
+      [v3(-0.075, 0.16, 0.015), v3(-0.088, 0.12, 0.06), v3(-0.078, 0.065, 0.066), 0.023],
+      [v3(0.075, 0.16, 0.015), v3(0.088, 0.12, 0.06), v3(0.078, 0.065, 0.066), 0.023],
+    ];
+    for (const [a, m, t, r] of back) {
+      addHairStrand(hairParts, a, m, t, r, r * 0.72, 0.003, 0.6);
+    }
+  } else if (style === 'curly_top') {
+    // Rounded curly top: clusters of small curls packed over the crown, shorter at the sides
+    const shell = new THREE.SphereGeometry(0.104, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
+    shell.scale(0.93, 1.03, 1.0);
+    shell.rotateX(0.3);
+    shell.translate(0, 0.104, 0.01);
+    hairParts.push(normalizeStaticGeo(shell));
+    const golden = Math.PI * (3 - Math.sqrt(5));
+    const curlCount = 34;
+    for (let k = 0; k < curlCount; k++) {
+      const yN = 1 - (k / (curlCount - 1)) * 0.62; // upper cap only
+      const radial = Math.sqrt(Math.max(0, 1 - yN * yN));
+      const ang = k * golden;
+      const cxp = Math.cos(ang) * radial;
+      const czp = Math.sin(ang) * radial;
+      // keep the face clear: skip curls low on the forehead
+      if (czp < -0.55 && yN < 0.72) continue;
+      const rr = 0.0215 + ((k * 37) % 7) * 0.0012;
+      const curl = new THREE.SphereGeometry(rr, 7, 5);
+      curl.translate(cxp * 0.1, 0.112 + yN * 0.1, czp * 0.1 + 0.012);
+      hairParts.push(normalizeStaticGeo(curl));
+    }
+  } else {
+    // Short bob: chin-length rounded layers around the head with a soft straight fringe
+    const shell = new THREE.SphereGeometry(0.108, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.6);
+    shell.scale(0.95, 1.04, 1.03);
+    shell.rotateX(0.26);
+    shell.translate(0, 0.104, 0.01);
+    hairParts.push(normalizeStaticGeo(shell));
+    const ring = 14;
+    for (let k = 0; k < ring; k++) {
+      // Sweep around the sides and back only; the face (-Z) stays open
+      const a = Math.PI * 0.26 + (k / (ring - 1)) * Math.PI * 1.48;
+      const sx = Math.sin(a);
+      const sz = -Math.cos(a);
+      addHairStrand(
+        hairParts,
+        v3(sx * 0.07, 0.19, sz * 0.07 + 0.01),
+        v3(sx * 0.11, 0.13, sz * 0.11 + 0.012),
+        v3(sx * 0.104, 0.045, sz * 0.104 + 0.014),
+        0.024,
+        0.022,
+        0.01,
+        0.6
+      );
+    }
+    for (const fx of [-0.045, -0.015, 0.015, 0.045]) {
+      addHairStrand(hairParts, v3(fx * 0.8, 0.206, -0.03), v3(fx, 0.198, -0.088), v3(fx, 0.158, -0.104), 0.024, 0.02, 0.006, 0.55);
     }
   }
 

@@ -1,14 +1,71 @@
 import { ArenaThemeId } from '../scene/ArenaScene';
 import { AthleteStats, STAT_CAP } from './AthleteProfile';
+import type { HairStyle } from '../character/AthleticMeshBuilder';
 
 export type DominantHand = 'right' | 'left';
 export type CareerTierId = 'community' | 'regional' | 'national' | 'tour_finals';
+
+export type BodyTypeId = 'lean' | 'standard' | 'sturdy';
+
+/** Cross-section girth multipliers only; skeleton lengths (and so reach/physics) never change. */
+export const BODY_TYPES: Record<BodyTypeId, { nameZh: string; torso: number; limb: number }> = {
+  lean: { nameZh: '精瘦', torso: 0.93, limb: 0.91 },
+  standard: { nameZh: '標準', torso: 1.0, limb: 1.0 },
+  sturdy: { nameZh: '壯碩', torso: 1.08, limb: 1.08 },
+};
+
+export const HAIR_STYLE_NAMES: Record<HairStyle, string> = {
+  swept_crop: '俐落短髮',
+  high_ponytail: '高馬尾',
+  buzz_cut: '平頭',
+  side_part: '旁分',
+  curly_top: '捲髮',
+  short_bob: '短鮑伯',
+};
+
+export const SKIN_TONES: string[] = ['#f2d0b5', '#e5b896', '#d7a37c', '#b9805a', '#8d5a3b', '#5f3b28'];
+export const HAIR_COLORS: string[] = ['#1a1921', '#3b2a20', '#6b4426', '#a87439', '#c9a46a', '#8a8f98'];
 
 export interface PlayerAppearance {
   jerseyHex: string;
   racketHex: string;
   shoeHex: string;
   headbandHex: string;
+  /** Optional appearance variety (older saves simply keep the defaults). */
+  bodyType?: BodyTypeId;
+  hairStyle?: HairStyle;
+  hairHex?: string;
+  skinHex?: string;
+}
+
+function hashString(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Deterministic look for an AI athlete from their name: the same opponent always
+ * looks the same, different opponents look different. Team colours are left to
+ * the caller (jersey/racket/shoes/headband stay the side's kit).
+ */
+export function appearanceForName(
+  name: string,
+  kit: Pick<PlayerAppearance, 'jerseyHex' | 'racketHex' | 'shoeHex' | 'headbandHex'>
+): PlayerAppearance {
+  const h = hashString(name || 'rival');
+  const bodyIds = Object.keys(BODY_TYPES) as BodyTypeId[];
+  const styles = Object.keys(HAIR_STYLE_NAMES) as HairStyle[];
+  return {
+    ...kit,
+    bodyType: bodyIds[h % bodyIds.length],
+    hairStyle: styles[(h >>> 3) % styles.length],
+    hairHex: HAIR_COLORS[(h >>> 7) % 4], // natural dark-to-brown range for rivals
+    skinHex: SKIN_TONES[(h >>> 11) % SKIN_TONES.length],
+  };
 }
 
 export const DEFAULT_APPEARANCE: PlayerAppearance = {

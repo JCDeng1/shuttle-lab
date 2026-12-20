@@ -9,7 +9,9 @@ import {
 import { ControlScheme } from '../game/InputController';
 import {
   CareerProgress,
+  BODY_TYPES,
   DEFAULT_APPEARANCE,
+  HAIR_STYLE_NAMES,
   PlayerAppearance,
   createDefaultCareerProgress,
 } from '../game/CareerSystem';
@@ -285,11 +287,16 @@ export function migrateSaveData(raw: unknown): CareerSaveData | null {
   if (!newest.appearance) {
     newest.appearance = { ...DEFAULT_APPEARANCE };
   } else {
+    const a = newest.appearance;
     newest.appearance = {
-      jerseyHex: newest.appearance.jerseyHex || DEFAULT_APPEARANCE.jerseyHex,
-      racketHex: newest.appearance.racketHex || DEFAULT_APPEARANCE.racketHex,
-      shoeHex: newest.appearance.shoeHex || DEFAULT_APPEARANCE.shoeHex,
-      headbandHex: newest.appearance.headbandHex || DEFAULT_APPEARANCE.headbandHex,
+      jerseyHex: a.jerseyHex || DEFAULT_APPEARANCE.jerseyHex,
+      racketHex: a.racketHex || DEFAULT_APPEARANCE.racketHex,
+      shoeHex: a.shoeHex || DEFAULT_APPEARANCE.shoeHex,
+      headbandHex: a.headbandHex || DEFAULT_APPEARANCE.headbandHex,
+      ...(a.bodyType && a.bodyType in BODY_TYPES ? { bodyType: a.bodyType } : {}),
+      ...(a.hairStyle && a.hairStyle in HAIR_STYLE_NAMES ? { hairStyle: a.hairStyle } : {}),
+      ...(typeof a.hairHex === 'string' && /^#[0-9a-f]{6}$/i.test(a.hairHex) ? { hairHex: a.hairHex } : {}),
+      ...(typeof a.skinHex === 'string' && /^#[0-9a-f]{6}$/i.test(a.skinHex) ? { skinHex: a.skinHex } : {}),
     };
   }
   if (!Array.isArray(newest.ownedCosmetics) || newest.ownedCosmetics.length === 0) {

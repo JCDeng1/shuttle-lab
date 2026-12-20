@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { PlayerAppearance } from '../game/CareerSystem';
+import { BODY_TYPES, BodyTypeId, PlayerAppearance } from '../game/CareerSystem';
 import {
   AI_PALETTE,
   AthletePalette,
+  HairStyle,
   PLAYER_PALETTE,
   buildArmSkinnedMesh,
   buildAthleticHead,
@@ -104,9 +105,21 @@ export class HumanRig {
   private headbandMats: THREE.MeshStandardMaterial[] = [];
   private shoeAccentMats: THREE.MeshStandardMaterial[] = [];
   private racketFrameMats: THREE.MeshStandardMaterial[] = [];
+  // Rebuildable body/head (appearance variety: body type, hair style/colour, skin tone)
+  private boneMap!: Record<string, number>;
+  private matSkin!: THREE.MeshStandardMaterial;
+  private matShorts!: THREE.MeshStandardMaterial;
+  private matSock!: THREE.MeshStandardMaterial;
+  private bodyMeshes: THREE.SkinnedMesh[] = [];
+  private headModel: THREE.Group | null = null;
+  private currentBodyType: BodyTypeId = 'standard';
+  private currentHairStyle: HairStyle;
+  private currentHairHex: number;
 
   constructor(palette: AthletePalette) {
     this.basePalette = { ...palette };
+    this.currentHairStyle = palette.hairStyle;
+    this.currentHairHex = palette.hairHex;
     // 1. Soft radial contact shadow under feet (subtle grounding without competing with directional shadow)
     const shadowGeo = new THREE.PlaneGeometry(0.86, 0.78);
     shadowGeo.rotateX(-Math.PI / 2);
@@ -198,7 +211,7 @@ export class HumanRig {
       this.footL,
     ];
 
-    const boneMap: Record<string, number> = {
+    this.boneMap = {
       pelvis: 0,
       spine: 1,
       chest: 2,
@@ -256,22 +269,13 @@ export class HumanRig {
     // 4. Attach seamless SkinnedMeshes directly to root
     const matArmSleeve = matJersey.clone();
     this.fpArmSleeveMat = matArmSleeve;
-    const torsoMesh = buildTorsoSkinnedMesh(boneMap, palette, matSkin, matShorts, matJersey, this.skeleton);
-    const armRMesh = buildArmSkinnedMesh('R', boneMap, matSkin, matArmSleeve, matBand, this.skeleton);
-    const armLMesh = buildArmSkinnedMesh('L', boneMap, matSkin, matArmSleeve, matBand, this.skeleton);
-    const legRMesh = buildLegSkinnedMesh('R', boneMap, matSkin, matShorts, matSock, this.skeleton);
-    const legLMesh = buildLegSkinnedMesh('L', boneMap, matSkin, matShorts, matSock, this.skeleton);
-    // Prevent close-up first-person frustum popping on animated SkinnedMeshes
-    torsoMesh.frustumCulled = false;
-    armRMesh.frustumCulled = false;
-    armLMesh.frustumCulled = false;
-    legRMesh.frustumCulled = false;
-    legLMesh.frustumCulled = false;
-    this.root.add(torsoMesh, armRMesh, armLMesh, legRMesh, legLMesh);
+    this.matSkin = matSkin;
+    this.matShorts = matShorts;
+    this.matSock = matSock;
+    this.buildBodyMeshes('standard');
 
     // 5. Rigid anatomical attachments on head, feet, and right hand (racket)
-    const headModel = buildAthleticHead(palette, matSkin);
-    this.head.add(headModel);
+    this.buildHead(palette);
 
     const sneakerR = buildCourtSneaker(palette);
     const sneakerL = buildCourtSneaker(palette);
@@ -287,12 +291,11 @@ export class HumanRig {
         }
       });
     };
-    collectColorMats(headModel, palette.headbandHex, this.headbandMats);
     collectColorMats(sneakerR, palette.shoeAccentHex, this.shoeAccentMats);
     collectColorMats(sneakerL, palette.shoeAccentHex, this.shoeAccentMats);
 
     // Track body meshes hidden only in first-person mode (arms, racket, trail stay visible)
-    this.fpHiddenMeshes.push(torsoMesh, legRMesh, legLMesh, headModel, sneakerR, sneakerL, this.shadowMesh);
+    this.fpHiddenMeshes.push(sneakerR, sneakerL, this.shadowMesh);
 
     this.racketPivot.position.set(0, -0.055, -0.012);
     this.wristR.add(this.racketPivot);
@@ -336,7 +339,91 @@ export class HumanRig {
     this.trailMesh.visible = false;
   }
 
+  /** (Re)builds torso/arms/legs for a body type. Only cross-section girth changes; bones never do. */
+  private buildBodyMeshes(bodyType: BodyTypeId): void {
+    for (const m of this.bodyMeshes) {
+      this.root.remove(m);
+      m.geometry.dispose();
+      const idx = this.fpHiddenMeshes.indexOf(m);
+      if (idx >= 0) this.fpHiddenMeshes.splice(idx, 1);
+    }
+    const g = BODY_TYPES[bodyType] ?? BODY_TYPES.standard;
+    const sleeve = this.fpArmSleeveMat ?? this.matJersey;
+    const bm = this.boneMap;
+    const torso = buildTorsoSkinnedMesh(bm, this.basePalette, this.matSkin, this.matShorts, this.matJersey, this.skeleton, g.torso);
+    const armR = buildArmSkinnedMesh('R', bm, this.matSkin, sleeve, this.matBand, this.skeleton, g.limb);
+    const armL = buildArmSkinnedMesh('L', bm, this.matSkin, sleeve, this.matBand, this.skeleton, g.limb);
+    const legR = buildLegSkinnedMesh('R', bm, this.matSkin, this.matShorts, this.matSock, this.skeleton, g.limb);
+    const legL = buildLegSkinnedMesh('L', bm, this.matSkin, this.matShorts, this.matSock, this.skeleton, g.limb);
+    this.bodyMeshes = [torso, armR, armL, legR, legL];
+    for (const m of this.bodyMeshes) {
+      // Prevent close-up first-person frustum popping on animated SkinnedMeshes
+      m.frustumCulled = false;
+      m.castShadow = true;
+      m.receiveShadow = true;
+    }
+    this.root.add(torso, armR, armL, legR, legL);
+    // Torso & legs are hidden in first person; arms stay visible
+    this.fpHiddenMeshes.push(torso, legR, legL);
+    if (this.firstPersonActive) {
+      torso.visible = false;
+      legR.visible = false;
+      legL.visible = false;
+    }
+    this.currentBodyType = bodyType;
+  }
+
+  private buildHead(palette: AthletePalette): void {
+    if (this.headModel) {
+      this.head.remove(this.headModel);
+      const idx = this.fpHiddenMeshes.indexOf(this.headModel);
+      if (idx >= 0) this.fpHiddenMeshes.splice(idx, 1);
+      this.headModel.traverse((c) => {
+        const mesh = c as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.geometry.dispose();
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const mt of mats) if (mt !== this.matSkin) mt.dispose();
+        }
+      });
+    }
+    const headModel = buildAthleticHead(palette, this.matSkin);
+    this.head.add(headModel);
+    this.headModel = headModel;
+    this.headbandMats = [];
+    headModel.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (mesh.isMesh && mesh.material instanceof THREE.MeshStandardMaterial) {
+        if (mesh.material !== this.matSkin && mesh.material.color.getHex() === palette.headbandHex) {
+          this.headbandMats.push(mesh.material);
+        }
+      }
+    });
+    this.fpHiddenMeshes.push(headModel);
+    headModel.visible = !this.firstPersonActive;
+    this.currentHairStyle = palette.hairStyle;
+    this.currentHairHex = palette.hairHex;
+  }
+
+  public getBodyType(): BodyTypeId {
+    return this.currentBodyType;
+  }
+
+  public getHairStyle(): HairStyle {
+    return this.currentHairStyle;
+  }
+
   public applyAppearance(appearance: PlayerAppearance): void {
+    // Body type / hair / skin first (rebuilds), then colours
+    const bodyType = appearance.bodyType ?? 'standard';
+    if (bodyType !== this.currentBodyType) this.buildBodyMeshes(bodyType);
+    if (appearance.skinHex) this.matSkin.color.set(appearance.skinHex);
+    const hairStyle = appearance.hairStyle ?? this.basePalette.hairStyle;
+    const hairHex = appearance.hairHex ? new THREE.Color(appearance.hairHex).getHex() : this.basePalette.hairHex;
+    if (hairStyle !== this.currentHairStyle || hairHex !== this.currentHairHex) {
+      this.buildHead({ ...this.basePalette, hairStyle, hairHex });
+    }
+
     const newTex = createJerseyTexture({
       ...this.basePalette,
       jerseyMain: appearance.jerseyHex,

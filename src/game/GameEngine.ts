@@ -45,6 +45,7 @@ import {
   DEFAULT_APPEARANCE,
   DominantHand,
   PlayerAppearance,
+  appearanceForName,
   applyExperienceGain,
   createDefaultCareerProgress,
   getCareerTier,
@@ -832,6 +833,7 @@ export class GameEngine {
       this.ai.setAdaptiveOffsets(0, 0);
     }
     this.ai.resetMatchMemory();
+    this.applyOpponentLooks();
     this.match.startNewMatch(mode, drill, format);
     const isDoubles = this.match.discipline === 'doubles';
     this.cameraRig.doublesMode = isDoubles;
@@ -923,6 +925,20 @@ export class GameEngine {
         radar: getRadarStats(rival.stats, rival.netBias),
       },
     });
+  }
+
+  /** Each rival gets a stable, name-derived look (body type, hair, skin) in the AI kit colours. */
+  private applyOpponentLooks(): void {
+    const rivalName = this.ai.rival?.name ?? 'rival';
+    this.aiRig.applyAppearance(
+      appearanceForName(rivalName, { jerseyHex: '#dc2626', racketHex: '#111827', shoeHex: '#ef4444', headbandHex: '#facc15' })
+    );
+    this.aiPartnerRig.applyAppearance(
+      appearanceForName(`${rivalName}#partner`, { jerseyHex: '#f59e0b', racketHex: '#b91c1c', shoeHex: '#0f172a', headbandHex: '#f59e0b' })
+    );
+    this.partnerRig.applyAppearance(
+      appearanceForName(`${this.careerData.playerName}#partner`, { jerseyHex: '#10b981', racketHex: '#0284c7', shoeHex: '#0f172a', headbandHex: '#10b981' })
+    );
   }
 
   public skipMatchIntro(): void {

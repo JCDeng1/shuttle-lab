@@ -3410,3 +3410,10 @@ body,
   padding-left: 2px;
   line-height: 1.35;
 }
+
+/* Career look editor (body type / hair / skin / hair colour) */
+.look-editor { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.look-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.look-label { color: var(--text-muted); min-width: 2.6em; }
+.look-btn { min-height: 30px; padding: 4px 9px; }
+.look-btn.active { background: var(--accent, #10b981); color: #04130d; border-color: transparent; font-weight: 700; }

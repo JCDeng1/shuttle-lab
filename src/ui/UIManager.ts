@@ -8,14 +8,21 @@ import {
 } from '../game/AthleteProfile';
 import {
   AllocatableStatKey,
+  BODY_TYPES,
+  BodyTypeId,
   CAREER_TIERS,
   CareerTierId,
   DEFAULT_APPEARANCE,
   DominantHand,
+  HAIR_COLORS,
+  HAIR_STYLE_NAMES,
+  PlayerAppearance,
+  SKIN_TONES,
   allocateCareerStat,
   createDefaultCareerProgress,
   xpRequiredForLevel,
 } from '../game/CareerSystem';
+import type { HairStyle } from '../character/AthleticMeshBuilder';
 import {
   COSMETIC_CATEGORY_LABELS,
   COSMETIC_ITEMS,
@@ -1019,6 +1026,24 @@ export class UIManager {
             <button type="button" class="mini-btn hand-btn ${career.dominantHand === 'left' ? 'active' : ''}" data-hand="left">左手</button>
           </div>
         </div>
+        <div class="look-editor">
+          <div class="look-row">
+            <span class="look-label">體型</span>
+            ${(Object.keys(BODY_TYPES) as BodyTypeId[]).map((id) => `<button type="button" class="mini-btn look-btn ${(appearance.bodyType ?? 'standard') === id ? 'active' : ''}" data-body="${id}">${BODY_TYPES[id].nameZh}</button>`).join('')}
+          </div>
+          <div class="look-row">
+            <span class="look-label">髮型</span>
+            ${(Object.keys(HAIR_STYLE_NAMES) as HairStyle[]).map((id) => `<button type="button" class="mini-btn look-btn ${(appearance.hairStyle ?? 'swept_crop') === id ? 'active' : ''}" data-hair="${id}">${HAIR_STYLE_NAMES[id]}</button>`).join('')}
+          </div>
+          <div class="look-row">
+            <span class="look-label">膚色</span>
+            ${SKIN_TONES.map((hex, i) => `<button type="button" class="swatch-btn ${(appearance.skinHex ?? '#dba984').toLowerCase() === hex ? 'selected' : ''}" data-skin="${hex}" style="background:${hex};" aria-label="膚色 ${i + 1}"></button>`).join('')}
+          </div>
+          <div class="look-row">
+            <span class="look-label">髮色</span>
+            ${HAIR_COLORS.map((hex, i) => `<button type="button" class="swatch-btn ${(appearance.hairHex ?? '#1a1921').toLowerCase() === hex ? 'selected' : ''}" data-hairhex="${hex}" style="background:${hex};" aria-label="髮色 ${i + 1}"></button>`).join('')}
+          </div>
+        </div>
       </div>
 
       <div class="option-label" style="margin-top:8px;">生涯四級巡迴階梯（原創賽事）</div>
@@ -1104,6 +1129,24 @@ export class UIManager {
         this.engine.setPlayerAppearance({ ...curr, jerseyHex: hex });
         this.renderCareerPanel();
       });
+    });
+
+    const patchLook = (patch: Partial<PlayerAppearance>) => {
+      const curr = cd.appearance ?? { ...DEFAULT_APPEARANCE };
+      this.engine.setPlayerAppearance({ ...curr, ...patch });
+      this.renderCareerPanel();
+    };
+    panel.querySelectorAll('.look-btn[data-body]').forEach((btn) => {
+      btn.addEventListener('click', () => patchLook({ bodyType: (btn as HTMLElement).dataset.body as BodyTypeId }));
+    });
+    panel.querySelectorAll('.look-btn[data-hair]').forEach((btn) => {
+      btn.addEventListener('click', () => patchLook({ hairStyle: (btn as HTMLElement).dataset.hair as HairStyle }));
+    });
+    panel.querySelectorAll('.swatch-btn[data-skin]').forEach((btn) => {
+      btn.addEventListener('click', () => patchLook({ skinHex: (btn as HTMLElement).dataset.skin! }));
+    });
+    panel.querySelectorAll('.swatch-btn[data-hairhex]').forEach((btn) => {
+      btn.addEventListener('click', () => patchLook({ hairHex: (btn as HTMLElement).dataset.hairhex! }));
     });
 
     panel.querySelectorAll('.hand-btn[data-hand]').forEach((btn) => {

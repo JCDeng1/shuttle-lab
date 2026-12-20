@@ -100,6 +100,14 @@ export class SoundEngine {
   public umpireVolume = 0.85;
   public shoutVolume = 0.75;
   public bgmVolume = 0.35;
+  /** Original drum loop for menus / results (public/audio/menu_music.mp3), on by default. */
+  public menuMusicEnabled = true;
+  private menuMusicDesired = false;
+  private menuMusicBuf: AudioBuffer | null = null;
+  private menuMusicLoading = false;
+  private menuMusicSrc: AudioBufferSourceNode | null = null;
+  private menuMusicGain: GainNode | null = null;
+  private menuMusicStopTimer: number | null = null;
   public synthBgmEnabled = false;
 
   constructor() {
@@ -195,6 +203,80 @@ export class SoundEngine {
     if (!this.manifestLoadStarted) {
       this.manifestLoadStarted = true;
       void this.loadManifestInBackground();
+    }
+    this.updateMenuMusic();
+  }
+
+  /** Menu / results music: plays while not in a match (needs a first tap to unlock audio). */
+  public setMenuMusicActive(active: boolean): void {
+    this.menuMusicDesired = active;
+    this.updateMenuMusic();
+  }
+
+  public setMenuMusicEnabled(enabled: boolean): void {
+    this.menuMusicEnabled = enabled;
+    this.updateMenuMusic();
+  }
+
+  private updateMenuMusic(): void {
+    if (typeof window === 'undefined' || !this.ctx || !this.bgmBus) return;
+    const want = this.menuMusicDesired && this.menuMusicEnabled;
+    if (want && !this.menuMusicBuf) {
+      if (!this.menuMusicLoading && typeof fetch === 'function') {
+        this.menuMusicLoading = true;
+        void fetch('./audio/menu_music.mp3')
+          .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+          .then((b) => this.ctx!.decodeAudioData(b))
+          .then((buf) => {
+            this.menuMusicBuf = buf;
+            this.updateMenuMusic();
+          })
+          .catch(() => {
+            // no music file: menus stay quiet
+          });
+      }
+      return;
+    }
+    const ctx = this.ctx;
+    if (want) {
+      if (this.menuMusicStopTimer !== null) {
+        window.clearTimeout(this.menuMusicStopTimer);
+        this.menuMusicStopTimer = null;
+      }
+      if (!this.menuMusicSrc && this.menuMusicBuf) {
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        g.connect(this.bgmBus);
+        const src = ctx.createBufferSource();
+        src.buffer = this.menuMusicBuf;
+        // the file carries 1 s of wrapped audio on each side; loop the exact 30 s in the middle
+        const pad = Math.max(0, (this.menuMusicBuf.duration - 32) / 2);
+        src.loop = true;
+        src.loopStart = 1 + pad;
+        src.loopEnd = 31 + pad;
+        src.connect(g);
+        src.start(ctx.currentTime + 0.02, 1 + pad);
+        this.menuMusicSrc = src;
+        this.menuMusicGain = g;
+      }
+      this.menuMusicGain?.gain.setTargetAtTime(0.85, ctx.currentTime, 0.45);
+    } else if (this.menuMusicSrc && this.menuMusicGain) {
+      this.menuMusicGain.gain.setTargetAtTime(0, ctx.currentTime, 0.25);
+      if (this.menuMusicStopTimer === null) {
+        this.menuMusicStopTimer = window.setTimeout(() => {
+          this.menuMusicStopTimer = null;
+          if (this.menuMusicDesired && this.menuMusicEnabled) return;
+          try {
+            this.menuMusicSrc?.stop();
+          } catch {
+            // already stopped
+          }
+          this.menuMusicSrc?.disconnect();
+          this.menuMusicGain?.disconnect();
+          this.menuMusicSrc = null;
+          this.menuMusicGain = null;
+        }, 1400);
+      }
     }
   }
 

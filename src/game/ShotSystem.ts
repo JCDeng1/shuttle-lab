@@ -424,8 +424,9 @@ export class ShotSystem {
     let animName: ActionAnimName = 'OVERHEAD_CLEAR';
 
     if (timingGrade === 'STRETCHED' && shuttleHeight < 1.15) {
+      // a stretched low save is a deep lunge (a full dive is only the separate desperate-dive path)
       shotType = 'SAVE';
-      animName = 'DIVING_SAVE';
+      animName = isBackhandSide ? 'NET_LUNGE_BH' : 'NET_LUNGE_FH';
     } else if (intent === 'attack') {
       if (Math.abs(shuttlePos.z) < 1.65 && distToNet < 1.85 && shuttleHeight >= 1.72 && reachDist <= 1.10) {
         shotType = 'NET_KILL';
@@ -681,6 +682,8 @@ export class ShotSystem {
     stamina: number;
     recoveryTimer: number;
     cooldown: number;
+    /** current top running speed (m/s); 0 = unknown */
+    runSpeed?: number;
   }): boolean {
     const {
       reachable,
@@ -697,6 +700,9 @@ export class ShotSystem {
     // there is still time; once the shuttle is about to land out of racket reach, it is a dive.
     if (recoveryTimer > 0 || cooldown > 0 || stamina < 18) return false;
     if (reachable && timeToFloor > 0.34) return false;
+    // still reachable on foot (a late lunge counts): no dive. Dives are for genuinely lost causes.
+    const run = params.runSpeed ?? 0;
+    if (run > 0 && distToShuttle - reachRadius < run * timeToFloor * 0.85 + 0.25) return false;
     if (shuttleVelY >= 0 || shuttleY < 0.2 || shuttleY > 1.6) return false;
     if (timeToFloor > 0.48) return false;
     return distToShuttle > reachRadius && distToShuttle <= reachRadius + 1.3;

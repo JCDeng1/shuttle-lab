@@ -365,6 +365,8 @@ export class GameEngine {
     this.sound.setShoutVolume(this.careerData.settings.shoutVolume ?? 0.75);
     this.sound.setBgmVolume(this.careerData.settings.bgmVolume ?? 0.35);
     this.sound.setSynthBgmEnabled(this.careerData.settings.synthBgmEnabled ?? false);
+    this.sound.setMenuMusicEnabled(this.careerData.settings.menuMusicEnabled ?? true);
+    this.sound.setMenuMusicActive(this.phase === 'MENU_DEMO');
     this.commentary.onSubtitle = (text) => this.callbacks.onCommentary?.(text);
     this.commentary.playRecordedSlot = (slot, vol, idx) => this.sound.playCommentarySample(slot, vol, idx);
     this.commentary.stopRecordedSlot = () => this.sound.stopCommentarySample();
@@ -1508,6 +1510,7 @@ export class GameEngine {
 
   private beginServe(): void {
     this.input.clearAll();
+    this.setAthletesRelaxed(false);
     this.commentary.cancel();
     this.rallyHadDivingSave = false;
     this.rallyHadNetClip = false;
@@ -2389,6 +2392,7 @@ export class GameEngine {
         this.aiAnim.playAction(celeb);
         this.playerAnim.playAction('DEJECTED_DROP');
       }
+      this.playPointBodyLanguage(winner, reason, rallyHitsCount, !!result.matchWon);
     }
 
     if (this.onlineActive && this.onlineRole === 'host') {
@@ -2642,6 +2646,8 @@ export class GameEngine {
 
   private setPhase(p: EnginePhase): void {
     this.phase = p;
+    // drum loop while not playing: menu (live demo behind it) and the results screen
+    this.sound.setMenuMusicActive(p === 'MENU_DEMO' || p === 'MATCH_OVER');
     this.syncFirstPersonVisibility();
     this.callbacks.onPhaseChange?.(p);
   }
@@ -2666,12 +2672,47 @@ export class GameEngine {
         stamina: this.playerStamina,
         recoveryTimer: this.playerDiveRecoveryTimer,
         cooldown: this.playerDiveCooldown,
+        runSpeed: speed,
       })
     ) {
       this.triggerDivingSave('player', caps.reachRadius);
       return true;
     }
     return false;
+  }
+
+  /**
+   * Mocap body language after a point: the winner pumps a fist (a big cheer on long rallies / the
+   * match), the loser shakes his head after his own error, bends over to breathe after a long
+   * rally, or shows frustration. Both then stand relaxed until the next serve.
+   */
+  private playPointBodyLanguage(
+    winner: 'player' | 'ai',
+    reason: 'winner' | 'out' | 'net' | 'serve_fault',
+    rallyHits: number,
+    matchWon: boolean,
+  ): void {
+    const winRig = winner === 'player' ? this.playerRig : this.aiRig;
+    const loseRig = winner === 'player' ? this.aiRig : this.playerRig;
+    const w = winRig.getRealisticBody();
+    const l = loseRig.getRealisticBody();
+    if (!w?.hasMocap() || !l?.hasMocap()) return;
+    if (matchWon) w.mocapReaction('cheer');
+    else if (rallyHits >= 12) w.mocapReaction('cheer2', 2.4);
+    else w.mocapReaction('fistpump', 1.7, 0.4, 2.6);
+    const ownError = reason === 'out' || reason === 'net' || reason === 'serve_fault';
+    if (matchWon) l.mocapReaction('sad');
+    else if (rallyHits >= 12) l.mocapReaction('tired', 2.3, 0, 2.3);
+    else if (ownError) l.mocapReaction('headshake', 1.6);
+    else if (Math.random() < 0.5) l.mocapReaction('frustr', 2.2, 0.6, 3.4);
+    else l.mocapReaction(Math.random() < 0.5 ? 'look' : 'sweat', 2.2, 0, 2.6);
+    for (const r of [w, l]) r.setMocapRelaxed(true);
+  }
+
+  private setAthletesRelaxed(relaxed: boolean): void {
+    for (const rig of [this.playerRig, this.aiRig, this.partnerRig, this.aiPartnerRig]) {
+      rig?.getRealisticBody()?.setMocapRelaxed(relaxed);
+    }
   }
 
   /** Never dive for a shuttle that is clearly going out. */
@@ -2717,14 +2758,14 @@ export class GameEngine {
 
     if (actor === 'player') {
       this.playerStamina = Math.max(0, this.playerStamina - 14);
-      this.playerDiveRecoveryTimer = 1.0;
+      this.playerDiveRecoveryTimer = 1.75;
       this.playerDiveCooldown = 2.8;
       this.preselected = null;
       this.swing = null;
       this.sincePlayerHit = 0;
     } else {
       this.aiStamina = Math.max(0, this.aiStamina - 14);
-      this.aiDiveRecoveryTimer = 1.05;
+      this.aiDiveRecoveryTimer = 1.75;
       this.aiDiveCooldown = 3.2;
       this.aiSwing = null;
     }
@@ -3938,6 +3979,7 @@ export class GameEngine {
         stamina: this.aiStamina,
         recoveryTimer: this.aiDiveRecoveryTimer,
         cooldown: this.aiDiveCooldown,
+        runSpeed: computeDerivedCaps(this.ai.getEffectiveStats(), 0).maxSpeed * computeStaminaSpeedFactor(this.aiStamina),
       })
     ) return false;
     this.aiDiveEvaluatedShotId = this.shotCounter;

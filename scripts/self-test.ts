@@ -1926,7 +1926,7 @@ for (let i = 0; i < 40; i++) {
   assert(ds.animName === 'DIVING_SAVE' && ds.powerFactor <= 0.8, `Dive return must use DIVING_SAVE and weak powerFactor (got ${ds.powerFactor})`);
 }
 assert(diveTypes.has('LIFT') && diveTypes.has('BLOCK_NET'), 'Diving save should produce both LIFT and BLOCK_NET depending on depth');
-assert(geSource.includes('this.playerDiveRecoveryTimer = 1.0;'), 'Player dive recovery timer must be ~1.0s (in [0.8, 1.2]s)');
+assert(geSource.includes('this.playerDiveRecoveryTimer = 1.75;'), 'Player dive recovery covers the dive plus the get-up (1.75s)');
 console.log('  - Strict trigger, LIFT/BLOCK_NET weak returns, AI<=player odds, 1.0s recovery (PASSED)');
 
 // ---------------------------------------------------------------------------

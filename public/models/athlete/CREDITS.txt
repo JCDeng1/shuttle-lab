@@ -9,3 +9,7 @@ Shuttle Lab — realistic athlete model credits
 
 - mocap.glb: motion-capture clips from Mixamo (Adobe), used under the Mixamo terms for use in games;
   retargeted at runtime onto the MakeHuman body. Raw Mixamo files are not redistributed.
+  Round 21 added (Mixamo names): Standing Up From A Soccer Fall, Getting Up From Stomach,
+  Sword And Shield Low/High Attack, Sword And Shield Downward Slash, Thrust And Slash With Blade,
+  Wiping Sweat Idle, Idle Stand Looking Around, Shaking Head No Annoyed, Pumping A Fist,
+  Showing Frustration After A Loss, Male Fitness Idle With Breathing, Weight Shift Idle.

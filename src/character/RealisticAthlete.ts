@@ -682,6 +682,16 @@ export class RealisticAthlete {
     this.mocap = layer;
   }
 
+  /** Between-point body language (fist pump, head shake, catching breath, wiping sweat ...). */
+  public mocapReaction(clip: string, dur?: number, from?: number, to?: number): void {
+    this.mocap?.playReaction(clip, dur, from, to);
+  }
+
+  /** Relaxed stance while the rally is not live. */
+  public setMocapRelaxed(relaxed: boolean): void {
+    if (this.mocap) this.mocap.relaxed = relaxed;
+  }
+
   public hasMocap(): boolean {
     return this.mocap !== null;
   }
@@ -712,7 +722,7 @@ export class RealisticAthlete {
 
     // Badminton ready position: between strokes keep the racket up in front of the chest
     // (mocap stances are generic athletic poses with the hands low).
-    const readyW = (1 - layer.strokeWeight) * 0.92;
+    const readyW = (1 - layer.strokeWeight) * 0.92 * (1 - 0.8 * layer.relaxWeight);
     if (readyW > 0.02 && this.readyHandQ) {
       const c = this.chains.find((ch) => ch.upper.name === 'upperarm_r');
       if (c) {

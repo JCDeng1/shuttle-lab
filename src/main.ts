@@ -37,3 +37,14 @@ engine.refreshTutorialPrompt();
 if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
   (window as unknown as Record<string, unknown>).__shuttleLab = { engine, ui };
 }
+
+// Browsers only allow audio after a user gesture: the first tap / key anywhere starts the menu music.
+{
+  const firstGesture = (): void => {
+    engine.sound.unlock();
+    window.removeEventListener('pointerdown', firstGesture, true);
+    window.removeEventListener('keydown', firstGesture, true);
+  };
+  window.addEventListener('pointerdown', firstGesture, true);
+  window.addEventListener('keydown', firstGesture, true);
+}

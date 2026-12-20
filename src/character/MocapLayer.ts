@@ -35,7 +35,7 @@ export function loadMocapClips(url = 'models/athlete/mocap.glb'): Promise<MocapB
   return mocapPromise;
 }
 
-const STROKE_CLIPS = ['overhead', 'overhead2', 'backhand', 'forehand', 'underhand', 'dive_l', 'dive_r', 'jumpcatch'];
+const STROKE_CLIPS = ['overhead', 'overhead2', 'backhand', 'forehand', 'underhand', 'dive_l', 'dive_r', 'jumpcatch', 'net_low', 'net_kill', 'net_high', 'net_thrust'];
 
 /** Find each stroke's contact frame: peak right-hand speed between 25% and 90% of the clip. */
 function analyseContacts(gltf: GLTF): Map<string, number> {
@@ -91,13 +91,16 @@ function clipForAction(action: ActionAnimName, drive: RigDriveState): string | n
     case 'DRIVE_FH':
       return 'forehand';
     case 'NET_LUNGE_FH':
+      // taken high at the tape = a short downward kill; low = a deep lunge with a reach
+      return (drive.contactLocal?.y ?? 0) > 1.4 ? 'net_kill' : 'net_low';
     case 'UNDERARM_LIFT':
+      return 'net_low';
     case 'SERVE_LOW':
       return 'underhand';
     case 'DIVING_SAVE':
       return (drive.contactLocal?.x ?? 1) >= 0 ? 'dive_r' : 'dive_l';
     case 'CELEBRATE_FIST':
-      return 'cheer2';
+      return 'fistpump';
     case 'CELEBRATE_SKY':
     case 'ENTRANCE_WAVE':
       return 'cheer';
@@ -108,7 +111,19 @@ function clipForAction(action: ActionAnimName, drive: RigDriveState): string | n
   }
 }
 
-const ONE_SHOT = new Set(['cheer', 'cheer2', 'sad']);
+const ONE_SHOT = new Set([
+  'cheer', 'cheer2', 'sad', 'fistpump', 'headshake', 'frustr', 'sweat', 'look', 'tired', 'getup', 'getup2',
+]);
+/** Reactions requested by the game between points (or the automatic get-up after a dive). */
+interface Reaction {
+  clip: string;
+  t: number;
+  /** wall-clock length of the reaction; the clip is time-scaled to fit */
+  dur: number;
+  /** clip-time window [from, to] played over `dur` */
+  from: number;
+  to: number;
+}
 const LOCO = ['ready', 'idle', 'side_l', 'side_r', 'jog_f', 'jog_b'];
 
 export class MocapLayer {
@@ -124,6 +139,13 @@ export class MocapLayer {
   public activeStroke: string | null = null;
   /** 0..1 bell around the gameplay contact moment (for hand IK toward the real contact point) */
   public contactBlend = 0;
+  /** 0..1: relaxed between-point stance (weight-shift idle, racket lowered) instead of the crouched ready */
+  public relaxWeight = 0;
+  /** set by the game: true while the rally is not live (point pause, waiting to serve) */
+  public relaxed = false;
+  private reaction: Reaction | null = null;
+  private prevStroke: string | null = null;
+  /** dive clip time reached when the dive action ended (get-up starts from the same body posture) */
 
   constructor(private readonly bundle: MocapBundle) {
     this.root = cloneSkinned(bundle.gltf.scene);
@@ -142,6 +164,19 @@ export class MocapLayer {
     const hips = this.bones.get('Hips');
     if (hips) this.hipsBindY = hips.getWorldPosition(new THREE.Vector3()).y;
     this.root.getWorldQuaternion(this.invRootQ).invert();
+  }
+
+  /** Play a between-point reaction (fist pump, head shake, catching breath ...). */
+  public playReaction(clip: string, dur?: number, from = 0, to?: number): void {
+    const a = this.actions.get(clip);
+    if (!a) return;
+    const D = a.getClip().duration;
+    const end = Math.min(D, to ?? D);
+    this.reaction = { clip, t: 0, dur: dur ?? end - from, from, to: end };
+  }
+
+  public get reactionActive(): string | null {
+    return this.reaction?.clip ?? null;
   }
 
   public has(name: string): boolean {
@@ -168,8 +203,29 @@ export class MocapLayer {
     this.activeStroke = null;
     this.contactBlend = 0;
 
-    const clip = drive.action ? clipForAction(drive.action, drive) : null;
-    if (clip && this.actions.has(clip)) {
+    let clip = drive.action ? clipForAction(drive.action, drive) : null;
+    // dive finished -> get up from the floor instead of popping back to the stance
+    if (this.prevStroke && this.prevStroke.startsWith('dive') && clip !== this.prevStroke && !(clip && STROKE_CLIPS.includes(clip))) {
+      if (this.has('getup')) this.playReaction('getup', 0.8, 0.3);
+    }
+    const isStroke = !!clip && STROKE_CLIPS.includes(clip);
+    if (isStroke) {
+      if (this.reaction?.clip.startsWith('getup')) this.reaction = null; // a new shot interrupts the get-up
+    } else if (this.reaction) {
+      clip = null; // the reaction owns the body (drive celebrations are replaced by it)
+    }
+    this.prevStroke = isStroke ? clip : null;
+    this.relaxWeight += ((this.relaxed && !isStroke ? 1 : 0) - this.relaxWeight) * (1 - Math.exp(-4 * dt));
+    if (!isStroke && this.reaction) {
+      const r = this.reaction;
+      r.t += dt;
+      const a = this.actions.get(r.clip)!;
+      const k = Math.min(1, r.t / Math.max(0.05, r.dur));
+      a.time = THREE.MathUtils.clamp(r.from + (r.to - r.from) * k, 0, a.getClip().duration - 0.001);
+      target.set(r.clip, 1);
+      this.activeStroke = r.clip;
+      if (r.t >= r.dur) this.reaction = null;
+    } else if (clip && this.actions.has(clip)) {
       const a = this.actions.get(clip)!;
       const D = a.getClip().duration;
       let t: number;
@@ -177,8 +233,10 @@ export class MocapLayer {
         t = Math.min(D - 0.01, drive.normT * Math.min(D, drive.duration * 1.6));
       } else {
         const c = this.bundle.contact.get(clip) ?? D * 0.5;
+        const isDive = clip.startsWith('dive');
         const pre = Math.min(c, 0.62);
-        const post = Math.min(D - c, 0.55);
+        // a dive plays all the way down to the floor; strokes only show the follow-through
+        const post = isDive ? D - c - 0.02 : Math.min(D - c, 0.55);
         const it = Math.max(0.05, drive.impactT);
         t =
           drive.normT <= it
@@ -196,7 +254,9 @@ export class MocapLayer {
       const speed = Math.hypot(vx, fwd);
       const move = THREE.MathUtils.smoothstep(speed, 0.25, 1.3);
       const rest = this.has('ready') ? 'ready' : 'idle';
-      target.set(rest, 1 - move);
+      const calm = this.has('shift') ? 'shift' : 'idle';
+      target.set(rest, (1 - move) * (1 - this.relaxWeight));
+      if (this.has(calm)) target.set(calm, (target.get(calm) ?? 0) + (1 - move) * this.relaxWeight);
       if (speed > 0.01 && move > 0) {
         const dirs: Array<[string, number]> = [
           ['side_r', Math.max(0, vx) / speed],

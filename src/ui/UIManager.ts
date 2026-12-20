@@ -697,6 +697,10 @@ export class UIManager {
               <input id="setting-bgm-vol" class="vol-slider" type="range" min="0" max="100" value="${Math.round((this.engine.careerData.settings.bgmVolume ?? 0.35) * 100)}" />
             </div>
             <div class="setting-row">
+              <span>🥁 選單音樂</span>
+              <button id="setting-menu-music-btn" class="mini-btn">${(this.engine.careerData.settings.menuMusicEnabled ?? true) ? '開啟' : '關閉'}</button>
+            </div>
+            <div class="setting-row">
               <span>🎼 合成背景音樂（無音檔時）</span>
               <button id="setting-synth-bgm-btn" class="mini-btn">${this.engine.careerData.settings.synthBgmEnabled ? '開啟' : '關閉'}</button>
             </div>
@@ -2360,6 +2364,15 @@ export class UIManager {
       this.settingBgmValEl.textContent = `${this.settingBgmVolEl.value}%`;
     });
 
+    document.getElementById('setting-menu-music-btn')?.addEventListener('click', () => {
+      const next = !(this.engine.careerData.settings.menuMusicEnabled ?? true);
+      this.engine.sound.unlock();
+      this.engine.sound.setMenuMusicEnabled(next);
+      this.engine.careerData.settings.menuMusicEnabled = next;
+      this.engine.saveManager.save(this.engine.careerData);
+      this.syncSettingsUI();
+    });
+
     this.settingSynthBgmBtnEl.addEventListener('click', () => {
       const next = !(this.engine.careerData.settings.synthBgmEnabled ?? false);
       this.engine.sound.unlock();
@@ -2569,6 +2582,12 @@ export class UIManager {
     this.settingUmpireValEl.textContent = `${uv}%`;
     this.settingShoutValEl.textContent = `${shv}%`;
     this.settingBgmValEl.textContent = `${bv}%`;
+    const menuBtn = document.getElementById('setting-menu-music-btn');
+    if (menuBtn) {
+      const menuOn = this.engine.careerData.settings.menuMusicEnabled ?? true;
+      menuBtn.textContent = menuOn ? '開啟' : '關閉';
+      menuBtn.classList.toggle('off', !menuOn);
+    }
     const synthOn = Boolean(this.engine.careerData.settings.synthBgmEnabled);
     this.settingSynthBgmBtnEl.textContent = synthOn ? '開啟' : '關閉';
     this.settingSynthBgmBtnEl.classList.toggle('off', !synthOn);

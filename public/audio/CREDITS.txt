@@ -10,3 +10,5 @@ SHUTTLE LAB 音效來源
 - Commentary voice: generated with Kokoro-82M (Apache-2.0), voice bm_george, processed by Shuttle Lab.
 
 - Hall murmur loop (crowd_ambience.mp3): "Sports Hall Ambience, Walla" by Kinoton — https://freesound.org/s/506454/ — CC0 1.0, trimmed to a seamless 12 s loop and filtered by Shuttle Lab.
+
+- Menu music (menu_music.mp3): original arena drum loop synthesised by Shuttle Lab (tools/make_menu_music.py), 128 BPM, 30 s seamless loop. No samples or third-party material.

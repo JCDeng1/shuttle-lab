@@ -48,6 +48,7 @@ export interface SaveSettings {
   shoutVolume?: number;
   bgmVolume?: number;
   synthBgmEnabled?: boolean;
+  menuMusicEnabled?: boolean;
   commentaryEnabled?: boolean;
   commentaryVolume?: number;
   commentarySubtitles?: boolean;

@@ -827,8 +827,12 @@ export class SoundEngine {
   }
 
   private mapShotSlots(shotType: ShotType): string[] {
-    if (shotType === 'SMASH' || shotType === 'STICK_SMASH' || shotType === 'NET_KILL' || shotType === 'JUMP_SMASH') {
+    if (shotType === 'SMASH' || shotType === 'STICK_SMASH' || shotType === 'JUMP_SMASH') {
       return ['hit_smash', 'smash'];
+    }
+    // a net kill is a short sharp tap, not a full smash: the tight drive recording, a bit hotter
+    if (shotType === 'NET_KILL') {
+      return ['hit_drive', 'drive', 'hit_smash', 'smash'];
     }
     if (
       shotType === 'NET_SHOT' ||
@@ -1027,7 +1031,7 @@ export class SoundEngine {
       const recVol = 0.92 + Math.random() * 0.16; // +/- 8%
       // The recordings span ~20 dB (smash -1 dBFS .. drop -22 dBFS). Lift the soft touches a little so
       // drops and net shots stay audible over the hall, keeping them clearly the quietest.
-      const softLift = isNet ? 2.3 : isDrop ? 2.6 : 1.0;
+      const softLift = isNet ? 2.3 : isDrop ? 2.6 : shotType === 'NET_KILL' ? 1.35 : 1.0;
       // how hard the shot was struck moves the level about +/- 2.5 dB (a soft clear vs a full one)
       const powerTrim = 0.74 + 0.26 * Math.min(1.18, Math.max(0.55, power)) / 0.9;
       const netSoftTrim = softLift * powerTrim;

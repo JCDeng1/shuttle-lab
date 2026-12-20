@@ -169,6 +169,8 @@ export class ArenaScene {
   private caddyAccentMat!: THREE.MeshStandardMaterial;
   private sbCanvas!: HTMLCanvasElement;
   private sbTexture!: THREE.CanvasTexture;
+  private readonly ledBoardMats: THREE.MeshStandardMaterial[] = [];
+  private ledScroll = 0;
 
   // Stands + realistic instanced crowd
   private crowd: StadiumCrowd | null = null;
@@ -254,6 +256,47 @@ export class ArenaScene {
         /* keep the procedural room environment */
       },
     );
+  }
+
+  /** LED perimeter board artwork: fictional sponsors on a scrolling strip (texture offset animates). */
+  private createLedBoardTexture(lengthM: number, seed: number): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    const pxPerM = 96;
+    canvas.width = Math.min(4096, Math.round(lengthM * pxPerM));
+    canvas.height = 80;
+    const ctx = canvas.getContext('2d')!;
+    const ads: Array<[string, string, string]> = [
+      ['KESTRELLA', '#0b1d4d', '#f8fafc'],
+      ['AEROVA', '#b91c1c', '#ffffff'],
+      ['NIMBRAE TEA', '#f8fafc', '#0f766e'],
+      ['SHUTTLE LAB OPEN', '#06281f', '#34d399'],
+      ['VOLTSHIP', '#111827', '#facc15'],
+      ['HALCYON BAY AIR', '#0c4a6e', '#e0f2fe'],
+    ];
+    const segW = canvas.width / Math.max(2, Math.round(lengthM / 3.8));
+    let x = 0;
+    let i = seed;
+    while (x < canvas.width) {
+      const [label, bg, fg] = ads[i % ads.length];
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, 0, segW + 1, canvas.height);
+      ctx.fillStyle = fg;
+      ctx.font = `900 ${Math.round(canvas.height * 0.5)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, x + segW / 2, canvas.height / 2 + 2, segW * 0.86);
+      x += segW;
+      i++;
+    }
+    // LED pixel grid
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    for (let gy = 0; gy < canvas.height; gy += 3) ctx.fillRect(0, gy, canvas.width, 1);
+    for (let gx = 0; gx < canvas.width; gx += 3) ctx.fillRect(gx, 0, 1, canvas.height);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.anisotropy = 8;
+    return tex;
   }
 
   private loadArenaTexture(file: string, srgb: boolean, repeatX = 1, repeatY = 1): THREE.Texture {
@@ -626,27 +669,39 @@ export class ArenaScene {
   }
 
   private buildStadiumSurroundings(): void {
-    // Court-side sponsor A-boards around outer perimeter
-    const boardMat = new THREE.MeshStandardMaterial({ color: 0x102036, roughness: 0.6 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x064e3b, emissiveIntensity: 0.35 });
-
+    // Court-side LED advertising boards (fictional brands only) around the outer perimeter
+    const boardBackMat = new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.7 });
     const sideConfigs: Array<[number, number, number, number, number]> = [
-      [0, 0.38, -9.2, 11.4, 0],
-      [0, 0.38, 9.2, 11.4, Math.PI],
-      [-5.6, 0.38, 0, 17.6, Math.PI / 2],
-      [5.6, 0.38, 0, 17.6, -Math.PI / 2],
+      [0, 0.42, -9.2, 11.4, 0],
+      [0, 0.42, 9.2, 11.4, Math.PI],
+      [-5.6, 0.42, 0, 17.6, Math.PI / 2],
+      [5.6, 0.42, 0, 17.6, -Math.PI / 2],
     ];
-    for (const [x, y, z, len, rotY] of sideConfigs) {
-      const board = new THREE.Mesh(new THREE.BoxGeometry(len, 0.76, 0.14), boardMat);
+    sideConfigs.forEach(([x, y, z, len, rotY], idx) => {
+      const tex = this.createLedBoardTexture(len, idx);
+      const face = new THREE.MeshStandardMaterial({
+        map: tex,
+        emissive: 0xffffff,
+        emissiveMap: tex,
+        emissiveIntensity: 0.85,
+        roughness: 0.35,
+      });
+      this.ledBoardMats.push(face);
+      // [+x, -x, +y, -y, +z (court-facing LED face), -z]
+      const board = new THREE.Mesh(new THREE.BoxGeometry(len, 0.84, 0.16), [
+        boardBackMat,
+        boardBackMat,
+        boardBackMat,
+        boardBackMat,
+        face,
+        boardBackMat,
+      ]);
       board.position.set(x, y, z);
       board.rotation.y = rotY;
+      board.rotateX(-0.12); // LED boards lean back slightly
+      board.castShadow = true;
       this.scene.add(board);
-
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(len, 0.06, 0.16), trimMat);
-      stripe.position.set(x, 0.72, z);
-      stripe.rotation.y = rotY;
-      this.scene.add(stripe);
-    }
+    });
 
     const normalizeGeo = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
       if (g.attributes.tangent) g.deleteAttribute('tangent');
@@ -814,21 +869,91 @@ export class ArenaScene {
     this.caddyGroup.add(cDarkMesh, cAccentMesh, cTubeMesh, cBottleMesh, cTowelMesh);
     this.scene.add(this.caddyGroup);
 
-    // Overhead stadium truss & glowing LED light bars
-    const trussMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 });
-    const ledMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-    for (const zOff of [-4.5, 0, 4.5]) {
-      const rig = new THREE.Mesh(new THREE.BoxGeometry(10, 0.25, 0.35), trussMat);
-      rig.position.set(0, 11.5, zOff);
-      this.scene.add(rig);
-
-      for (const xOff of [-3.2, 0, 3.2]) {
-        const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.5), ledMat);
-        panel.rotation.x = Math.PI / 2;
-        panel.position.set(xOff, 11.35, zOff);
-        this.scene.add(panel);
+    // Roof: dark ceiling deck, lattice steel trusses and high-bay sports lights
+    const ceiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(34, 38),
+      new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.95 })
+    );
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.y = 13.2;
+    this.scene.add(ceiling);
+    const trussParts: THREE.BufferGeometry[] = [];
+    const lampHousings: THREE.BufferGeometry[] = [];
+    const lampFaces: THREE.BufferGeometry[] = [];
+    const trussY = 11.9;
+    for (const tz of [-9, -4.5, 0, 4.5, 9]) {
+      // square lattice girder: 4 chords + zig-zag webbing, spanning the hall along X
+      const half = 14;
+      const h = 0.7;
+      const w = 0.5;
+      for (const [cy, cz] of [[0, -w / 2], [0, w / 2], [h, -w / 2], [h, w / 2]] as Array<[number, number]>) {
+        pushStrut(trussParts, -half, trussY + cy, tz + cz, half, trussY + cy, tz + cz, 0.035, 0.035, 6);
+      }
+      for (let x = -half; x < half - 0.01; x += 0.8) {
+        pushStrut(trussParts, x, trussY, tz - w / 2, x + 0.4, trussY + h, tz - w / 2, 0.014, 0.014, 4);
+        pushStrut(trussParts, x + 0.4, trussY + h, tz - w / 2, x + 0.8, trussY, tz - w / 2, 0.014, 0.014, 4);
+        pushStrut(trussParts, x, trussY, tz + w / 2, x + 0.4, trussY + h, tz + w / 2, 0.014, 0.014, 4);
+        pushStrut(trussParts, x + 0.4, trussY + h, tz + w / 2, x + 0.8, trussY, tz + w / 2, 0.014, 0.014, 4);
+      }
+      // high-bay lamps hanging under the girder
+      for (const lx of [-9.6, -6.4, -3.2, 0, 3.2, 6.4, 9.6]) {
+        pushStrut(trussParts, lx, trussY, tz, lx, trussY - 0.45, tz, 0.01, 0.01, 4);
+        pushGeom(lampHousings, new THREE.CylinderGeometry(0.16, 0.32, 0.34, 14, 1, true), lx, trussY - 0.62, tz);
+        const face = new THREE.CircleGeometry(0.3, 18);
+        face.rotateX(Math.PI / 2);
+        pushGeom(lampFaces, face, lx, trussY - 0.79, tz);
       }
     }
+    const trussMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.75, roughness: 0.35 });
+    const housingMat = new THREE.MeshStandardMaterial({ color: 0x374151, metalness: 0.6, roughness: 0.4, side: THREE.DoubleSide });
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
+    this.scene.add(new THREE.Mesh(mergeGeometries(trussParts, false), trussMat));
+    this.scene.add(new THREE.Mesh(mergeGeometries(lampHousings, false), housingMat));
+    this.scene.add(new THREE.Mesh(mergeGeometries(lampFaces, false), lampMat));
+
+    // Scorers' table behind the umpire side, broadcast cameras in the corners
+    const tableParts: THREE.BufferGeometry[] = [];
+    const skirtParts: THREE.BufferGeometry[] = [];
+    pushGeom(tableParts, new THREE.BoxGeometry(0.75, 0.04, 2.6), -6.45, 0.76, 0);
+    pushGeom(skirtParts, new THREE.BoxGeometry(0.02, 0.72, 2.6), -6.08, 0.38, 0);
+    for (const tzz of [-1.25, 1.25]) pushGeom(tableParts, new THREE.BoxGeometry(0.7, 0.72, 0.04), -6.45, 0.38, tzz);
+    // two laptops / score tablets
+    for (const tzz of [-0.55, 0.55]) {
+      pushGeom(tableParts, new THREE.BoxGeometry(0.26, 0.015, 0.34), -6.5, 0.79, tzz);
+      pushGeom(tableParts, new THREE.BoxGeometry(0.015, 0.22, 0.34), -6.62, 0.9, tzz, 0, 0, 0.25);
+    }
+    const tableMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.55 });
+    const skirtTex = this.createLedBoardTexture(2.6, 3);
+    const skirtMat = new THREE.MeshStandardMaterial({ map: skirtTex, roughness: 0.85 });
+    const skirt = new THREE.Mesh(mergeGeometries(skirtParts, false), skirtMat);
+    const table = new THREE.Mesh(mergeGeometries(tableParts, false), tableMat);
+    table.castShadow = true;
+    this.scene.add(table, skirt);
+
+    const camBody: THREE.BufferGeometry[] = [];
+    const camDark: THREE.BufferGeometry[] = [];
+    for (const [cxp, czp, face] of [
+      [-6.4, -9.9, Math.atan2(6.4, 9.9)],
+      [6.4, -9.9, Math.atan2(-6.4, 9.9)],
+      [6.6, 6.0, Math.atan2(-6.6, -6.0)],
+    ] as Array<[number, number, number]>) {
+      for (let k = 0; k < 3; k++) {
+        const a = (k / 3) * Math.PI * 2;
+        pushStrut(camDark, cxp + Math.cos(a) * 0.38, 0.0, czp + Math.sin(a) * 0.38, cxp, 1.25, czp, 0.016, 0.012, 5);
+      }
+      const head = new THREE.BoxGeometry(0.26, 0.28, 0.55);
+      head.rotateY(face);
+      pushGeom(camBody, head, cxp, 1.45, czp);
+      const lens = new THREE.CylinderGeometry(0.075, 0.09, 0.4, 14);
+      lens.rotateX(Math.PI / 2);
+      lens.rotateY(face);
+      pushGeom(camDark, lens, cxp + Math.sin(face) * 0.42, 1.47, czp + Math.cos(face) * 0.42);
+      const vf = new THREE.BoxGeometry(0.16, 0.12, 0.12);
+      vf.rotateY(face);
+      pushGeom(camDark, vf, cxp - Math.sin(face) * 0.22, 1.62, czp - Math.cos(face) * 0.22);
+    }
+    this.scene.add(new THREE.Mesh(mergeGeometries(camBody, false), new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.45 })));
+    this.scene.add(new THREE.Mesh(mergeGeometries(camDark, false), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4, metalness: 0.3 })));
 
     // Subdued indoor gymnasium perimeter walls & dimmed clerestory bands so high shuttles pop
     const wallLowerMat = new THREE.MeshStandardMaterial({ color: 0x162233, roughness: 0.84 });
@@ -877,6 +1002,23 @@ export class ArenaScene {
     // Tiered stands with molded seats and a realistic instanced crowd (see StadiumCrowd)
     this.crowd = new StadiumCrowd();
     this.scene.add(this.crowd.group);
+    const lineJudge = (x: number, z: number, rotY: number, gender: 'm' | 'f') => ({ x, y: 0.46, z, rotY, gender, chair: true });
+    this.crowd.setOfficials([
+      // umpire on the high chair (moves with the chair when ends change)
+      { x: -0.02, y: 1.615, z: 0, rotY: Math.PI / 2, gender: 'm', parent: this.umpireGroup },
+      // service judge on a low chair at the opposite net post
+      { x: 3.62, y: 0.46, z: -0.35, rotY: -Math.PI / 2, gender: 'f', chair: true },
+      // line judges behind the baselines (singles sidelines) and on the far sideline
+      lineJudge(-2.59, -8.55, 0, 'm'),
+      lineJudge(2.59, -8.55, 0, 'f'),
+      lineJudge(-2.59, 8.55, Math.PI, 'f'),
+      lineJudge(2.59, 8.55, Math.PI, 'm'),
+      lineJudge(4.95, -3.35, -Math.PI / 2, 'm'),
+      lineJudge(4.95, 3.35, -Math.PI / 2, 'f'),
+      // scorers at the table
+      { x: -6.85, y: 0.46, z: -0.55, rotY: Math.PI / 2, gender: 'f', chair: true },
+      { x: -6.85, y: 0.46, z: 0.55, rotY: Math.PI / 2, gender: 'm', chair: true },
+    ]);
     this.totalSpectatorCount = this.crowd.totalSpectators;
     this.activeSpectatorCount = this.totalSpectatorCount;
     if (typeof document !== 'undefined') {
@@ -1267,6 +1409,10 @@ export class ArenaScene {
       if (this.lightsUpElapsed >= this.lightsUpDuration) this.lightsUpElapsed = null;
       this.applyLightsUpFactor();
     }
+    // LED boards slowly scroll their sponsor strip
+    this.ledScroll = (this.ledScroll + dt * 0.012) % 1;
+    for (const m of this.ledBoardMats) if (m.map) m.map.offset.x = this.ledScroll;
+
     if (this.crowd && this.activeSpectatorCount > 0) {
       this.spectatorTime += dt;
       // Ease rally tension toward its target so the lean-in builds and releases smoothly

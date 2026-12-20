@@ -62,6 +62,19 @@ const SKINS = [0xf1c7a5, 0xe0ac87, 0xd49a6a, 0xc68642, 0x8d5524, 0xf3d1b5, 0xe8b
 const HAIRS = [0x111111, 0x1c1410, 0x2b1d14, 0x3b2a1e, 0x4a3426, 0x6b4f3a, 0x9a8a78, 0xbfa77a];
 const SEAT_COLORS = [0x1d4ed8, 0x1e40af, 0x0e7490];
 
+export interface OfficialSpec {
+  x: number;
+  /** seat surface height */
+  y: number;
+  z: number;
+  rotY: number;
+  gender: 'm' | 'f';
+  /** parent object (e.g. the umpire chair group, which moves on end changes); defaults to the crowd group */
+  parent?: THREE.Object3D;
+  /** add a plain chair under the official */
+  chair?: boolean;
+}
+
 export class StadiumCrowd {
   public readonly group = new THREE.Group();
   private readonly slots: Slot[] = [];
@@ -73,6 +86,10 @@ export class StadiumCrowd {
   private readonly zero = new THREE.Matrix4().makeScale(0, 0, 0);
   private readonly tmpV = new THREE.Vector3();
   private loaded = false;
+  private geos: Map<string, THREE.BufferGeometry> | null = null;
+  private seatGeo: THREE.BufferGeometry | null = null;
+  private officialSpecs: OfficialSpec[] = [];
+  private readonly officialObjects: THREE.Object3D[] = [];
 
   constructor() {
     this.group.name = 'stadium-crowd';
@@ -197,6 +214,7 @@ export class StadiumCrowd {
     stem.translate(0, -(SEAT_HEIGHT - 0.04) / 2 - 0.04, -0.05);
     seatParts.push(stem.toNonIndexed());
     const seatGeo = mergeGeometries(seatParts, false);
+    this.seatGeo = seatGeo;
     const seatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.0 });
     const seats = new THREE.InstancedMesh(seatGeo, seatMat, seatSpots.length);
     const c = new THREE.Color();
@@ -295,9 +313,66 @@ export class StadiumCrowd {
         };
       }
       this.genders = result;
+      this.geos = geos;
       this.loaded = true;
+      this.buildOfficials();
       this.setActiveCount(this.activeTotal);
       this.update(0, 0, null, true);
+    });
+  }
+
+  /** Umpire, service judge and line judges: seated bodies in officials' blazers. */
+  public setOfficials(specs: OfficialSpec[]): void {
+    this.officialSpecs = specs;
+    this.buildOfficials();
+  }
+
+  private buildOfficials(): void {
+    if (!this.geos || !this.seatGeo) return;
+    for (const o of this.officialObjects) o.removeFromParent();
+    this.officialObjects.length = 0;
+    const blazer = new THREE.Color(0x1f2a44);
+    const trousers = new THREE.Color(0x2d3748);
+    const chairMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.6 });
+    this.officialSpecs.forEach((sp, k) => {
+      const parent = sp.parent ?? this.group;
+      const skin = new THREE.Color(SKINS[(k * 3 + 1) % SKINS.length]);
+      const hair = new THREE.Color(HAIRS[k % 3]);
+      const attrs = (geo: THREE.BufferGeometry) => {
+        geo.setAttribute('aShirt', new THREE.InstancedBufferAttribute(new Float32Array(blazer.toArray()), 3));
+        geo.setAttribute('aPants', new THREE.InstancedBufferAttribute(new Float32Array(trousers.toArray()), 3));
+        geo.setAttribute('aSkin', new THREE.InstancedBufferAttribute(new Float32Array(skin.toArray()), 3));
+        geo.setAttribute('aHair', new THREE.InstancedBufferAttribute(new Float32Array(hair.toArray()), 3));
+        return geo;
+      };
+      const body = new THREE.InstancedMesh(attrs(this.geos!.get(`sit_body_${sp.gender}`)!.clone()), crowdMaterial(false), 1);
+      const head = new THREE.InstancedMesh(attrs(this.geos!.get(`sit_head_${sp.gender}`)!.clone()), crowdMaterial(true), 1);
+      const d = this.dummy;
+      d.position.set(sp.x, sp.y, sp.z);
+      d.rotation.set(0.04, sp.rotY, 0);
+      d.scale.setScalar(1);
+      d.updateMatrix();
+      body.setMatrixAt(0, d.matrix);
+      // neck offset comes from the same pose the crowd uses
+      const neck = this.genders![sp.gender].neckSit.clone().applyMatrix4(d.matrix);
+      d.position.copy(neck);
+      d.rotation.set(0.1, sp.rotY, 0);
+      d.updateMatrix();
+      head.setMatrixAt(0, d.matrix);
+      for (const m of [body, head]) {
+        m.castShadow = true;
+        m.frustumCulled = false;
+        parent.add(m);
+        this.officialObjects.push(m);
+      }
+      if (sp.chair) {
+        const chair = new THREE.Mesh(this.seatGeo!, chairMat);
+        chair.position.set(sp.x, sp.y, sp.z);
+        chair.rotation.y = sp.rotY;
+        chair.castShadow = true;
+        parent.add(chair);
+        this.officialObjects.push(chair);
+      }
     });
   }
 

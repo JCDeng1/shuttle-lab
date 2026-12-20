@@ -1166,6 +1166,42 @@ export class SoundEngine {
     src.stop(now + 0.26);
   }
 
+  /** Feet landing after a jump: a short low thud through the court floor (plus a little shoe scuff). */
+  public playLandingThud(intensity: number, worldX = 0, isOpponent = false): void {
+    if (this.muted || !this.ctx || !this.footstepsBus || this.ctx.state === 'suspended') return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(95, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.12);
+    const g = this.ctx.createGain();
+    const peak = 0.32 * Math.max(0.2, Math.min(1, intensity)) * (isOpponent ? 0.5 : 1);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(peak, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    osc.connect(g);
+    const routed = this.connectRouted(g, this.footstepsBus, worldX, isOpponent);
+    this.trackNodes(osc, [g, ...routed]);
+    osc.start(now);
+    osc.stop(now + 0.18);
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 900;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(peak * 0.35, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+      n.connect(lp);
+      lp.connect(ng);
+      const r2 = this.connectRouted(ng, this.footstepsBus, worldX, isOpponent);
+      this.trackNodes(n, [lp, ng, ...r2]);
+      n.start(now);
+      n.stop(now + 0.08);
+    }
+  }
+
   public playFloorHit(worldX = 0, speed = 4): void {
     if (this.muted || !this.ctx || !this.hitsBus || this.ctx.state === 'suspended') return;
     const now = this.ctx.currentTime;

@@ -435,10 +435,16 @@ export class GameEngine {
       onFootstep: (intensity) => {
         if (this.phase !== 'MENU_DEMO') this.sound.playShoeSqueak(intensity, this.playerPos.x, false);
       },
+      onLanding: (intensity) => {
+        if (this.phase !== 'MENU_DEMO') this.sound.playLandingThud(intensity, this.playerPos.x, false);
+      },
     });
     this.aiAnim = new CharacterAnimator(this.aiRig, {
       onFootstep: (intensity) => {
         if (this.phase !== 'MENU_DEMO') this.sound.playShoeSqueak(intensity, this.aiPos.x, true);
+      },
+      onLanding: (intensity) => {
+        if (this.phase !== 'MENU_DEMO') this.sound.playLandingThud(intensity, this.aiPos.x, true);
       },
     });
     this.partnerAnim = new CharacterAnimator(this.partnerRig);

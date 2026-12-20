@@ -15,6 +15,8 @@ import {
 
 export interface CharacterAnimatorCallbacks {
   onFootstep?: (intensity: number, isLunge: boolean) => void;
+  /** both feet back on the court after a jump (jump smash) */
+  onLanding?: (intensity: number) => void;
 }
 
 export class CharacterAnimator {
@@ -61,6 +63,7 @@ export class CharacterAnimator {
     this.actionDuration = durationOverride ?? ACTION_CLIP_MAP[name].duration;
     this.actionTime = THREE.MathUtils.clamp(startNormTime, 0, 0.95) * this.actionDuration;
     this.lungeStepTriggered = false;
+    this.landingTriggered = false;
 
     if (contactTargetWorld) {
       this.contactTargetWorld = contactTargetWorld.clone();
@@ -104,6 +107,7 @@ export class CharacterAnimator {
     this.actionDuration = ACTION_CLIP_MAP[name].duration * 1.15;
     this.actionTime = 0;
     this.lungeStepTriggered = false;
+    this.landingTriggered = false;
     this.contactAimOffset.set(0, 0, 0);
   }
 
@@ -190,6 +194,7 @@ export class CharacterAnimator {
   }
 
   private squeakCooldown = 0;
+  private landingTriggered = false;
   private readonly prevLocalVel = new THREE.Vector3();
 
   public setShuttleLookTarget(worldPos: THREE.Vector3): void {
@@ -241,6 +246,10 @@ export class CharacterAnimator {
       this.actionTime += dt;
       const normT = this.actionTime / Math.max(0.01, this.actionDuration);
 
+      if (!this.landingTriggered && normT >= 0.8 && (this.activeAction === 'SMASH_JUMP' || this.activeAction === 'JUMP_SMASH')) {
+        this.landingTriggered = true;
+        this.callbacks.onLanding?.(0.85);
+      }
       if (!this.lungeStepTriggered && normT >= 0.42) {
         if (
           this.activeAction === 'NET_LUNGE_FH' ||
@@ -258,6 +267,7 @@ export class CharacterAnimator {
         if (this.showcaseLoop) {
           this.actionTime = 0;
           this.lungeStepTriggered = false;
+    this.landingTriggered = false;
           sampleClip(this.activeAction, 0, this.targetPose);
         } else {
           this.activeAction = null;

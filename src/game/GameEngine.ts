@@ -1510,6 +1510,9 @@ export class GameEngine {
 
   private beginServe(): void {
     this.walkBack = null;
+    if (this.match.playerScore === 0 && this.match.aiScore === 0 && this.match.mode !== 'training' && this.match.mode !== 'tutorial') {
+      this.sound.playUmpireGameStart();
+    }
     this.input.clearAll();
     this.setAthletesRelaxed(false);
     this.commentary.cancel();

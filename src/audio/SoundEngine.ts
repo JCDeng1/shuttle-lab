@@ -233,6 +233,21 @@ export class SoundEngine {
       });
   }
 
+  /** "Love all" before the first serve of a game (recorded umpire voice only). */
+  public playUmpireGameStart(): void {
+    if (this.muted || !this.ctx || !this.umpireBus || this.ctx.state === 'suspended') return;
+    const o = this.umpireOffsets?.['tie0'];
+    if (!this.umpireSprite || !o) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.umpireSprite;
+    const g = this.ctx.createGain();
+    g.gain.value = 0.6;
+    src.connect(g);
+    g.connect(this.umpireBus);
+    this.trackNodes(src, [g]);
+    src.start(this.ctx.currentTime + 0.5, Math.max(0, o[0] - 0.05), o[1] + 0.11);
+  }
+
   /** Words of a BWF-style score call: server's score first; "game point" between the two scores. */
   public static umpireWords(server: number, receiver: number, isGamePoint: boolean, isMatchPoint: boolean, isGameOver: boolean): string[] {
     if (isGameOver) return ['game'];

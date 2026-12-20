@@ -308,9 +308,11 @@ export class MocapLayer {
       } else {
         const c = this.bundle.contact.get(clip) ?? D * 0.5;
         const isDive = clip.startsWith('dive');
-        const pre = Math.min(c, 0.62);
+        // a low serve is a short push: only a small slice of the clip around contact
+        const compact = drive.action === 'SERVE_LOW';
+        const pre = Math.min(c, compact ? 0.24 : 0.62);
         // a dive plays all the way down to the floor; strokes only show the follow-through
-        const post = isDive ? D - c - 0.02 : Math.min(D - c, 0.55);
+        const post = isDive ? D - c - 0.02 : Math.min(D - c, compact ? 0.2 : 0.55);
         const it = Math.max(0.05, drive.impactT);
         t =
           drive.normT <= it

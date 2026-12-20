@@ -42,9 +42,14 @@ import {
   sanitizeAdaptiveDifficulty,
 } from '../src/game/AdaptiveDifficulty';
 import {
+  BODY_TYPES,
   CAREER_TIERS,
   DEFAULT_APPEARANCE,
+  HAIR_COLORS,
+  HAIR_STYLE_NAMES,
+  SKIN_TONES,
   allocateCareerStat,
+  appearanceForName,
   applyExperienceGain,
   createDefaultCareerProgress,
 } from '../src/game/CareerSystem';
@@ -66,8 +71,10 @@ import {
   CURRENT_SAVE_VERSION,
   SaveManager,
   computeMatchRewards,
+  createDefaultSave,
   exportSaveJson,
   importSaveJson,
+  migrateSaveData,
 } from '../src/storage/SaveManager';
 import { InterceptPlanner } from '../src/game/InterceptPlanner';
 import {
@@ -104,7 +111,9 @@ import {
 } from '../src/game/TrainingSystem';
 import { AutoQualityGovernor, QUALITY_PRESETS } from '../src/scene/QualityManager';
 import { ShotIntent } from '../src/game/InputController';
-import { ARENA_THEMES, ArenaThemeId } from '../src/scene/ArenaScene';
+import { ARENA_LIGHTING_MODES, ARENA_THEMES, ArenaThemeId } from '../src/scene/ArenaScene';
+import { computePointExcitement, rallyTension } from '../src/game/CrowdExcitement';
+import { HAIR_STYLE_IDS } from '../src/character/AthleticMeshBuilder';
 import { CameraPreset, CameraRig } from '../src/scene/CameraRig';
 import { AUDIO_ASSET_SPEC, SoundEngine } from '../src/audio/SoundEngine';
 import {
@@ -3810,5 +3819,142 @@ console.log('\n[Test 52] Player Scouting, Weak-Side Targeting, Fatigue, Clutch &
   console.log(
     `  - Zone bias=(${biased.x.toFixed(2)}, ${biased.z.toFixed(2)}), weak-left=${(leftRate * 100).toFixed(1)}%, clutch ctrl clears ${ctrlNormal.clears}->${ctrlClutch.clears} / pwr atk ${pwrNormal.attacks}->${pwrClutch.attacks}, maxStreak=${maxStreak}, front=${(frontShare * 100).toFixed(0)}% / back=${(backShare * 100).toFixed(0)}% (PASSED)`
   );
+}
+
+// ---------------------------------------------------------------------------
+// TEST 53: Crowd Excitement Model & Recorded Hall Murmur Slot
+// ---------------------------------------------------------------------------
+console.log('\n[Test 53] Crowd Excitement (rally / smash / dive / match point) & Hall Murmur Slot:');
+{
+  const base = { rallyHits: 3, isSmashWinner: false, hadDivingSave: false, isGamePoint: false, isMatchPoint: false, matchWon: false };
+  const short = computePointExcitement(base);
+  const long = computePointExcitement({ ...base, rallyHits: 18 });
+  const smash = computePointExcitement({ ...base, isSmashWinner: true });
+  const dive = computePointExcitement({ ...base, hadDivingSave: true });
+  const mp = computePointExcitement({ ...base, isGamePoint: true, isMatchPoint: true });
+  const won = computePointExcitement({ ...base, matchWon: true });
+  const maxed = computePointExcitement({ rallyHits: 40, isSmashWinner: true, hadDivingSave: true, isGamePoint: true, isMatchPoint: true, matchWon: true });
+  assert(short > 0 && short < 0.35, `Short rally excitement should be low, got ${short.toFixed(2)}`);
+  assert(long > short + 0.3, `18-shot rally must be much more exciting than a 3-shot point (${short.toFixed(2)} -> ${long.toFixed(2)})`);
+  assert(smash > short && dive > short && mp > short, 'Smash winner, diving save and match point must each raise excitement');
+  assert(won >= 0.95 && maxed <= 1, `Match win must be >= 0.95 and excitement capped at 1 (won=${won}, max=${maxed})`);
+  let prev = -1;
+  for (let h = 0; h <= 20; h++) {
+    const t = rallyTension(h);
+    assert(t >= prev - 1e-9 && t >= 0 && t <= 1, `rallyTension must be monotonic in [0,1] (h=${h}, t=${t})`);
+    prev = t;
+  }
+  assert(rallyTension(4) === 0 && rallyTension(14) === 1, 'Stands stay relaxed up to 4 shots and fully lean in by 14');
+
+  const manifest = JSON.parse(fs.readFileSync(path.resolve('public/audio/manifest.json'), 'utf8')) as { slots: Record<string, string[]> };
+  const amb = manifest.slots.crowd_ambience ?? [];
+  assert(amb.length >= 1, 'manifest.json must register a crowd_ambience loop');
+  for (const f of amb) assert(fs.existsSync(path.resolve('public/audio', f)), `Missing crowd_ambience file ${f}`);
+  let totalBytes = 0;
+  for (const files of Object.values(manifest.slots)) {
+    for (const f of files) totalBytes += fs.statSync(path.resolve('public/audio', f)).size;
+  }
+  assert(totalBytes < 2.5 * 1024 * 1024, `Audio payload ${totalBytes} bytes exceeds 2.5 MB loader cap`);
+  const credits = fs.readFileSync(path.resolve('public/audio/CREDITS.txt'), 'utf8');
+  assert(credits.includes('506454'), 'CREDITS.txt must credit the CC0 hall murmur source');
+  console.log(`  - short=${short.toFixed(2)} long=${long.toFixed(2)} smash=${smash.toFixed(2)} dive=${dive.toFixed(2)} won=${won.toFixed(2)}, audio ${(totalBytes / 1024).toFixed(0)} KB (PASSED)`);
+}
+
+// ---------------------------------------------------------------------------
+// TEST 54: Day / Evening Lighting & Hit-Effects Settings Persistence
+// ---------------------------------------------------------------------------
+console.log('\n[Test 54] Day/Evening Lighting Modes & Hit-Effects Setting Persistence:');
+{
+  const modes = Object.keys(ARENA_LIGHTING_MODES);
+  assert(modes.length === 2 && modes.includes('day') && modes.includes('evening'), 'Expected exactly day & evening lighting modes');
+  const fresh = createDefaultSave();
+  assert(fresh.settings.lightingMode === 'evening' && fresh.settings.hitEffects === true, 'Fresh save must default to evening lighting with hit effects on');
+  const legacy = JSON.parse(JSON.stringify(fresh));
+  delete legacy.settings.lightingMode;
+  delete legacy.settings.hitEffects;
+  const migratedLegacy = migrateSaveData(legacy)!;
+  assert(migratedLegacy.settings.lightingMode === 'evening' && migratedLegacy.settings.hitEffects === true, 'Legacy saves must gain evening lighting + hit effects on');
+  const custom = JSON.parse(JSON.stringify(fresh));
+  custom.settings.lightingMode = 'day';
+  custom.settings.hitEffects = false;
+  const migratedCustom = migrateSaveData(custom)!;
+  assert(migratedCustom.settings.lightingMode === 'day' && migratedCustom.settings.hitEffects === false, 'Chosen lighting / hit-effects must persist');
+  const junk = JSON.parse(JSON.stringify(fresh));
+  junk.settings.lightingMode = 'disco';
+  assert(migrateSaveData(junk)!.settings.lightingMode === 'evening', 'Unknown lighting mode must fall back to evening');
+  console.log('  - 2 lighting modes, defaults, legacy migration & persistence verified (PASSED)');
+}
+
+// ---------------------------------------------------------------------------
+// TEST 55: Appearance Variety (body type girth, 6 hair styles, skin/hair) Keeps Skeleton
+// ---------------------------------------------------------------------------
+console.log('\n[Test 55] Appearance Variety: Body Types, 6 Hair Styles, Name-Based Rivals, Skeleton Unchanged:');
+{
+  assert(Object.keys(BODY_TYPES).length === 3, 'Expected 3 body types');
+  assert(Object.keys(HAIR_STYLE_NAMES).length === 6 && HAIR_STYLE_IDS.length === 6, 'Expected 6 hair styles');
+  assert(SKIN_TONES.length >= 5 && HAIR_COLORS.length >= 5, 'Expected >= 5 skin tones and hair colours');
+
+  const kit = { jerseyHex: '#dc2626', racketHex: '#111827', shoeHex: '#ef4444', headbandHex: '#facc15' };
+  const a1 = appearanceForName('陳宇翔', kit);
+  const a2 = appearanceForName('陳宇翔', kit);
+  assert(JSON.stringify(a1) === JSON.stringify(a2), 'Rival look must be stable for the same name');
+  assert(a1.jerseyHex === kit.jerseyHex && a1.headbandHex === kit.headbandHex, 'Rival look must keep the AI kit colours');
+  const names = Array.from({ length: 24 }, (_, i) => `Rival ${i} ${String.fromCharCode(65 + i)}`);
+  const hairSeen = new Set(names.map((n) => appearanceForName(n, kit).hairStyle));
+  const bodySeen = new Set(names.map((n) => appearanceForName(n, kit).bodyType));
+  assert(hairSeen.size >= 4 && bodySeen.size >= 2, `Rivals should vary (hair styles ${hairSeen.size}, body types ${bodySeen.size})`);
+
+  const rig = new HumanRig(PLAYER_THEME);
+  rig.root.updateMatrixWorld(true);
+  const boneSnapshot = () =>
+    rig.skeleton.bones.map((b) => b.getWorldPosition(new THREE.Vector3()).toArray().map((v) => v.toFixed(5)).join(','));
+  const bonesBefore = boneSnapshot();
+  const torsoWidth = () => {
+    const torso = rig.root.children.find((c) => (c as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh;
+    torso.geometry.computeBoundingBox();
+    return torso.geometry.boundingBox!.max.x - torso.geometry.boundingBox!.min.x;
+  };
+  const wStd = torsoWidth();
+  rig.setFirstPersonMode(true);
+  rig.applyAppearance({ ...DEFAULT_APPEARANCE, bodyType: 'sturdy', hairStyle: 'curly_top', hairHex: HAIR_COLORS[2], skinHex: SKIN_TONES[4] });
+  const wSturdy = torsoWidth();
+  rig.applyAppearance({ ...DEFAULT_APPEARANCE, bodyType: 'lean', hairStyle: 'short_bob' });
+  const wLean = torsoWidth();
+  rig.root.updateMatrixWorld(true);
+  assert(wSturdy > wStd * 1.05 && wLean < wStd * 0.96, `Torso girth must follow body type (lean ${wLean.toFixed(3)} < std ${wStd.toFixed(3)} < sturdy ${wSturdy.toFixed(3)})`);
+  assert(JSON.stringify(boneSnapshot()) === JSON.stringify(bonesBefore), 'Body type / hair changes must not move any bone (reach & physics unchanged)');
+  assert(rig.getBodyType() === 'lean' && rig.getHairStyle() === 'short_bob', 'Rig must report the applied body type & hair style');
+  const skinned = rig.root.children.filter((c) => (c as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh[];
+  assert(skinned.length === 5, `Rebuilds must leave exactly 5 body SkinnedMeshes, found ${skinned.length}`);
+  const hiddenBody = skinned.filter((m) => !m.visible).length;
+  assert(hiddenBody === 3, `First person must keep torso + legs hidden after rebuilds (hidden=${hiddenBody})`);
+  rig.setFirstPersonMode(false);
+  assert(skinned.every((m) => m.visible), 'Leaving first person must show every rebuilt body mesh');
+
+  const save = createDefaultSave();
+  save.appearance = { ...DEFAULT_APPEARANCE, bodyType: 'sturdy', hairStyle: 'side_part', hairHex: '#6b4426', skinHex: '#b9805a' };
+  const kept = migrateSaveData(JSON.parse(JSON.stringify(save)))!.appearance!;
+  assert(kept.bodyType === 'sturdy' && kept.hairStyle === 'side_part' && kept.hairHex === '#6b4426' && kept.skinHex === '#b9805a', 'Valid look fields must survive save migration');
+  const bad = createDefaultSave() as unknown as { appearance: Record<string, unknown> };
+  bad.appearance = { ...DEFAULT_APPEARANCE, bodyType: 'giant', hairStyle: 'mohawk', hairHex: 'red', skinHex: 42 };
+  const cleaned = migrateSaveData(JSON.parse(JSON.stringify(bad)))!.appearance!;
+  assert(!cleaned.bodyType && !cleaned.hairStyle && !cleaned.hairHex && !cleaned.skinHex, 'Invalid look fields must be dropped on migration');
+  console.log(`  - girth lean/std/sturdy = ${wLean.toFixed(3)}/${wStd.toFixed(3)}/${wSturdy.toFixed(3)} m, bones unchanged, ${hairSeen.size} hair styles across 24 rivals (PASSED)`);
+}
+
+// ---------------------------------------------------------------------------
+// TEST 56: Hit-Effects Switch Suppresses Racket Trail
+// ---------------------------------------------------------------------------
+console.log('\n[Test 56] Hit-Effects Switch Suppresses Racket Swing Trail:');
+{
+  const rig = new HumanRig(PLAYER_THEME);
+  rig.updateTrail(1 / 60, 1.0);
+  rig.updateTrail(1 / 60, 1.0);
+  const shownWhenOn = rig.trailMesh.visible;
+  rig.trailEnabled = false;
+  for (let i = 0; i < 10; i++) rig.updateTrail(1 / 60, 1.0);
+  assert(shownWhenOn, 'Racket trail should appear on a fast swing when effects are on');
+  assert(!rig.trailMesh.visible, 'Racket trail must stay hidden when hit effects are off');
+  console.log('  - Trail visible with effects on, suppressed when off (PASSED)');
 }
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

@@ -6,3 +6,6 @@ Shuttle Lab — realistic athlete model credits
   Assembled with MPFB2 (https://github.com/makehumancommunity/mpfb2), assets CC0.
 - Jersey graphics, numbers and the "SL" crest are drawn by Shuttle Lab at runtime (the original
   MakeHuman shirt print is not used). All players and teams are fictional.
+
+- mocap.glb: motion-capture clips from Mixamo (Adobe), used under the Mixamo terms for use in games;
+  retargeted at runtime onto the MakeHuman body. Raw Mixamo files are not redistributed.

@@ -2844,17 +2844,22 @@ export class UIManager {
     }
     this.labToolbarEl.classList.toggle('hidden', !playing || this.engine.match.mode !== 'training');
     if (!playing) {
+      this.root.classList.remove('doubles-active');
       this.lineCallCardEl.classList.add('hidden');
       this.quickCallBadgeEl.classList.add('hidden');
       this.challengeBtnEl.classList.add('hidden');
       this.doublesHudBarEl.classList.add('hidden');
-    } else if (this.engine.match.discipline !== 'doubles' || this.engine.match.mode === 'tutorial' || this.engine.match.mode === 'training') {
-      this.doublesHudBarEl.classList.add('hidden');
+    } else {
+      this.root.classList.toggle('doubles-active', this.engine.match.discipline === 'doubles');
+      if (this.engine.match.discipline !== 'doubles' || this.engine.match.mode === 'tutorial' || this.engine.match.mode === 'training') {
+        this.doublesHudBarEl.classList.add('hidden');
+      }
     }
     this.syncTouchLayout(playing);
 
     if (playing) {
       const m = this.engine.match;
+      const discTag = m.discipline === 'doubles' ? '雙打' : '單打';
       this.labToolbarEl.classList.toggle(
         'hidden',
         m.mode !== 'training' || this.engine.trainingMode !== 'action_lab'
@@ -2866,7 +2871,7 @@ export class UIManager {
             ? '新手教學'
             : m.mode === 'online'
               ? `聯機 ${m.targetPoints} 分・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`
-              : `${m.targetPoints} 分・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`;
+              : `${m.targetPoints} 分${discTag}・${m.bestOf === 3 ? '三戰兩勝' : '一局'}`;
       this.playerLabelEl.textContent = this.engine.careerData.playerName;
       this.rivalLabelEl.textContent =
         m.mode === 'online'
@@ -2920,8 +2925,8 @@ export class UIManager {
         const courtZh = rot.serverCourt === 'right' ? '右' : '左';
         dServerRow.textContent = `發球：${srvName}(${courtZh})`;
         dServerRow.classList.remove('hidden');
-        pCourtBadge.textContent = rot.p1Court === 'right' ? '我R/友L' : '我L/友R';
-        aCourtBadge.textContent = rot.a1Court === 'right' ? '1R/2L' : '1L/2R';
+        pCourtBadge.textContent = rot.p1Court === 'right' ? 'R/L' : 'L/R';
+        aCourtBadge.textContent = rot.a1Court === 'right' ? 'R/L' : 'L/R';
         pCourtBadge.classList.remove('hidden');
         aCourtBadge.classList.remove('hidden');
       } else {

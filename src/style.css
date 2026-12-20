@@ -2934,3 +2934,33 @@ body,
   white-space: nowrap;
   display: inline-block;
 }
+
+#hud-root.touch-active.doubles-active .player-status {
+  top: max(168px, calc(env(safe-area-inset-top) + 158px));
+}
+
+@media (max-width: 680px) {
+  #hud-root.touch-active.doubles-active .player-status {
+    top: calc(var(--top-safe) + 148px);
+  }
+  #hud-root.touch-active.doubles-active .serve-prompt {
+    bottom: max(284px, calc(env(safe-area-inset-bottom) + 276px));
+  }
+  #hud-root.doubles-active #scoreboard .score-name {
+    max-width: 112px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #hud-root.doubles-active .doubles-court-badges {
+    font-size: 8px;
+    padding: 0 3px;
+    margin-left: 2px;
+  }
+}
+
+@media (max-height: 500px) {
+  #hud-root.touch-active.doubles-active .player-status {
+    top: max(158px, calc(env(safe-area-inset-top) + 148px));
+  }
+}

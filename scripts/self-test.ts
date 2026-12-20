@@ -1,7 +1,17 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
-import { COURT, SHOT_LABELS_ZH, ShotType } from '../src/constants/court';
+import {
+  COURT,
+  SHOT_LABELS_ZH,
+  ShotType,
+  isInsideDoublesCourt,
+  isInsideDoublesServiceBox,
+} from '../src/constants/court';
+import {
+  assignDoublesShotOwner,
+  determineFormation,
+} from '../src/game/DoublesCoordinator';
 import { ShuttlePhysics } from '../src/physics/ShuttlePhysics';
 import { ShotSystem } from '../src/game/ShotSystem';
 import { AIDifficulty, BadmintonAI, DIFFICULTY_LABELS_ZH } from '../src/game/BadmintonAI';
@@ -3142,4 +3152,148 @@ console.log('\n[Test 44] Accessibility Options (Button Size, Left-Hand Mirror, H
   }
 }
 console.log('  - buttonSize, leftHandMirror, hapticsEnabled & graphicsQuality migration (PASSED)');
+
+// TEST 45: Doubles Court/Service Bounds & 20-Point Official BWF §11 Rotation
+console.log('\n[Test 45] Doubles Bounds, Short-Wide Service Box & 20-Point BWF §11 Rotation:');
+{
+  // Outer doubles sidelines (±3.05m) vs out (±3.10m)
+  assert(isInsideDoublesCourt(3.0, 4.0, false) && isInsideDoublesCourt(-3.0, -4.0, false), '±3.00m must be IN doubles court');
+  assert(!isInsideDoublesCourt(3.1, 4.0, false) && !isInsideDoublesCourt(-3.1, -4.0, false), '±3.10m must be OUT doubles court');
+  // Short-wide doubles service box (z in [1.98, 5.94], |x| <= 3.05)
+  assert(isInsideDoublesServiceBox(2.9, 5.9, 'player', 'right', false), 'Doubles serve (2.9, 5.9) right must be IN');
+  assert(!isInsideDoublesServiceBox(2.9, 6.2, 'player', 'right', false), 'Doubles serve (2.9, 6.2) past long-service line must be OUT');
+  assert(isInsideDoublesServiceBox(-2.9, -5.9, 'ai', 'right', false), 'AI right doubles serve box is x < 0, z < 0');
+  assert(!isInsideDoublesServiceBox(2.9, -5.9, 'ai', 'right', false), 'AI right doubles serve box must reject x > 0');
+
+  // 20-point mixed win + service-over simulation asserting every single transition
+  const dm = new MatchManager();
+  dm.startNewMatch('pro21', 'mixed', { pointsPerSet: 21, bestOf: 1, discipline: 'doubles' });
+  const winners: Array<'player' | 'ai'> = [
+    'player', 'player', 'ai', 'ai', 'ai', 'player', 'ai', 'player', 'player', 'player',
+    'ai', 'player', 'ai', 'ai', 'player', 'player', 'ai', 'ai', 'player', 'player',
+  ];
+  let expected = {
+    p1: 'right' as 'right' | 'left',
+    p2: 'left' as 'right' | 'left',
+    a1: 'right' as 'right' | 'left',
+    a2: 'left' as 'right' | 'left',
+    servingTeam: 'player' as 'player' | 'ai',
+    serverId: 'p1' as 'p1' | 'p2' | 'a1' | 'a2',
+    pScore: 0,
+    aScore: 0,
+  };
+  const flip = (c: 'right' | 'left') => (c === 'right' ? 'left' : 'right');
+  for (let i = 0; i < winners.length; i++) {
+    const w = winners[i];
+    if (w === 'player') expected.pScore++;
+    else expected.aScore++;
+    if (w === expected.servingTeam) {
+      if (w === 'player') {
+        expected.p1 = flip(expected.p1);
+        expected.p2 = flip(expected.p2);
+      } else {
+        expected.a1 = flip(expected.a1);
+        expected.a2 = flip(expected.a2);
+      }
+    } else {
+      expected.servingTeam = w;
+      const parityCourt = (w === 'player' ? expected.pScore : expected.aScore) % 2 === 0 ? 'right' : 'left';
+      if (w === 'player') expected.serverId = expected.p1 === parityCourt ? 'p1' : 'p2';
+      else expected.serverId = expected.a1 === parityCourt ? 'a1' : 'a2';
+    }
+    const expServerCourt =
+      expected.serverId === 'p1' ? expected.p1
+        : expected.serverId === 'p2' ? expected.p2
+          : expected.serverId === 'a1' ? expected.a1 : expected.a2;
+    const expReceiverId =
+      expected.servingTeam === 'player'
+        ? (expected.a1 === expServerCourt ? 'a1' : 'a2')
+        : (expected.p1 === expServerCourt ? 'p1' : 'p2');
+
+    dm.awardPoint(w, 'winner');
+    const r = dm.doublesRotation;
+    assert(
+      r.p1Court === expected.p1 &&
+        r.p2Court === expected.p2 &&
+        r.a1Court === expected.a1 &&
+        r.a2Court === expected.a2 &&
+        r.servingTeam === expected.servingTeam &&
+        r.serverId === expected.serverId &&
+        r.serverCourt === expServerCourt &&
+        r.receiverId === expReceiverId,
+      `Rotation mismatch at point ${i + 1}: got ${JSON.stringify(r)} vs expected server=${expected.serverId}/${expServerCourt} recv=${expReceiverId}`
+    );
+  }
+}
+console.log('  - Doubles court bounds, short-wide box & 20/20 BWF §11 rotations (PASSED)');
+
+// TEST 46: 100-Shot Anti-Poaching, Attack/Defense Formations & Legacy Save Default
+console.log('\n[Test 46] 100-Shot Doubles Anti-Poaching, Formations & Legacy Default:');
+{
+  assert(determineFormation('player', 'player', 'SMASH') === 'attack_front_back', 'Own smash -> front/back attack');
+  assert(determineFormation('player', 'player', 'LIFT') === 'defense_side_by_side', 'Own lift -> side-by-side defense');
+  assert(determineFormation('player', 'ai', 'SMASH') === 'defense_side_by_side', 'Opponent smash -> side-by-side defense');
+  assert(determineFormation('player', 'ai', 'CLEAR') === 'attack_front_back', 'Opponent clear -> front/back attack');
+
+  let dualSwings = 0;
+  let yieldedToPartnerCount = 0;
+  let midlineFlagged = 0;
+  for (let i = 0; i < 100; i++) {
+    const ix = -2.6 + ((i * 37) % 100) / 100 * 5.2;
+    const iz = 1.0 + ((i * 29) % 100) / 100 * 5.2;
+    const formation = i % 2 === 0 ? 'attack_front_back' : 'defense_side_by_side';
+    const yieldFlag = i % 7 === 0;
+    const res = assignDoublesShotOwner({
+      team: 'player',
+      interceptX: ix,
+      interceptZ: iz,
+      primaryPos: { x: 1.1, z: 3.4 },
+      partnerPos: { x: -1.1, z: 3.6 },
+      formation,
+      yieldToPartner: yieldFlag,
+    });
+    const playerSwings = res.owner === 'primary';
+    const partnerSwings = res.owner === 'partner';
+    if (playerSwings && partnerSwings) dualSwings++;
+    if (yieldFlag && partnerSwings) yieldedToPartnerCount++;
+    if (res.midlineContested) midlineFlagged++;
+  }
+  assert(dualSwings < 3, `Poaching dual-swings must be < 3/100, got ${dualSwings}`);
+  assert(yieldedToPartnerCount === 15, `yieldToPartner must override on all 15/15 flagged shots, got ${yieldedToPartnerCount}`);
+  assert(midlineFlagged > 0, 'Expected midline contested shots to be flagged');
+
+  // Legacy v3 save migration defaults matchDiscipline to 'singles'
+  const smPrev = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const oldV3 = {
+    version: 3 as const,
+    playerName: '雙打舊存檔測試',
+    stats: { ...DEFAULT_PLAYER_STATS },
+    trainingPoints: 0,
+    fatigue: 0,
+    wins: 0,
+    losses: 0,
+    selectedRivalId: 'chen_yuxiang',
+    rivalWins: {},
+    settings: { cameraPreset: 'immersive' as CameraPreset, controlScheme: 'mouse_wasd' as const, assistFootwork: true, showLandingAid: true, touchPreview: false },
+    savedAtIso: new Date().toISOString(),
+  };
+  let h = 0x811c9dc5;
+  const js = JSON.stringify(oldV3);
+  for (let i = 0; i < js.length; i++) { h ^= js.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  mem.set('shuttlelab_v3_save_0', JSON.stringify({ checksum: h >>> 0, payload: oldV3 }));
+  (globalThis as unknown as { localStorage: Partial<Storage> }).localStorage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  };
+  try {
+    const s = new SaveManager().load();
+    assert(s.settings.matchDiscipline === 'singles', `Expected default matchDiscipline=singles, got ${s.settings.matchDiscipline}`);
+  } finally {
+    if (smPrev) (globalThis as { localStorage?: Storage }).localStorage = smPrev;
+    else delete (globalThis as { localStorage?: Storage }).localStorage;
+  }
+}
+console.log('  - Formation switch, 0/100 poaching, yield override & legacy singles default (PASSED)');
 console.log('ALL V6 AUTOMATED SELF-TESTS PASSED!');

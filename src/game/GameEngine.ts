@@ -2662,6 +2662,7 @@ export class GameEngine {
 
   private setPhase(p: EnginePhase): void {
     this.phase = p;
+    if (p === 'HIGHLIGHT_REPLAY') this.replayPrevPos.clear();
     // drum loop while not playing: menu (live demo behind it) and the results screen
     this.sound.setMenuMusicActive(p === 'MENU_DEMO' || p === 'MATCH_OVER');
     this.syncFirstPersonVisibility();
@@ -2760,6 +2761,8 @@ export class GameEngine {
       if (body) body.serveHoldWorld = rig === serverRig ? this.shuttle.pos : null;
     }
   }
+
+  private readonly replayPrevPos = new Map<string, THREE.Vector3>();
 
   // ---- shuttle fly-by whoosh past the player ----
   private flyby = { shotId: -1, prevDist: Infinity, minDist: Infinity, done: false };
@@ -3561,11 +3564,24 @@ export class GameEngine {
       this.aiAnim.setShuttleLookTarget(shuttleVec);
       this.playerRig.resetArmBasePositions();
       const slowDt = rawDt * 0.42;
-      this.playerAnim.update(slowDt, new THREE.Vector3());
-      this.aiAnim.update(slowDt, new THREE.Vector3());
+      // footwork in replays: velocity from the recorded positions (game-time), so steps match the slide
+      const replayVel = (key: string, rig: HumanRig): THREE.Vector3 => {
+        const cur = rig.root.position;
+        const prev = this.replayPrevPos.get(key);
+        const v = new THREE.Vector3();
+        if (prev && slowDt > 1e-4) {
+          v.subVectors(cur, prev).divideScalar(slowDt);
+          v.y = 0;
+          if (v.length() > 8) v.setLength(8);
+        }
+        this.replayPrevPos.set(key, cur.clone());
+        return v;
+      };
+      this.playerAnim.update(slowDt, replayVel('p', this.playerRig));
+      this.aiAnim.update(slowDt, replayVel('a', this.aiRig));
       if (this.match.discipline === 'doubles') {
-        this.partnerAnim.update(slowDt, new THREE.Vector3());
-        this.aiPartnerAnim.update(slowDt, new THREE.Vector3());
+        this.partnerAnim.update(slowDt, replayVel('p2', this.partnerRig));
+        this.aiPartnerAnim.update(slowDt, replayVel('a2', this.aiPartnerRig));
       }
       this.arena.updateEffects(slowDt);
       this.arena.updateShuttleVisual(shuttleVec, noseVec, sample.progress * 40, true, false, false, f.shuttleActive ? 22 : 0);

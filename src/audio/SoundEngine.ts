@@ -960,9 +960,23 @@ export class SoundEngine {
       const src = this.ctx.createBufferSource();
       src.buffer = sample;
       src.playbackRate.value = pitch3 * (isSmash ? 1.06 : 0.98);
+      // the swing is only as loud as the stroke is hard: full smash > clear > drive > net kill > drop
+      const isDropSwing = shotType === 'DROP' || shotType === 'SLICE_DROP';
+      const isDriveSwing = shotType === 'DRIVE' || shotType === 'NET_PUSH';
+      const swingLevel =
+        shotType === 'NET_KILL' ? 0.62 : isSmash ? 0.92 : isDropSwing ? 0.34 : isDriveSwing ? 0.48 : 0.6;
       const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime((isSmash ? 0.92 : 0.56) * vol10, now);
-      src.connect(gain);
+      gain.gain.setValueAtTime(swingLevel * vol10, now);
+      let swingTail: AudioNode = src;
+      if (swingLevel < 0.5) {
+        // a gentle swing moves less air: duller, not just quieter
+        const soft = this.ctx.createBiquadFilter();
+        soft.type = 'lowpass';
+        soft.frequency.setValueAtTime(2600, now);
+        src.connect(soft);
+        swingTail = soft;
+      }
+      swingTail.connect(gain);
       const dryBus = this.hitsDryBus ?? this.hitsBus;
       const routed = this.connectRouted(gain, dryBus, worldX, isOpponent, distM);
       this.trackNodes(src, [gain, ...routed]);
